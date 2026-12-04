@@ -1,0 +1,269 @@
+import { Router } from '../lib/router.js';
+import { all, get, run, now, transaksi, log } from '../db/index.js';
+import { parseKelas, PILIHAN_PROGRAM, PILIHAN_KATEGORI, PILIHAN_STATUS_SANTRI } from '../lib/data-induk.js';
+import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/csv.js';
+import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
+import { peran } from '../middleware/auth.js';
+
+export const santriRouter = Router();
+
+function normProgram(v) {
+  const s = normCell(v).toLowerCase().replace(/[^a-z]/g, '');
+  if (s === 'biasa') return 'Biasa';
+  if (s === 'takhassus' || s === 'takhasus') return 'Takhassus';
+  if (s === 'mak') return 'MAK';
+  return '';
+}
+function normKategori(v) {
+  const s = normCell(v).toLowerCase().replace(/[^a-z]/g, '');
+  if (s === 'reguler' || s === 'regular') return 'Reguler';
+  if (s === 'akselerasi' || s === 'aksel') return 'Akselerasi';
+  if (s === 'intensif') return 'Intensif';
+  return '';
+}
+function normStatusSantri(v) {
+  const s = normCell(v).toLowerCase().replace(/[^a-z]/g, '');
+  if (!s) return 'Aktif';
+  if (s === 'aktif' || s === 'active') return 'Aktif';
+  if (s === 'nonaktif' || s === 'tidakaktif') return 'Nonaktif';
+  if (s === 'lulus') return 'Lulus';
+  if (s === 'keluar' || s === 'pindah') return 'Keluar';
+  return '';
+}
+
+function validasi(b, { baru = true } = {}) {
+  const errors = [];
+  if (baru && !b.nis) errors.push('NIS wajib diisi.');
+  if (!b.nama) errors.push('Nama wajib diisi.');
+  const kelas = parseKelas(b.kelas);
+  if (!kelas.ok) errors.push(kelas.error);
+  if (!PILIHAN_PROGRAM.includes(b.program)) errors.push(`Program "${b.program}" tidak dikenal. Pilih: ${PILIHAN_PROGRAM.join(', ')}.`);
+  if (!PILIHAN_KATEGORI.includes(b.kategori)) errors.push(`Kategori "${b.kategori}" tidak dikenal. Pilih: ${PILIHAN_KATEGORI.join(', ')}.`);
+  if (!PILIHAN_STATUS_SANTRI.includes(b.status)) errors.push(`Status "${b.status}" tidak dikenal. Pilih: ${PILIHAN_STATUS_SANTRI.join(', ')}.`);
+  return { errors, kelas };
+}
+
+function validasiRelasi(b) {
+  const err = [];
+  const kel = b.kelompok_id || null;
+  const thn = b.tahun_id || null;
+  const mur = b.mursyid_id || null;
+  if (kel && !get('SELECT id FROM kelompok WHERE id=?', [kel])) err.push(`Kelompok "${kel}" tidak ditemukan. Pilih ulang kelompok.`);
+  if (thn && !get('SELECT id FROM tahun_ajaran WHERE id=?', [thn])) err.push(`Tahun ajaran "${thn}" tidak ditemukan. Pilih ulang tahun ajaran.`);
+  if (mur && !get('SELECT id FROM orang WHERE id=?', [mur])) err.push(`Mursyid "${mur}" tidak ditemukan. Pilih ulang mursyid.`);
+  return err;
+}
+
+function simpan(b, kelas) {
+  b.kelompok_id = b.kelompok_id || null;
+  b.tahun_id = b.tahun_id || null;
+  b.mursyid_id = b.mursyid_id || null;
+  run(`INSERT INTO santri (nis,nama,kelas,tingkat,jurusan,rombel,asal,program,kategori,status,
+         kelompok_id,tahun_id,mursyid_id,posisi_awal_k,posisi_kini_k,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(nis) DO UPDATE SET nama=excluded.nama, kelas=excluded.kelas, tingkat=excluded.tingkat,
+         jurusan=excluded.jurusan, rombel=excluded.rombel, asal=excluded.asal, program=excluded.program,
+         kategori=excluded.kategori, status=excluded.status, kelompok_id=excluded.kelompok_id,
+         tahun_id=excluded.tahun_id, mursyid_id=excluded.mursyid_id,
+         posisi_awal_k=excluded.posisi_awal_k, posisi_kini_k=excluded.posisi_kini_k, updated_at=excluded.updated_at`,
+    [b.nis, b.nama, b.kelas, kelas.tingkat, kelas.jurusan || null, kelas.rombel || null, b.asal || null,
+     b.program, b.kategori, b.status, b.kelompok_id || null, b.tahun_id || null, b.mursyid_id || null,
+     Number(b.posisi_awal_k || 0), Number(b.posisi_kini_k || 0), now(), now()]);
+}
+
+function catatPenempatan(nis, tahunId, kelompokId, mursyidId, alasan, oleh) {
+  const tahun = tahunId || null;
+  if (!tahun) return; // tanpa tahun tidak dibuat riwayat penempatan
+  run('UPDATE penempatan SET selesai=? WHERE nis=? AND tahun_id=? AND selesai IS NULL', [now().slice(0, 10), nis, tahun]);
+  run(`INSERT INTO penempatan (nis,tahun_id,kelompok_id,mursyid_id,mulai,selesai,alasan,oleh,created_at)
+       VALUES (?,?,?,?,?,NULL,?,?,?)`, [nis, tahun, kelompokId || null, mursyidId || null, now().slice(0, 10), alasan || null, oleh || null, now()]);
+}
+
+santriRouter.get('/', asyncHandler((req, res) => {
+  const peranUser = req.user?.peran || [];
+  const bisaSemua = peranUser.some((p) => ['super_admin', 'admin', 'sekretaris'].includes(p));
+  const hanyaMursyid = !bisaSemua && peranUser.includes('mursyid');
+  const hanyaMuhaffidh = !bisaSemua && !hanyaMursyid && peranUser.includes('muhaffidh');
+  let sql = `SELECT s.*, k.nomor AS nomor_kelompok, k.jenis AS jenis_kelompok, o.nama AS nama_mursyid, om.nama AS nama_muhaffidh,
+            (SELECT r.posisi_sampai FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_posisi,
+            (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_tanggal,
+            (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Awal') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_terakhir_input_tanggal
+       FROM santri s`;
+  sql += ' LEFT JOIN kelompok k ON k.id = s.kelompok_id LEFT JOIN orang o ON o.id = COALESCE(s.mursyid_id, k.mursyid_id) LEFT JOIN orang om ON om.id = k.muhaffidh_id WHERE 1=1';
+  const p = [];
+  if (hanyaMursyid) { sql += ' AND (k.mursyid_id = ? OR s.mursyid_id = ?)'; p.push(req.user.orang_id, req.user.orang_id); }
+  if (hanyaMuhaffidh) {
+    const today = new Date().toISOString().slice(0, 10);
+    let alihanSesi = '';
+    const pushed = [req.user.orang_id, req.user.orang_id, today, today];
+    if (req.query.sesi === 'pagi' || req.query.sesi === 'sore') { alihanSesi = ` AND (sesi = 'pagi,sore' OR sesi = ?)`; pushed.push(req.query.sesi); }
+    sql += ` AND (k.muhaffidh_id = ? OR k.id IN (SELECT kelompok_id FROM alihan_kelompok WHERE penerima_id = ? AND status = 'Aktif' AND mulai <= ? AND selesai >= ?${alihanSesi}))`;
+    p.push(...pushed);
+  }
+  if (req.query.kelompok) { sql += ' AND s.kelompok_id = ?'; p.push(req.query.kelompok); }
+  if (req.query.status) { sql += ' AND s.status = ?'; p.push(req.query.status); }
+  if (req.query.tahun) { sql += ' AND s.tahun_id = ?'; p.push(req.query.tahun); }
+  if (req.query.program) { sql += ' AND s.program = ?'; p.push(req.query.program); }
+  if (req.query.cari) { sql += ' AND (s.nis LIKE ? OR s.nama LIKE ? OR om.nama LIKE ? OR k.nama LIKE ?)'; p.push(`%${req.query.cari}%`, `%${req.query.cari}%`, `%${req.query.cari}%`, `%${req.query.cari}%`); }
+  sql += ' ORDER BY CAST(NULLIF(s.kelas, \'\') AS INTEGER), s.kelas, om.nama, s.nama, s.nis';
+  return sukses(res, all(sql, p));
+}));
+
+santriRouter.get('/:nis/riwayat', asyncHandler((req, res) => {
+  return sukses(res, {
+    penempatan: all(`SELECT p.*, k.nomor, o.nama AS nama_mursyid FROM penempatan p
+                       LEFT JOIN kelompok k ON k.id=p.kelompok_id LEFT JOIN orang o ON o.id=p.mursyid_id
+                      WHERE p.nis=? ORDER BY p.mulai`, [req.params.nis]),
+    roling: all('SELECT tanggal, posisi_dari, posisi_sampai, bentuk, kualitas FROM roling WHERE nis=? ORDER BY tanggal DESC LIMIT 30', [req.params.nis]),
+  });
+}));
+
+santriRouter.get('/:nis', asyncHandler((req, res) => {
+  const s = get('SELECT * FROM santri WHERE nis = ?', [req.params.nis]);
+  if (!s) return gagal(res, 404, 'Santri tidak ditemukan.');
+  return sukses(res, s);
+}));
+
+santriRouter.post('/', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  if (get('SELECT nis FROM santri WHERE nis = ?', [b.nis])) return gagal(res, 400, `NIS ${b.nis} sudah terdaftar.`);
+  const { errors, kelas } = validasi(b);
+  const relasi = validasiRelasi(b);
+  if (errors.length || relasi.length) return gagal(res, 400, [...errors, ...relasi].join(' '));
+  simpan(b, kelas);
+  log({ tabel: 'santri', ref_id: b.nis, aksi: 'tambah', oleh: req.user.username });
+  return sukses(res, get('SELECT * FROM santri WHERE nis = ?', [b.nis]), 'Santri ditambahkan.');
+}));
+
+santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin', 'muhaffidh'), asyncHandler((req, res) => {
+  const lama = get('SELECT * FROM santri WHERE nis = ?', [req.params.nis]);
+  if (!lama) return gagal(res, 404, 'Santri tidak ditemukan.');
+  const b = { ...lama, ...body(req), nis: lama.nis };
+  const { errors, kelas } = validasi(b, { baru: false });
+  const relasi = validasiRelasi(b);
+  if (errors.length || relasi.length) return gagal(res, 400, [...errors, ...relasi].join(' '));
+  const kelompokBerubah = lama.kelompok_id !== (b.kelompok_id || null);
+  transaksi(() => {
+    simpan(b, kelas);
+    if (kelompokBerubah && b.tahun_id) catatPenempatan(b.nis, b.tahun_id, b.kelompok_id, b.mursyid_id, 'Ubah data santri', req.user.nama);
+    log({ tabel: 'santri', ref_id: lama.nis, aksi: 'ubah', oleh: req.user.username });
+  });
+  return sukses(res, get('SELECT * FROM santri WHERE nis = ?', [lama.nis]), 'Data santri disimpan.');
+}));
+
+/** Impor CSV dua mode: `baru` (NIS belum ada) atau `naik` (NIS sudah ada, data lama diwariskan). */
+santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
+  const { csv, simpan: simpanFlag = false, mode = 'baru', tahun_id } = body(req);
+  const t = bacaTabel(csv);
+  if (t.error) return gagal(res, 400, t.error);
+  const perlu = mode === 'baru' ? ['nis', 'nama', 'kelas'] : ['nis'];
+  const kurang = kolomHilang(t, perlu);
+  if (kurang) return gagal(res, 400, kurang);
+  const seen = {};
+  const hasil = barisKeObjek(t).map((r) => {
+    const item = {
+      baris: r.no, nis: r.nis, nama: r.nama, kelas: r.kelas,
+      program: r.program, kategori: r.kategori, asal: r.asal, status: r.status || 'Aktif',
+      errors: [], action: '',
+    };
+    if (!item.nis) item.errors.push('NIS kosong — NIS tidak dibuat sistem.');
+    if (seen[item.nis]) item.errors.push(`NIS ganda dengan baris ${seen[item.nis]}.`);
+    seen[item.nis] = item.baris;
+    const lama = get('SELECT * FROM santri WHERE nis=?', [item.nis]);
+    if (mode === 'baru') {
+      if (lama) item.errors.push(`NIS ${item.nis} sudah ada (${lama.nama}). Gunakan Impor Kenaikan.`);
+      if (!item.nama) item.errors.push('Nama kosong.');
+      const k = parseKelas(item.kelas);
+      if (!k.ok) item.errors.push(`Kelas "${item.kelas || '(kosong)'}" tidak dikenali. Contoh: 3A, 4 MA B, Takmili A.`);
+      const pr = item.program ? normProgram(item.program) : 'Biasa';
+      if (!pr) item.errors.push(`Program "${item.program}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`);
+      const kt = item.kategori ? normKategori(item.kategori) : 'Reguler';
+      if (!kt) item.errors.push(`Kategori "${item.kategori}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
+      if (!item.errors.length) {
+        item.program = pr; item.kategori = kt; item.status = 'Aktif'; item.action = 'new';
+      }
+    } else {
+      if (!lama) item.errors.push('NIS tidak dikenal. Santri baru harus lewat Impor Santri Baru.');
+      else {
+        item.nama = lama.nama;
+        const st = normStatusSantri(item.status);
+        if (!st) item.errors.push(`Status "${item.status}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
+        else item.status = st;
+        const kelasSumber = item.kelas || lama.kelas;
+        const k = parseKelas(kelasSumber);
+        if (!k.ok && st === 'Aktif') item.errors.push(`Kelas "${kelasSumber}" tidak dikenali.`);
+        if (!item.errors.length) {
+          item.kelas = kelasSumber;
+          const pr = item.program ? normProgram(item.program) : lama.program;
+          const kt = item.kategori ? normKategori(item.kategori) : lama.kategori;
+          if (!pr || !kt) item.errors.push(`Program/Kategori "${item.program} / ${item.kategori}" tidak dikenal.`);
+          else {
+            item.program = pr; item.kategori = kt; item.asal = lama.asal || '';
+            item.action = 'upd';
+          }
+        }
+      }
+    }
+    return item;
+  });
+  const valid = hasil.filter((x) => !x.errors.length);
+  if (simpanFlag) {
+    transaksi(() => {
+      for (const item of valid) {
+        simpan({ ...item, tahun_id: tahun_id || null }, parseKelas(item.kelas));
+        if (item.action === 'new' && tahun_id) catatPenempatan(item.nis, tahun_id, null, null, 'Santri baru', req.user.nama);
+        log({ tabel: 'santri', ref_id: item.nis, aksi: 'impor', detail: { mode }, oleh: req.user.username });
+      }
+    });
+  }
+  return sukses(res, {
+    total: hasil.length, valid: valid.length, galat: hasil.length - valid.length,
+    baru: valid.filter((x) => x.action === 'new').length,
+    diperbarui: valid.filter((x) => x.action === 'upd').length,
+    baris: hasil.map((x) => ({ ...x, errors: [...new Set(x.errors)] })),
+    errorCsv: '\uFEFF' + keCsv([
+      ['Baris', 'NIS', 'Nilai bermasalah', 'Pilihan benar'],
+      ...hasil.filter((x) => x.errors.length).map((x) => [x.baris, x.nis, x.errors.join(' | '),
+        'Program: Biasa/Takhassus/MAK; Kategori: Reguler/Akselerasi/Intensif; Status: Aktif/Nonaktif/Lulus/Keluar; Kelas: 3A, 4 MA B, Takmili A']),
+    ]),
+    disimpan: simpanFlag,
+  });
+}));
+
+santriRouter.get('/ekspor/csv', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
+  const daftar = all('SELECT * FROM santri ORDER BY nis');
+  const csv = '\uFEFF' + keCsv([
+    ['NIS', 'Nama', 'Kelas', 'Program', 'Kategori', 'Asal', 'Status'],
+    ...daftar.map((s) => [s.nis, s.nama, s.kelas, s.program, s.kategori, s.asal || '', s.status]),
+  ]);
+  return sukses(res, { csv, jumlah: daftar.length, nama: 'ekspor-santri.csv' });
+}));
+
+santriRouter.get('/contoh/csv', asyncHandler((req, res) => {
+  const mode = req.query.mode === 'baru' ? 'baru' : 'naik';
+  const csv = mode === 'baru'
+    ? '\uFEFF' + keCsv([['NIS', 'Nama', 'Kelas', 'Program', 'Kategori', 'Asal'],
+        ['32024005500', 'Fulan bin fulan', '1A', 'Biasa', 'Reguler', 'Sumenep'],
+        ['32024005501', 'Fulanah binti fulan', '1B', '', '', 'Pamekasan']])
+    : '\uFEFF' + keCsv([['NIS', 'Kelas', 'Status', 'Program', 'Kategori'],
+        ['32024005481', '4A', 'Aktif', '', ''],
+        ['32024005482', '4 MA B', 'Aktif', 'Takhassus', ''],
+        ['32024005483', '', 'Lulus', '', '']]);
+  return sukses(res, { csv, nama: mode === 'baru' ? 'contoh-santri-baru.csv' : 'contoh-kenaikan.csv' });
+}));
+
+santriRouter.post('/pindah', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
+  const { nis, kelompok_id, sesuaikan_mursyid = false, alasan = 'Pindah kelompok' } = body(req);
+  const s = get('SELECT * FROM santri WHERE nis=?', [nis]);
+  if (!s) return gagal(res, 404, 'Santri tidak ditemukan.');
+  const kel = kelompok_id ? get('SELECT * FROM kelompok WHERE id=?', [kelompok_id]) : null;
+  const mursyidId = sesuaikan_mursyid ? null : s.mursyid_id;
+  transaksi(() => {
+    run('UPDATE santri SET kelompok_id=?, mursyid_id=?, updated_at=? WHERE nis=?', [kelompok_id || null, mursyidId || null, now(), nis]);
+    if (s.tahun_id) catatPenempatan(nis, s.tahun_id, kelompok_id, mursyidId || kel?.mursyid_id, alasan, req.user.nama);
+    log({ tabel: 'santri', ref_id: nis, aksi: 'pindah', alasan, oleh: req.user.username });
+  });
+  return sukses(res, null, 'Santri dipindahkan.');
+}));
+
+export { validasi, simpan, normProgram, normKategori, normStatusSantri };

@@ -1,0 +1,245 @@
+import { Router } from '../lib/router.js';
+import { all, get, run, now, transaksi, log } from '../db/index.js';
+import { rt as hitungRt, bulat1, targetKeHalaman, nilaiUhq, gabungan as hitungGabungan } from '../lib/grading.js';
+import { getPengaturan } from '../db/index.js';
+import { parseCsv, keCsv } from '../lib/data-induk.js';
+import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
+import { peran } from '../middleware/auth.js';
+
+export const uhqRouter = Router();
+const NILAI_HURUF = { A: 9, B: 7.5, C: 6 };
+
+function detailUhq(id) {
+  const u = get('SELECT * FROM uhq WHERE id = ?', [id]);
+  if (!u) return null;
+  const kelompok = all(`SELECT uk.*, o.nama AS nama_penguji, p.username AS username_penguji
+                          FROM uhq_kelompok uk LEFT JOIN orang o ON o.id=uk.penguji_id
+                          LEFT JOIN akun p ON p.orang_id=uk.penguji_id WHERE uk.uhq_id=? ORDER BY uk.kode`, [id]);
+  for (const k of kelompok) {
+    k.peserta = all(`SELECT up.*, s.nama, s.program, h.nilai_uhq, h.nilai_proses, h.gabungan, h.status
+                       FROM uhq_peserta up JOIN santri s ON s.nis=up.nis
+                       LEFT JOIN uhq_hasil h ON h.peserta_id=up.id WHERE up.uhq_kelompok_id=? ORDER BY s.nama`, [k.id]);
+  }
+  return { ...u, kelompok, evaluasi: all('SELECT * FROM uhq_evaluasi WHERE uhq_id=? ORDER BY hari', [id]) };
+}
+
+uhqRouter.get('/', asyncHandler((req, res) => {
+  return sukses(res, all(`SELECT u.*, p.nama AS nama_periode FROM uhq u JOIN periode p ON p.id=u.periode_id ORDER BY u.id`));
+}));
+
+uhqRouter.get('/:id', asyncHandler((req, res) => {
+  const u = detailUhq(req.params.id);
+  if (!u) return gagal(res, 404, 'UHQ tidak ditemukan.');
+  return sukses(res, u);
+}));
+
+uhqRouter.post('/', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  if (!b.id || !b.periode_id || !b.nama) return gagal(res, 400, 'id, periode_id, dan nama wajib diisi.');
+  if (get('SELECT id FROM uhq WHERE id = ?', [b.id])) return gagal(res, 400, 'ID UHQ sudah dipakai.');
+  run('INSERT INTO uhq (id, periode_id, nama, tanggal_mulai, tanggal_selesai, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [b.id, b.periode_id, b.nama, b.tanggal_mulai || null, b.tanggal_selesai || null, 'persiapan', now(), now()]);
+  return sukses(res, detailUhq(b.id), 'UHQ dibuat.');
+}));
+
+uhqRouter.post('/:id/kelompok', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  if (!b.id || !b.kode) return gagal(res, 400, 'id dan kode wajib diisi.');
+  if (!get('SELECT id FROM uhq WHERE id=?', [req.params.id])) return gagal(res, 404, 'UHQ tidak ditemukan.');
+  run('INSERT INTO uhq_kelompok (id, uhq_id, penguji_id, kode, target_awal, target_akhir, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [b.id, req.params.id, b.penguji_id || null, b.kode, b.target_awal || null, b.target_akhir || null, now()]);
+  return sukses(res, detailUhq(req.params.id), 'Kelompok ujian ditambahkan.');
+}));
+
+/** Pra-UHQ otomatis; bisa ditimpa lewat PUT peserta. */
+function praUHQOtomatis(nis, targetAwalTeks) {
+  const target = targetKeHalaman(targetAwalTeks);
+  const terakhir = get('SELECT posisi_sampai FROM roling WHERE nis=? ORDER BY tanggal DESC, id DESC LIMIT 1', [nis]);
+  if (!terakhir) return 'Belum Rolling';
+  if (target && terakhir.posisi_sampai >= target) return 'Selesai';
+  return 'Belum Target';
+}
+
+function tambahPeserta(kelompokId, item) {
+  const k = get('SELECT * FROM uhq_kelompok WHERE id=?', [kelompokId]);
+  const s = get('SELECT * FROM santri WHERE nis=?', [item.nis]);
+  if (!s) throw new Error(`NIS ${item.nis} tidak ditemukan.`);
+  const targetAwal = item.target_awal ?? k.target_awal;
+  const targetAkhir = item.target_akhir ?? k.target_akhir;
+  const pra = item.pra_uhq || praUHQOtomatis(item.nis, targetAwal);
+  run(`INSERT INTO uhq_peserta (uhq_kelompok_id, nis, target_awal, target_akhir, pra_uhq, udzur)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uhq_kelompok_id, nis) DO UPDATE SET
+         target_awal=excluded.target_awal, target_akhir=excluded.target_akhir,
+         pra_uhq=excluded.pra_uhq, udzur=excluded.udzur`,
+    [kelompokId, item.nis, targetAwal, targetAkhir, pra, item.udzur ? 1 : 0]);
+}
+
+uhqRouter.post('/kelompok/:id/peserta', peran('sekretaris', 'operator', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const { nis } = body(req);
+  if (!nis) return gagal(res, 400, 'nis wajib diisi.');
+  transaksi(() => tambahPeserta(req.params.id, body(req)));
+  return sukses(res, null, 'Peserta ditambahkan.');
+}));
+
+/** Impor peserta dari CSV/Excel: `NIS;TargetAwal;TargetAkhir;PraUHQ;Udzur`. */
+uhqRouter.post('/kelompok/:id/peserta/import', peran('sekretaris', 'operator', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const { csv } = body(req);
+  const baris = parseCsv(csv);
+  if (baris.length < 2) return gagal(res, 400, 'CSV kosong.');
+  const header = baris[0].map((h) => h.toLowerCase());
+  const idx = (n) => header.indexOf(n);
+  const hasil = [];
+  for (let i = 1; i < baris.length; i++) {
+    const b = baris[i];
+    const item = {
+      nis: (b[idx('nis')] || '').trim(),
+      target_awal: (b[idx('targetawal')] || '').trim() || null,
+      target_akhir: (b[idx('targetakhir')] || '').trim() || null,
+      pra_uhq: (b[idx('prauhq')] || '').trim() || null,
+      udzur: /^(1|ya|true)$/i.test((b[idx('udzur')] || '').trim()),
+      error: null,
+    };
+    if (!get('SELECT nis FROM santri WHERE nis=?', [item.nis])) item.error = `NIS ${item.nis} tidak ditemukan.`;
+    else if (item.target_akhir && !targetKeHalaman(item.target_akhir)) item.error = `Target akhir "${item.target_akhir}" harus format JJ.HH.`;
+    hasil.push(item);
+  }
+  transaksi(() => { for (const item of hasil.filter((x) => !x.error)) tambahPeserta(req.params.id, item); });
+  return sukses(res, {
+    total: hasil.length, valid: hasil.filter((x) => !x.error).length,
+    galat: hasil.filter((x) => x.error).length, baris: hasil,
+    errorCsv: '\uFEFF' + keCsv([['Baris', 'NIS', 'Galat'], ...hasil.filter((x) => x.error).map((x, i) => [i + 2, x.nis, x.error])]),
+  });
+}));
+
+uhqRouter.put('/peserta/:id', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  run('UPDATE uhq_peserta SET target_awal=?, target_akhir=?, pra_uhq=?, udzur=? WHERE id=?',
+    [b.target_awal ?? null, b.target_akhir ?? null, b.pra_uhq ?? null, b.udzur ? 1 : 0, req.params.id]);
+  return sukses(res, null, 'Peserta diperbarui.');
+}));
+
+/** Setoran ujian P/S/M dengan tiga nilai A/B/C → Rt langsung. */
+uhqRouter.post('/peserta/:id/setoran', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  if (!['P','S','M'].includes(b.sesi)) return gagal(res, 400, 'Sesi harus P, S, atau M.');
+  const peserta = get('SELECT up.*, s.program FROM uhq_peserta up JOIN santri s ON s.nis=up.nis WHERE up.id=?', [req.params.id]);
+  if (!peserta) return gagal(res, 404, 'Peserta tidak ditemukan.');
+  const a = b.a || b.nilai || 'A', bb = b.b || b.nilai || 'A', c = b.c || b.nilai || 'A';
+  for (const n of [a, bb, c]) if (!NILAI_HURUF[n]) return gagal(res, 400, `Nilai "${n}" tidak dikenal. Pilih A, B, atau C.`);
+  let nilaiRt = hitungRt({ a: NILAI_HURUF[a], b: NILAI_HURUF[bb], c: NILAI_HURUF[c] });
+  const biasa = peserta.program === 'Biasa';
+  const akhir = targetKeHalaman(peserta.target_akhir);
+  const dari = targetKeHalaman(peserta.target_awal);
+  const lampau = dari !== null && akhir !== null && (akhir - dari) >= 20;
+  const min = 6, max = biasa ? (lampau ? 8 : 7) : 9;
+  nilaiRt = Math.min(max, Math.max(min, nilaiRt));
+  const huruf = nilaiRt >= 8 ? 'A' : nilaiRt >= 7 ? 'B' : 'C';
+  const urut = (get('SELECT COALESCE(MAX(urut),0)+1 AS n FROM uhq_setoran WHERE peserta_id=?', [req.params.id])).n;
+  const id = (run(`INSERT INTO uhq_setoran (peserta_id, sesi, jenis, nilai, a, b, c, rt, halaman_dari, halaman_sampai, urut, catatan, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [req.params.id, b.sesi, b.jenis || 'Ujian', huruf, a, bb, c, nilaiRt, b.halaman_dari || null, b.halaman_sampai || null, urut, b.catatan || null, now()])).lastInsertRowid;
+  return sukses(res, { id: Number(id), rt: nilaiRt, nilai: huruf }, 'Setoran ujian tersimpan.');
+}));
+
+uhqRouter.get('/:id/setoran', asyncHandler((req, res) => {
+  return sukses(res, all(`SELECT us.*, up.nis, s.nama FROM uhq_setoran us
+                            JOIN uhq_peserta up ON up.id=us.peserta_id JOIN santri s ON s.nis=up.nis
+                            JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id WHERE uk.uhq_id=? ORDER BY s.nama, us.urut`, [req.params.id]));
+}));
+
+uhqRouter.post('/:id/evaluasi', peran('sekretaris', 'mursyid', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  if (!b.hari || !b.catatan) return gagal(res, 400, 'hari dan catatan wajib diisi.');
+  run('INSERT INTO uhq_evaluasi (uhq_id, hari, catatan, oleh, created_at) VALUES (?, ?, ?, ?, ?)',
+    [req.params.id, Number(b.hari), b.catatan, req.user.nama, now()]);
+  return sukses(res, null, 'Evaluasi harian tersimpan.');
+}));
+
+/** Hitung hasil UHQ peserta. */
+uhqRouter.post('/:id/hitung', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const u = get('SELECT * FROM uhq WHERE id=?', [req.params.id]);
+  if (!u) return gagal(res, 404, 'UHQ tidak ditemukan.');
+  let n = 0;
+  transaksi(() => {
+    for (const peserta of all(`SELECT up.*, s.program FROM uhq_peserta up JOIN santri s ON s.nis=up.nis
+                                JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id WHERE uk.uhq_id=?`, [u.id])) {
+      const setoran = all("SELECT rt FROM uhq_setoran WHERE peserta_id=? AND jenis='Ujian'", [peserta.id]);
+      const rata = setoran.length ? Math.round((setoran.reduce((a, s) => a + s.rt, 0) / setoran.length) * 100) / 100 : null;
+      const akhir = targetKeHalaman(peserta.target_akhir);
+      const capai = akhir !== null; // disempurnakan dengan posisi setoran bila tersedia
+      const proses = get('SELECT nilai_proses FROM hasil_periode WHERE ref=? AND nis=? ORDER BY id DESC LIMIT 1', [u.periode_id, peserta.nis])?.nilai_proses ?? null;
+      run(`INSERT INTO uhq_hasil (peserta_id, nilai_uhq, nilai_proses, gabungan, status, keterangan, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(peserta_id) DO UPDATE SET nilai_uhq=excluded.nilai_uhq, nilai_proses=excluded.nilai_proses,
+             gabungan=excluded.gabungan, status=excluded.status, keterangan=excluded.keterangan, updated_at=excluded.updated_at`,
+        [peserta.id, rata, proses, hitungGabungan(proses, rata, getPengaturan('bobot_akhir', {})),
+         capai ? 'Lulus' : 'Belum Lulus', peserta.udzur ? 'Udzur' : null, now()]);
+      n++;
+    }
+  });
+  return sukses(res, { dihitung: n }, `${n} peserta dihitung.`);
+}));
+
+/** Finalkan: yang belum target → Tidak Lulus dengan nilai tetap; udzur → Ditunda. */
+uhqRouter.post('/:id/finalkan', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const u = get('SELECT * FROM uhq WHERE id=?', [req.params.id]);
+  if (!u) return gagal(res, 404, 'UHQ tidak ditemukan.');
+  if (u.status === 'final') return gagal(res, 400, 'UHQ sudah Final.');
+  transaksi(() => {
+    for (const peserta of all(`SELECT up.*, s.program FROM uhq_peserta up JOIN santri s ON s.nis=up.nis
+                                JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id WHERE uk.uhq_id=?`, [u.id])) {
+      const h = get('SELECT * FROM uhq_hasil WHERE peserta_id=?', [peserta.id]);
+      if (!h) continue;
+      const setoran = all("SELECT rt FROM uhq_setoran WHERE peserta_id=? AND jenis='Ujian'", [peserta.id]);
+      const rata = setoran.length ? Math.round((setoran.reduce((a, s) => a + s.rt, 0) / setoran.length) * 100) / 100 : null;
+      const programUjian = peserta.program === 'Biasa' ? 'Biasa' : '30 Juz';
+      const hasil = nilaiUhq({ rataRt: rata, lulus: h.status === 'Lulus', program: programUjian,
+        praUHQ: peserta.pra_uhq, udzur: !!peserta.udzur, final: true });
+      run('UPDATE uhq_hasil SET nilai_uhq=?, status=?, updated_at=? WHERE id=?', [hasil.nilai, hasil.status, now(), h.id]);
+    }
+    run("UPDATE uhq SET status='final', updated_at=? WHERE id=?", [now(), u.id]);
+    log({ tabel: 'uhq', ref_id: u.id, aksi: 'finalkan', oleh: req.user.username });
+  });
+  return sukses(res, null, 'UHQ Final.');
+}));
+
+uhqRouter.post('/:id/buka-final', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const alasan = body(req).alasan;
+  if (!alasan?.trim()) return gagal(res, 400, 'Buka Final wajib beralasan.');
+  run("UPDATE uhq SET status='persiapan', updated_at=? WHERE id=?", [now(), req.params.id]);
+  log({ tabel: 'uhq', ref_id: req.params.id, aksi: 'buka_final', alasan, oleh: req.user.username });
+  return sukses(res, null, 'Final dibuka.');
+}));
+
+uhqRouter.put('/hasil/:id', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const h = get('SELECT * FROM uhq_hasil WHERE id=?', [req.params.id]);
+  if (!h) return gagal(res, 404, 'Hasil tidak ditemukan.');
+  const alasan = body(req).alasan;
+  if (!alasan?.trim()) return gagal(res, 400, 'Koreksi nilai wajib beralasan.');
+  const b = body(req);
+  run('UPDATE uhq_hasil SET nilai_uhq=?, status=?, keterangan=?, updated_at=? WHERE id=?',
+    [b.nilai_uhq ?? h.nilai_uhq, b.status ?? h.status, `Dikoreksi: ${alasan}`, now(), h.id]);
+  log({ tabel: 'uhq_hasil', ref_id: String(h.id), aksi: 'koreksi_nilai', alasan, oleh: req.user.username });
+  return sukses(res, null, 'Nilai UHQ dikoreksi.');
+}));
+
+uhqRouter.get('/:id/hasil', asyncHandler((req, res) => {
+  return sukses(res, all(`SELECT h.*, up.nis, s.nama, s.kelas, s.program, up.pra_uhq, up.udzur, uk.kode AS kode_uji
+                            FROM uhq_hasil h JOIN uhq_peserta up ON up.id=h.peserta_id
+                            JOIN santri s ON s.nis=up.nis JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id
+                           WHERE uk.uhq_id=? ORDER BY uk.kode, s.nama`, [req.params.id]));
+}));
+
+uhqRouter.get('/:id/hasil/csv', asyncHandler((req, res) => {
+  const baris = all(`SELECT s.nis, s.nama, s.kelas, s.program, up.pra_uhq, up.udzur,
+                            h.nilai_uhq, h.nilai_proses, h.gabungan, h.status
+                       FROM uhq_hasil h JOIN uhq_peserta up ON up.id=h.peserta_id
+                       JOIN santri s ON s.nis=up.nis JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id
+                      WHERE uk.uhq_id=? ORDER BY uk.kode, s.nama`, [req.params.id]);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="hasil-uhq.csv"');
+  return res.send('\uFEFF' + keCsv([
+    ['NIS','Nama','Kelas','Program','Pra UHQ','Udzur','Nilai UHQ','Nilai Proses','Gabungan','Status'],
+    ...baris.map((b) => [b.nis, b.nama, b.kelas, b.program, b.pra_uhq, b.udzur ? 'Ya' : '', b.nilai_uhq ?? '', b.nilai_proses ?? '', b.gabungan ?? '', b.status ?? '']),
+  ]));
+}));

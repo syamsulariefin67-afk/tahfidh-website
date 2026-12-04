@@ -1,0 +1,165 @@
+import mysql from 'mysql2';
+import deasync from 'deasync';
+import { SESI_DEFAULT } from '../lib/sesi-default.js';
+import { databaseConfig, konfigurasiKoneksi } from './config.js';
+import { SCHEMA_SQL } from './schema.js';
+let connection = null;
+let initialized = false;
+
+function tunggu(callback) {
+	let selesai = false;
+	let hasil;
+	let galat;
+	callback((error, value) => {
+		galat = error;
+		hasil = value;
+		selesai = true;
+	});
+	deasync.loopWhile(() => !selesai);
+	if (galat) throw galat;
+	return hasil;
+}
+
+function koneksi(database = databaseConfig.database) {
+	const next = mysql.createConnection(konfigurasiKoneksi(database));
+	tunggu((done) => next.connect(done));
+	return next;
+}
+
+function queryDengan(conn, sql, params = []) {
+	return tunggu((done) => {
+		if (params.length) conn.query(sql, params, done);
+		else conn.query(sql, done);
+	});
+}
+
+function pastikanKoneksi() {
+	if (connection) return connection;
+
+	const server = koneksi(null);
+	try {
+		queryDengan(server, `CREATE DATABASE IF NOT EXISTS \`${databaseConfig.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+	} finally {
+		tunggu((done) => server.end(done));
+	}
+	connection = koneksi(databaseConfig.database);
+	return connection;
+}
+
+function sqlMySQL(sql) {
+	return sql
+		.replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, 'INSERT IGNORE INTO')
+		.replace(/\bON\s+CONFLICT(?:\s*\([^)]*\))?\s+DO\s+UPDATE\s+SET\b/gi, 'ON DUPLICATE KEY UPDATE')
+		.replace(/\bexcluded\.([A-Za-z_][\w]*)/gi, 'VALUES(`$1`)');
+}
+
+export function all(sql, params = []) {
+	const rows = queryDengan(pastikanKoneksi(), sqlMySQL(sql), params);
+	if (!Array.isArray(rows)) throw new Error('Query daftar tidak mengembalikan baris.');
+	return rows;
+}
+
+export function get(sql, params = []) {
+	return all(sql, params)[0];
+}
+
+export function run(sql, params = []) {
+	const result = queryDengan(pastikanKoneksi(), sqlMySQL(sql), params);
+	return {
+		changes: result.affectedRows || 0,
+		insertId: result.insertId || 0,
+		lastInsertRowid: result.insertId || 0
+	};
+}
+
+export function now() {
+	return new Date().toISOString();
+}
+
+export function transaksi(fn) {
+	const conn = pastikanKoneksi();
+	queryDengan(conn, 'START TRANSACTION');
+	try {
+		const hasil = fn();
+		queryDengan(conn, 'COMMIT');
+		return hasil;
+	} catch (error) {
+		try { queryDengan(conn, 'ROLLBACK'); } catch { /* Pertahankan galat awal. */ }
+		throw error;
+	}
+}
+
+function pastikanKolom(tabel, nama, definisi) {
+	const ada = get(
+		`SELECT 1 AS ada FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`,
+		[tabel, nama]
+	);
+	if (!ada) run(`ALTER TABLE \`${tabel}\` ADD COLUMN \`${nama}\` ${definisi}`);
+	return Boolean(ada);
+}
+
+export function migrasi() {
+	if (initialized) return;
+	const conn = pastikanKoneksi();
+	try {
+		queryDengan(conn, SCHEMA_SQL);
+
+		const adaSesiMalam = pastikanKolom('kalender_efektif', 'sesi_malam', 'TINYINT NOT NULL DEFAULT 0');
+		pastikanKolom('setoran_harian', 'hadir_malam', "VARCHAR(4) NOT NULL DEFAULT 'H'");
+		pastikanKolom('setoran_harian', 'ziyadah_malam', 'INT NOT NULL DEFAULT 0');
+		pastikanKolom('setoran_harian', 'murajaah_malam', 'TEXT NULL');
+		pastikanKolom('setoran_harian', 'absen_malam', 'TINYINT NOT NULL DEFAULT 0');
+
+		if (!get("SELECT nilai FROM pengaturan WHERE kunci = 'sesi_tasmi'")) {
+			setPengaturan('sesi_tasmi', SESI_DEFAULT);
+		}
+
+		if (!adaSesiMalam) {
+			run(`UPDATE kalender_efektif SET sesi_malam = 1, sesi_sore = 0, sesi = 2
+				WHERE sumber = 'otomatis' AND efektif = 1
+				AND DAYOFWEEK(tanggal) = 3 AND sesi_sore = 1`);
+		}
+		initialized = true;
+	} catch (error) {
+		initialized = false;
+		throw error;
+	}
+}
+
+export function log({ tabel, ref_id = null, aksi, detail = null, alasan = null, oleh = null }) {
+	run(`INSERT INTO log_perubahan (tabel, ref_id, aksi, detail, alasan, oleh, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	[tabel, ref_id, aksi || 'tindakan', detail ? JSON.stringify(detail) : null, alasan, oleh, now()]);
+}
+
+export function getPengaturan(kunci, fallback = null) {
+	const baris = get('SELECT nilai FROM pengaturan WHERE kunci = ?', [kunci]);
+	return baris ? JSON.parse(baris.nilai) : fallback;
+}
+
+export function setPengaturan(kunci, nilai) {
+	run(`INSERT INTO pengaturan (kunci, nilai, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai, updated_at = excluded.updated_at`,
+	[kunci, JSON.stringify(nilai), now()]);
+}
+
+export function tutup() {
+	if (!connection) return;
+	const oldConnection = connection;
+	connection = null;
+	initialized = false;
+	tunggu((done) => oldConnection.end(done));
+}
+
+export const db = {
+	exec(sql) { return queryDengan(pastikanKoneksi(), sql); },
+	prepare(sql) {
+		return {
+			all(...params) { return all(sql, params); },
+			get(...params) { return get(sql, params); },
+			run(...params) { return run(sql, params); }
+		};
+	}
+};
+
+export const DB_NAME = databaseConfig.database;

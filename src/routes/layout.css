@@ -1,0 +1,176 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+@theme {
+	/* Palet Konsep Ketahfidhan: hijau pesantren, krim hangat, dan limau. */
+	--color-forest: #0c2b21;
+	--color-leaf: #214e3d;
+	--color-ember: #183c2f;
+	--color-lime: #c9ea4a;
+	--color-cream: #f6f5f0;
+	--color-krim: #fbfaf5;
+	--color-paper: #ffffff;
+	--color-ink: #1d2b24;
+	--color-muted: #778078;
+	--color-line: #e6e4dc;
+	--color-sand: #efede6;
+	--color-jingga: #f5911e;
+	--color-bahaya: #c02b45;
+	--color-baik: #16794b;
+
+	--font-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+	/* Sudut mengikuti kartu, tombol, dan panel pada konsep aplikasi. */
+	--radius-sm: 0.25rem;
+	--radius-md: 0.375rem;
+	--radius-lg: 0.5rem;
+	--radius-xl: 0.625rem;
+	--radius-2xl: 1.125rem;
+	--radius-3xl: 1.375rem;
+
+	--shadow-sm: 0 1px 2px 0 rgb(30 45 35 / 0.05);
+	--shadow-md: 0 6px 22px rgb(30 45 35 / 0.06);
+	--shadow-lg: 0 18px 40px rgb(0 0 0 / 0.18);
+	--shadow-xl: 0 18px 40px rgb(0 0 0 / 0.22);
+}
+
+@layer base {
+	html,
+	body {
+		min-height: 100%;
+	}
+
+	body {
+		margin: 0;
+		background: var(--color-sand);
+		color: var(--color-ink);
+		font-family: var(--font-sans);
+		font-size: 14px;
+		line-height: 1.5;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		letter-spacing: -0.02em;
+	}
+
+	button,
+	input,
+	select,
+	textarea {
+		font: inherit;
+		color: inherit;
+	}
+
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+	select,
+	textarea {
+		background-color: var(--color-paper);
+	}
+
+	input::placeholder,
+	textarea::placeholder {
+		color: #a3ada5;
+	}
+
+	/* Kartu konten memakai bayangan tipis seperti konsep aplikasi. */
+	main section.rounded-2xl,
+	main form.rounded-2xl,
+	main article.rounded-2xl {
+		box-shadow: var(--shadow-md);
+	}
+
+	::selection {
+		background: var(--color-leaf);
+		color: #ffffff;
+	}
+}
+
+html[data-tema='gelap'] {
+	color-scheme: dark;
+	--color-forest: #0c2b21;
+	--color-leaf: #c9ea4a;
+	--color-ember: #a9cc37;
+	--color-lime: #c9ea4a;
+	--color-cream: #1a3025;
+	--color-krim: #101d17;
+	--color-paper: #12231b;
+	--color-ink: #e9f1e9;
+	--color-muted: #9aab9f;
+	--color-line: #294135;
+	--color-sand: #0b1712;
+	--color-jingga: #f5a94a;
+	--color-bahaya: #fb7185;
+	--color-baik: #4ade80;
+}
+
+/* Tombol dan item aktif berlatar limau memakai teks hijau tua di tema gelap. */
+html[data-tema='gelap'] .bg-leaf {
+	color: #0c2b21;
+}
+
+html[data-tema='gelap'] .bg-white {
+	background-color: #12231b;
+}
+
+html[data-tema='gelap'] .bg-rose-50 {
+	background-color: #2a1518;
+}
+
+html[data-tema='gelap'] .border-rose-200 {
+	border-color: #5e2a31;
+}
+
+html[data-tema='gelap'] .text-rose-700 {
+	color: #ffb4bc;
+}
+
+html[data-tema='gelap'] .bg-emerald-50 {
+	background-color: #10251c;
+}
+
+html[data-tema='gelap'] .border-emerald-200 {
+	border-color: #275841;
+}
+
+html[data-tema='gelap'] .text-emerald-800 {
+	color: #9fe6bd;
+}
+
+html[data-tema='gelap'] .bg-amber-50 {
+	background-color: #2a2110;
+}
+
+html[data-tema='gelap'] .border-amber-200 {
+	border-color: #5a4520;
+}
+
+html[data-tema='gelap'] .text-amber-950,
+html[data-tema='gelap'] .text-amber-900 {
+	color: #f2dfae;
+}
+
+/* Aksen interaksi halus, mengikuti tombol pada konsep aplikasi. */
+button.bg-leaf,
+a.bg-leaf,
+button.bg-lime,
+a.bg-lime {
+	transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+button.bg-leaf:hover,
+a.bg-leaf:hover,
+button.bg-lime:hover,
+a.bg-lime:hover {
+	filter: brightness(1.05);
+}
+
+button.bg-leaf:active,
+a.bg-leaf:active {
+	transform: translateY(1px);
+}

@@ -1,0 +1,333 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { api, unduhCsv } from '#lib/api.js';
+	let { module, user } = $props();
+	const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+	function tanggalKey(value: Date) {
+		return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+	}
+	function rentangPekan(reference = new Date()) {
+		const mula = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
+		mula.setDate(mula.getDate() - ((mula.getDay() + 6) % 7));
+		const akhir = new Date(mula);
+		akhir.setDate(akhir.getDate() + 6);
+		return { dari: tanggalKey(mula), sampai: tanggalKey(akhir) };
+	}
+	const pekanAwal = rentangPekan();
+	let rows = $state<any[]>([]);
+	let students = $state<any[]>([]);
+	let groups = $state<any[]>([]);
+	let periods = $state<any[]>([]);
+	let criteria = $state<any>({ responsivitas: [], afektif: [] });
+	let rekap = $state<any>(null);
+	let tabRekap = $state('kurang');
+	let dari = $state(pekanAwal.dari);
+	let sampai = $state(pekanAwal.sampai);
+	let date = $state(today);
+	let month = $state(today.slice(0, 7));
+	let groupId = $state('');
+	let rolingGroup = $state('');
+	let rolingSearch = $state('');
+	let periodId = $state('');
+	let loading = $state(true);
+	let errorMessage = $state('');
+	let notice = $state('');
+	let form = $state<any>({ tanggal: today, bentuk: 'Maju', hasil: 'Lulus', posisi_dari: '', posisi_sampai: '', kelancaran: 'Baik', fashohah: 'Baik', tajwid: 'Baik', catatan: '' });
+	let correction = $state<any>({ nis: '', posisi_baru: '', alasan: '' });
+	let selectedStudent = $state('');
+	let historyStudent = $state<any>(null);
+	let historyRows = $state<any[]>([]);
+	const titles: Record<string, string> = { setoran: 'Setoran Harian', roling: 'Roling', rekap: 'Rekap BMTK', target: 'Target Santri', rubrik: 'Rubrik Mid', koreksi: 'Koreksi Posisi' };
+	const attendance = ['H', 'A', 'I', 'S'];
+	const gradeOptions = [
+		{ value: 'Baik Sekali', label: 'Baik Sekali (9.9)' },
+		{ value: 'Baik', label: 'Baik (8)' },
+		{ value: 'Cukup', label: 'Cukup (6)' },
+		{ value: 'Kurang', label: 'Kurang (4)' },
+		{ value: 'Kurang Sekali', label: 'Kurang Sekali (2)' }
+	];
+	const rolingRecordsThisMonth = $derived(rows.filter((row) => row.hasil !== 'Awal'));
+	const studentsForRolling = $derived(students.filter((student) => {
+		const query = rolingSearch.trim().toLowerCase();
+		if (query) return [student.nis, student.nama, student.nama_muhaffidh].some((value) => String(value || '').toLowerCase().includes(query));
+		return !rolingGroup || String(student.kelompok_id) === String(rolingGroup);
+	}).sort((a, b) => Number(rolingRecordsThisMonth.some((row) => row.nis === a.nis)) - Number(rolingRecordsThisMonth.some((row) => row.nis === b.nis)) || String(a.nama).localeCompare(String(b.nama))));
+	const rolingStudentsInGroup = $derived(students.filter((student) => !rolingGroup || String(student.kelompok_id) === String(rolingGroup)));
+	const rolingStudentIdsInGroup = $derived(new Set(rolingRecordsThisMonth.filter((row) => rolingStudentsInGroup.some((student) => student.nis === row.nis)).map((row) => row.nis)));
+
+	onMount(() => { void muat(); });
+
+	async function muat() {
+		loading = true; errorMessage = '';
+		try {
+			if (module === 'setoran') {
+				groups = await api('/master/kelompok');
+				if (!groupId && groups.length) groupId = groups[0].id;
+				const result = await api(`/operasional/setoran?tanggal=${date}${groupId ? `&kelompok=${groupId}` : ''}`);
+				rows = result.santri || [];
+			} else if (module === 'roling') {
+				[students, groups] = await Promise.all([api('/santri?status=Aktif'), api('/master/kelompok')]);
+				const year = Number(month.slice(0, 4));
+				const monthNumber = Number(month.slice(5, 7));
+				const dariBulan = `${month}-01`;
+				const sampaiBulan = `${month}-${String(new Date(year, monthNumber, 0).getDate()).padStart(2, '0')}`;
+				rows = await api(`/operasional/roling?dari=${dariBulan}&sampai=${sampaiBulan}`);
+			} else if (module === 'target') {
+				periods = await api('/periode');
+				if (!periodId) periodId = periods[0]?.id || '';
+				rows = periodId ? await api(`/operasional/target?periode_id=${periodId}`) : [];
+			} else if (module === 'rubrik') {
+				[periods, students, criteria] = await Promise.all([api('/periode'), api('/santri?status=Aktif'), api('/master/pengaturan/rubrik')]);
+				if (!periodId) periodId = periods[0]?.id || '';
+				rows = periodId ? await api(`/operasional/penilaian?periode_id=${periodId}`) : [];
+			} else if (module === 'rekap') {
+				rekap = await api('/operasional/rekap-bmtk?dari=' + encodeURIComponent(dari) + '&sampai=' + encodeURIComponent(sampai));
+			} else if (module === 'koreksi') {
+				[rows, students] = await Promise.all([api('/operasional/koreksi'), api('/santri?status=Aktif')]);
+			}
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Data belum dapat dimuat.'; }
+		finally { loading = false; }
+	}
+
+	async function simpanSetoran() {
+		errorMessage = ''; notice = '';
+		try {
+			const entries = rows.map((row) => ({ nis: row.nis, hadir_pagi: row.hadir_pagi || 'H', hadir_sore: row.hadir_sore || 'H', ziyadah: Number(row.ziyadah || 0), murajaah: row.murajaah || '' }));
+			const result = await api('/operasional/setoran/simpan', { method: 'POST', body: { tanggal: date, kelompok_id: groupId, entries } });
+			notice = `${result.tersimpan} setoran berhasil disimpan.`; await muat();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Setoran belum dapat disimpan.'; }
+	}
+
+	async function simpanRoling(event: SubmitEvent) {
+		event.preventDefault(); errorMessage = ''; notice = '';
+		try { await api('/operasional/roling', { method: 'POST', body: form }); notice = 'Roling tersimpan.'; form = { ...form, posisi_dari: '', posisi_sampai: '', catatan: '' }; await muat(); }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Roling belum dapat disimpan.'; }
+	}
+
+	function pilihSantriRoling(student: any) {
+		const posisi = student.posisi_kini_k || '';
+		form = { ...form, nis: student.nis, posisi_dari: posisi, posisi_sampai: posisi };
+		document.getElementById('form-roling')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	}
+
+	async function bukaRiwayatRoling(student: any) {
+		historyStudent = student;
+		try {
+			const result = await api(`/operasional/roling?nis=${encodeURIComponent(student.nis)}`);
+			historyRows = result.filter((row: any) => row.hasil !== 'Awal').slice(0, 8);
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Riwayat roling belum dapat dimuat.'; }
+	}
+
+	function formatPosisi(value: unknown) {
+		const page = Math.min(Math.max(Math.round(Number(value) || 0), 0), 600);
+		if (!page) return '—';
+		if (page <= 20) return `30.${String(page).padStart(2, '0')}`;
+		const rest = page - 20;
+		const juz = Math.min(29, Math.floor((rest - 1) / 20) + 1);
+		const halaman = juz === 29 && rest > 580 ? 20 : ((rest - 1) % 20) + 1;
+		return `${juz}.${String(halaman).padStart(2, '0')}`;
+	}
+
+	async function bangkitTarget() {
+		try { await api('/operasional/target/bangkitkan', { method: 'POST', body: { periode_id: periodId } }); notice = 'Target bawaan untuk santri aktif berhasil dibuat.'; await muat(); }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Target belum dapat dibangkitkan.'; }
+	}
+
+	async function simpanTarget(row: any) {
+		try { await api('/operasional/target', { method: 'PUT', body: { nis: row.nis, periode_id: periodId, target: Number(row.target) } }); notice = `Target ${row.nama} tersimpan.`; }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Target belum dapat disimpan.'; }
+	}
+
+	function nilaiRubrik(row: any, group: string) {
+		try { return typeof row[group] === 'string' ? JSON.parse(row[group]) : row[group] || {}; } catch { return {}; }
+	}
+
+	async function simpanRubrik(student: any) {
+		const row = rows.find((item) => item.nis === student.nis) || {};
+		try {
+			await api('/operasional/penilaian', { method: 'PUT', body: { nis: student.nis, periode_id: periodId, responsivitas: nilaiRubrik(row, 'responsivitas'), afektif: nilaiRubrik(row, 'afektif') } });
+			notice = `Rubrik ${student.nama} tersimpan.`; rows = await api(`/operasional/penilaian?periode_id=${periodId}`);
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Rubrik belum dapat disimpan.'; }
+	}
+
+	function ubahRubrik(student: any, group: string, item: string, checked: boolean) {
+		const current = rows.find((row) => row.nis === student.nis) || { nis: student.nis, responsivitas: {}, afektif: {} };
+		const first = nilaiRubrik(current, group);
+		const updated = { ...first, [item]: checked };
+		rows = [...rows.filter((row) => row.nis !== student.nis), { ...current, [group]: updated }];
+	}
+
+	async function ajukanKoreksi(event: SubmitEvent) {
+		event.preventDefault();
+		try { await api('/operasional/koreksi', { method: 'POST', body: correction }); correction = { nis: '', posisi_baru: '', alasan: '' }; notice = 'Koreksi diajukan dan menunggu persetujuan orang lain.'; await muat(); }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Koreksi belum dapat diajukan.'; }
+	}
+
+	async function setujui(row: any) {
+		try { await api(`/operasional/koreksi/${row.id}/setujui`, { method: 'POST', body: {} }); notice = 'Koreksi disetujui.'; await muat(); }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Koreksi belum dapat disetujui.'; }
+	}
+	async function muatRekap(tanggalDari = dari, tanggalSampai = sampai) {
+		loading = true; errorMessage = '';
+		try {
+			rekap = await api('/operasional/rekap-bmtk?dari=' + encodeURIComponent(tanggalDari) + '&sampai=' + encodeURIComponent(tanggalSampai));
+		} catch (error) {
+			rekap = null;
+			errorMessage = error instanceof Error ? error.message : 'Rekap BMTK belum dapat dimuat.';
+		} finally { loading = false; }
+	}
+
+	function presetRekap(preset: string) {
+		const now = new Date();
+		let tanggalDari = dari;
+		let tanggalSampai = sampai;
+		if (preset === 'pekan') {
+			const pekan = rentangPekan(now);
+			tanggalDari = pekan.dari;
+			tanggalSampai = pekan.sampai;
+		} else if (preset === '7hari') {
+			const akhir = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+			const awal = new Date(akhir);
+			awal.setDate(awal.getDate() - 6);
+			tanggalDari = tanggalKey(awal);
+			tanggalSampai = tanggalKey(akhir);
+		} else if (preset === 'bulan') {
+			tanggalDari = tanggalKey(new Date(now.getFullYear(), now.getMonth(), 1));
+			tanggalSampai = tanggalKey(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+		}
+		dari = tanggalDari;
+		sampai = tanggalSampai;
+		void muatRekap(tanggalDari, tanggalSampai);
+	}
+
+	function nilaiCsv(value: unknown) {
+		const text = String(value ?? '');
+		return /[;"\n\r]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+	}
+
+	function csvRekap(header: string[], records: unknown[][]) {
+		return '\uFEFFsep=;\r\n' + [header, ...records].map((row) => row.map(nilaiCsv).join(';')).join('\r\n');
+	}
+
+	function unduhRekap(jenis: string) {
+		if (!rekap) return;
+		let header: string[];
+		let records: unknown[][];
+		let nama: string;
+		if (jenis === 'kurang') {
+			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Banyak nambah (halaman)'];
+			records = (rekap.tidak_tercapai || []).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh, row.total_ziyadah]);
+			nama = 'rekap-bmtk-tidak-tercapai';
+		} else if (jenis === 'absensi') {
+			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Hadir (H)', 'Alpa (A)', 'Izin (I)', 'Sakit (S)', 'Total Sesi Tercatat'];
+			records = (rekap.santri || []).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh, row.hadir_h, row.hadir_a, row.hadir_i, row.hadir_s, Number(row.hadir_h || 0) + Number(row.hadir_a || 0) + Number(row.hadir_i || 0) + Number(row.hadir_s || 0)]);
+			nama = 'rekap-absensi-santri';
+		} else {
+			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Total Ziyadah (halaman)', 'Target (halaman)', 'Status', 'Hadir (H)', 'Alpa (A)', 'Izin (I)', 'Sakit (S)'];
+			records = (rekap.santri || []).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh, row.total_ziyadah, row.target_ziyadah, row.tercapai ? 'Tercapai' : 'Tidak tercapai', row.hadir_h, row.hadir_a, row.hadir_i, row.hadir_s]);
+			nama = 'rekap-bmtk-semua';
+		}
+		unduhCsv(nama + '-' + dari + '-sd-' + sampai + '.csv', csvRekap(header, records));
+	}
+
+	function kelasTab(tab: string) {
+		return 'rounded-lg px-3 py-2 text-xs font-semibold ' + (tabRekap === tab ? 'bg-leaf text-white' : 'border border-line text-ink');
+	}
+</script>
+
+<div class="mb-5"><h2 class="text-xl font-semibold text-ink">{titles[module]}</h2><p class="mt-1 text-sm text-muted">Catat kegiatan dan pantau tindak lanjut berdasarkan data aplikasi.</p></div>
+{#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}
+{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
+
+{#if module === 'setoran'}
+	<section class="mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-[200px_minmax(240px,1fr)_auto] sm:items-end">
+		<label class="text-sm font-medium">Tanggal<input type="date" bind:value={date} onchange={muat} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
+		<label class="text-sm font-medium">Kelompok<select bind:value={groupId} onchange={muat} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Semua kelompok</option>{#each groups as group}<option value={group.id}>{group.nama || group.kode}</option>{/each}</select></label>
+		<button onclick={simpanSetoran} disabled={!rows.length} class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Simpan setoran</button>
+	</section>
+	<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="border-b border-line p-4"><h3 class="font-semibold text-ink">Daftar santri · {rows.length}</h3><p class="mt-1 text-xs text-muted">Ziyadah hanya dicatat bila kehadiran pagi berstatus H. Murajaah menggunakan format Juz.Hal - Juz.Hal.</p></div><div class="overflow-x-auto"><table class="w-full min-w-[900px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS / Nama</th><th class="px-4 py-3">Pagi</th><th class="px-4 py-3">Sore</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Murajaah</th><th class="px-4 py-3">Status</th></tr></thead><tbody class="divide-y divide-line">{#each rows as row}<tr><td class="px-4 py-3"><span class="block font-medium text-ink">{row.nama}</span><span class="text-xs text-muted">{row.nis} · {row.kelas}</span></td><td class="px-4 py-3"><select bind:value={row.hadir_pagi} class="rounded-lg border border-line bg-white px-2 py-1.5">{#each attendance as value}<option>{value}</option>{/each}</select></td><td class="px-4 py-3"><select bind:value={row.hadir_sore} class="rounded-lg border border-line bg-white px-2 py-1.5">{#each attendance as value}<option>{value}</option>{/each}</select></td><td class="px-4 py-3"><input type="number" min="0" bind:value={row.ziyadah} class="w-24 rounded-lg border border-line px-2 py-1.5" /></td><td class="px-4 py-3"><input bind:value={row.murajaah} placeholder="1.01 - 1.05" class="w-40 rounded-lg border border-line px-2 py-1.5" /></td><td class="px-4 py-3 text-xs text-muted">{row.terisi ? 'Sudah dicatat' : 'Belum dicatat'}</td></tr>{:else}<tr><td colspan="6" class="p-10 text-center text-sm text-muted">{loading ? 'Memuat santri…' : 'Tidak ada santri aktif pada pilihan ini.'}</td></tr>{/each}</tbody></table></div></section>
+{/if}
+
+{#if module === 'roling'}
+	<section class="mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-3 sm:items-end">
+		<label class="text-sm font-medium">Kelompok<select bind:value={rolingGroup} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Semua kelompok</option>{#each groups as group}<option value={group.id}>{group.nama || group.kode}</option>{/each}</select></label>
+		<label class="text-sm font-medium">Bulan<input type="month" bind:value={month} onchange={muat} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
+		<label class="text-sm font-medium">Cari santri / muhaffidh<input bind:value={rolingSearch} placeholder="Nama atau NIS" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
+		<p class="text-xs text-muted sm:col-span-3">Bulan {month}: {rolingStudentIdsInGroup.size} dari {rolingStudentsInGroup.length} santri sudah diroling. Santri yang belum diroling bulan ini ditampilkan lebih dulu.</p>
+	</section>
+	<section class="mb-5 overflow-hidden rounded-2xl border border-line bg-white"><div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Santri</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Posisi hafalan</th><th class="px-4 py-3">Roling bulan ini</th><th class="px-4 py-3">Roling terakhir lulus</th><th class="px-4 py-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each studentsForRolling as student}<tr><td class="px-4 py-3"><strong>{student.nama}</strong><span class="mt-1 block text-xs text-muted">{student.nis} · {student.program}</span></td><td class="px-4 py-3">{student.nama_muhaffidh || '—'}</td><td class="px-4 py-3">{formatPosisi(student.posisi_kini_k)}</td><td class="px-4 py-3">{rolingRecordsThisMonth.filter((row) => row.nis === student.nis).length}</td><td class="px-4 py-3">{student.roling_posisi ? formatPosisi(student.roling_posisi) : 'Belum ada'}{student.roling_tanggal ? ` · ${student.roling_tanggal}` : ''}</td><td class="px-4 py-3"><div class="flex gap-2"><button type="button" onclick={() => pilihSantriRoling(student)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Roling</button><button type="button" onclick={() => bukaRiwayatRoling(student)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Riwayat</button></div></td></tr>{:else}<tr><td colspan="6" class="p-8 text-center text-sm text-muted">Tidak ada santri yang cocok.</td></tr>{/each}</tbody></table></div></section>
+	{#if historyStudent}
+	<section class="mb-5 overflow-hidden rounded-2xl border border-line bg-white"><div class="flex items-center justify-between border-b border-line p-4"><h3 class="font-semibold text-ink">Riwayat roling · {historyStudent.nama}</h3><button type="button" onclick={() => historyStudent = null} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Tutup</button></div><div class="overflow-x-auto"><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Posisi</th><th class="px-4 py-3">Bentuk</th><th class="px-4 py-3">Hasil</th><th class="px-4 py-3">Kelancaran / Fashohah / Tajwid</th><th class="px-4 py-3">Kualitas</th></tr></thead><tbody class="divide-y divide-line">{#each historyRows as item}<tr><td class="px-4 py-3">{item.tanggal}</td><td class="px-4 py-3">{formatPosisi(item.posisi_dari)} – {formatPosisi(item.posisi_sampai)}</td><td class="px-4 py-3">{item.bentuk}</td><td class="px-4 py-3">{item.hasil || '—'}</td><td class="px-4 py-3">{item.kelancaran} / {item.fashohah} / {item.tajwid}</td><td class="px-4 py-3">{item.kualitas}</td></tr>{:else}<tr><td colspan="6" class="p-6 text-center text-sm text-muted">Belum ada riwayat roling.</td></tr>{/each}</tbody></table></div></section>
+	{/if}
+	<form id="form-roling" onsubmit={simpanRoling} class="mb-5 rounded-2xl border border-line bg-white p-5"><h3 class="font-semibold text-ink">Catat roling santri</h3><div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">Tanggal<input type="date" bind:value={form.tanggal} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Santri<select bind:value={form.nis} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih santri</option>{#each students as student}<option value={student.nis}>{student.nis} · {student.nama}</option>{/each}</select></label><label class="text-sm font-medium">Posisi dari<input type="number" step="0.01" bind:value={form.posisi_dari} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Posisi sampai<input type="number" step="0.01" bind:value={form.posisi_sampai} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Bentuk<select bind:value={form.bentuk} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Maju</option><option>Murajaah</option><option>Gabungan</option></select></label><label class="text-sm font-medium">Hasil<select bind:value={form.hasil} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Lulus</option><option>Tidak Lulus</option></select></label>{#each [['kelancaran','Kelancaran'],['fashohah','Fashohah'],['tajwid','Tajwid']] as [key,label]}<label class="text-sm font-medium">{label}<select bind:value={form[key]} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5">{#each gradeOptions as grade}<option value={grade.value}>{grade.label}</option>{/each}</select></label>{/each}<label class="text-sm font-medium sm:col-span-2 xl:col-span-4">Catatan<input bind:value={form.catatan} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div><button class="mt-4 rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Simpan roling</button></form>
+	<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="overflow-x-auto"><table class="w-full min-w-[720px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Santri</th><th class="px-4 py-3">Posisi</th><th class="px-4 py-3">Bentuk</th><th class="px-4 py-3">Kualitas</th><th class="px-4 py-3">Mursyid</th></tr></thead><tbody class="divide-y divide-line">{#each rows as row}<tr><td class="px-4 py-3">{row.tanggal}</td><td class="px-4 py-3">{row.nama_santri || row.nis}</td><td class="px-4 py-3">{row.posisi_dari} – {row.posisi_sampai}</td><td class="px-4 py-3">{row.bentuk}</td><td class="px-4 py-3">{row.kualitas}</td><td class="px-4 py-3">{row.nama_mursyid}</td></tr>{:else}<tr><td colspan="6" class="p-8 text-center text-muted">Belum ada data roling pada tanggal ini.</td></tr>{/each}</tbody></table></div></section>
+{/if}
+
+{#if module === 'target'}
+	<section class="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-white p-4"><label class="min-w-64 flex-1 text-sm font-medium">Periode<select bind:value={periodId} onchange={muat} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5">{#each periods as period}<option value={period.id}>{period.nama} · {period.tahun_ajaran || period.nama_tahun}</option>{/each}</select></label><button onclick={bangkitTarget} disabled={!periodId} class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Bangkitkan target bawaan</button></section>
+	<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="overflow-x-auto"><table class="w-full min-w-[620px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Santri</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Target halaman</th><th class="px-4 py-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each rows as row}<tr><td class="px-4 py-3"><span class="block font-medium">{row.nama}</span><small class="text-muted">{row.nis}</small></td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3"><input type="number" min="0" bind:value={row.target} class="w-32 rounded-lg border border-line px-2.5 py-1.5" /></td><td class="px-4 py-3"><button onclick={() => simpanTarget(row)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Simpan</button></td></tr>{:else}<tr><td colspan="5" class="p-8 text-center text-muted">{loading ? 'Memuat target…' : 'Belum ada target. Gunakan tombol bangkitkan target bawaan.'}</td></tr>{/each}</tbody></table></div></section>
+{/if}
+
+{#if module === 'rubrik'}
+	<section class="mb-4 rounded-2xl border border-line bg-white p-4"><label class="max-w-xl text-sm font-medium">Periode<select bind:value={periodId} onchange={muat} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5">{#each periods as period}<option value={period.id}>{period.nama} · {period.tahun_ajaran || period.nama_tahun}</option>{/each}</select></label></section>
+	<section class="space-y-4">{#each students as student}<article class="rounded-2xl border border-line bg-white p-5"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-semibold text-ink">{student.nama}</h3><p class="mt-1 text-xs text-muted">{student.nis} · {student.kelas} · {student.program}</p></div><button onclick={() => simpanRubrik(student)} class="rounded-xl bg-leaf px-3 py-2 text-xs font-semibold text-white">Simpan rubrik</button></div><div class="mt-4 grid gap-5 lg:grid-cols-2">{#each [['responsivitas','Responsivitas'],['afektif','Afektif']] as [key,label]}<fieldset><legend class="text-xs font-bold uppercase tracking-wide text-muted">{label}</legend><div class="mt-2 grid gap-2 sm:grid-cols-2">{#each criteria[key] || [] as item}<label class="flex items-center gap-2 rounded-xl bg-cream px-3 py-2 text-sm"><input type="checkbox" checked={Boolean(nilaiRubrik(rows.find((row) => row.nis === student.nis) || {}, key)[item])} onchange={(event) => ubahRubrik(student, key, item, event.currentTarget.checked)} class="accent-leaf" />{item}</label>{/each}</div></fieldset>{/each}</div></article>{:else}<div class="rounded-2xl border border-line bg-white p-10 text-center text-sm text-muted">Belum ada santri untuk dinilai.</div>{/each}</section>
+{/if}
+
+{#if module === 'rekap'}
+	<section class="mb-4 rounded-2xl border border-line bg-white p-4">
+		<div class="mb-4 flex flex-wrap gap-2">
+			<button onclick={() => presetRekap('pekan')} class="rounded-xl border border-line px-3 py-2 text-sm font-semibold hover:bg-cream">Pekan ini</button>
+			<button onclick={() => presetRekap('7hari')} class="rounded-xl border border-line px-3 py-2 text-sm font-semibold hover:bg-cream">7 hari terakhir</button>
+			<button onclick={() => presetRekap('bulan')} class="rounded-xl border border-line px-3 py-2 text-sm font-semibold hover:bg-cream">Bulan ini</button>
+		</div>
+		<div class="grid gap-3 sm:grid-cols-3">
+			<label class="text-sm font-medium">Dari tanggal<input type="date" bind:value={dari} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
+			<label class="text-sm font-medium">Sampai tanggal<input type="date" bind:value={sampai} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
+			<div class="flex items-end"><button onclick={() => void muatRekap()} disabled={loading || !dari || !sampai} class="w-full rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loading ? 'Memuat…' : 'Tampilkan'}</button></div>
+		</div>
+		<p class="mt-3 text-xs leading-5 text-muted">Ketentuan BMTK: program Biasa minimal 2 halaman; Takhassus dan MAK minimal 5 halaman pada rentang yang dipilih.</p>
+	</section>
+
+	{#if rekap}
+		<section class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+			<div class="rounded-2xl border border-line bg-white p-4"><p class="text-xs text-muted">Total santri aktif</p><p class="mt-2 text-2xl font-semibold text-ink">{rekap.ringkasan.total_santri}</p></div>
+			<div class="rounded-2xl border border-line bg-white p-4"><p class="text-xs text-muted">Tercapai</p><p class="mt-2 text-2xl font-semibold text-emerald-700">{rekap.ringkasan.tercapai}</p></div>
+			<div class="rounded-2xl border border-line bg-white p-4"><p class="text-xs text-muted">Belum tercapai</p><p class="mt-2 text-2xl font-semibold text-rose-700">{rekap.ringkasan.tidak_tercapai}</p></div>
+		</section>
+	{/if}
+
+	<section class="overflow-hidden rounded-2xl border border-line bg-white">
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
+			<div class="flex flex-wrap gap-2">
+				<button onclick={() => tabRekap = 'kurang'} class={kelasTab('kurang')}>Tidak tercapai ({rekap?.tidak_tercapai?.length ?? 0})</button>
+				<button onclick={() => tabRekap = 'semua'} class={kelasTab('semua')}>Seluruh santri ({rekap?.santri?.length ?? 0})</button>
+				<button onclick={() => tabRekap = 'absensi'} class={kelasTab('absensi')}>Absensi kehadiran</button>
+			</div>
+			<div class="flex flex-wrap gap-2">
+				<button onclick={() => unduhRekap('absensi')} disabled={!rekap?.santri?.length} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Unduh absensi</button>
+				<button onclick={() => unduhRekap('semua')} disabled={!rekap} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Unduh semua</button>
+				<button onclick={() => unduhRekap('kurang')} disabled={!rekap?.tidak_tercapai?.length} class="rounded-lg bg-leaf px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Unduh tidak tercapai</button>
+			</div>
+		</div>
+		<div class="overflow-x-auto">
+			<table class="w-full min-w-[900px] text-left text-sm">
+				{#if tabRekap === 'kurang'}
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Kekurangan</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekap?.tidak_tercapai || [] as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.total_ziyadah} hlm</td><td class="px-4 py-3">{row.target_ziyadah} hlm</td><td class="px-4 py-3 font-semibold text-rose-700">{row.kurang} hlm</td></tr>{:else}<tr><td colspan="8" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Semua santri mencapai ketentuan pada rentang ini.' : 'Pilih rentang tanggal lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
+				{:else if tabRekap === 'absensi'}
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Hadir</th><th class="px-4 py-3">Alpa</th><th class="px-4 py-3">Izin</th><th class="px-4 py-3">Sakit</th><th class="px-4 py-3">Total sesi</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekap?.santri || [] as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.hadir_h}</td><td class="px-4 py-3">{row.hadir_a}</td><td class="px-4 py-3">{row.hadir_i}</td><td class="px-4 py-3">{row.hadir_s}</td><td class="px-4 py-3">{Number(row.hadir_h || 0) + Number(row.hadir_a || 0) + Number(row.hadir_i || 0) + Number(row.hadir_s || 0)}</td></tr>{:else}<tr><td colspan="10" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : 'Tidak ada data santri.'}</td></tr>{/each}</tbody>
+				{:else}
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Kehadiran H/A/I/S</th><th class="px-4 py-3">Status</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekap?.santri || [] as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.total_ziyadah} hlm</td><td class="px-4 py-3">{row.target_ziyadah} hlm</td><td class="px-4 py-3">H:{row.hadir_h} A:{row.hadir_a} I:{row.hadir_i} S:{row.hadir_s}</td><td class="px-4 py-3">{row.tercapai ? 'Tercapai' : 'Tidak tercapai'}</td></tr>{:else}<tr><td colspan="9" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : 'Tidak ada data santri.'}</td></tr>{/each}</tbody>
+				{/if}
+			</table>
+		</div>
+	</section>
+{/if}
+
+
+{#if module === 'koreksi'}
+	<form onsubmit={ajukanKoreksi} class="mb-5 rounded-2xl border border-line bg-white p-5"><h3 class="font-semibold text-ink">Ajukan koreksi posisi</h3><div class="mt-4 grid gap-3 sm:grid-cols-3"><label class="text-sm font-medium">Santri<select bind:value={correction.nis} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih santri</option>{#each students as student}<option value={student.nis}>{student.nis} · {student.nama}</option>{/each}</select></label><label class="text-sm font-medium">Posisi baru<input type="number" min="0" step="0.01" bind:value={correction.posisi_baru} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Alasan<input bind:value={correction.alasan} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div><button class="mt-4 rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Ajukan</button></form>
+	<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="overflow-x-auto"><table class="w-full min-w-[720px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Santri</th><th class="px-4 py-3">Posisi lama</th><th class="px-4 py-3">Posisi baru</th><th class="px-4 py-3">Alasan</th><th class="px-4 py-3">Status</th><th class="px-4 py-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each rows as row}<tr><td class="px-4 py-3">{row.nama_santri} · {row.nis}</td><td class="px-4 py-3">{row.posisi_lama}</td><td class="px-4 py-3">{row.posisi_baru}</td><td class="px-4 py-3">{row.alasan}</td><td class="px-4 py-3">{row.status}</td><td class="px-4 py-3">{#if row.status === 'diajukan' && row.diajukan_oleh !== user.nama}<button onclick={() => setujui(row)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Setujui</button>{/if}</td></tr>{:else}<tr><td colspan="6" class="p-8 text-center text-muted">Belum ada pengajuan koreksi.</td></tr>{/each}</tbody></table></div></section>
+{/if}
