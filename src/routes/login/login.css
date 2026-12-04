@@ -1,0 +1,282 @@
+﻿.masuk-halaman { --bg: #f3f5f3; --bg-2: #fff; --teks: #18231d; --teks-2: #68746d; --garis: #dfe5e0; --garis-2: #ccd6cf; --utama: #1f5c48; --utama-lembut: #eaf2ed; --bahaya: #b4233b; --tombol: #1f5c48; --tombol-teks: #fff; --bayang-2: 0 10px 30px rgba(20,35,27,.08); --radius-kecil: 7px; font-family: Segoe UI, sans-serif; font-size: 13.5px; line-height: 1.5; }
+/* ============================== Login ============================== */
+.masuk-halaman {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(360px, 42%) 1fr;
+  background: var(--bg);
+  overflow: hidden;
+}
+.masuk-samping {
+  background: #123529;
+  color: #eef5f1;
+  padding: 34px 40px 26px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+.masuk-samping::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .035) 1px, transparent 1px);
+  background-size: 44px 44px;
+  pointer-events: none;
+}
+.masuk-merek {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: relative;
+  z-index: 1;
+}
+.masuk-logo {
+  width: 42px;
+  height: 42px;
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
+}
+.masuk-logo .logo-kufi { width: 100%; height: 100%; border-radius: 0; }
+.masuk-merek strong { display: block; font-size: 13.5px; font-weight: 700; letter-spacing: -.01em; }
+.masuk-merek span { display: block; margin-top: 2px; color: #9fb5a9; font-size: 10.5px; }
+.masuk-isi {
+  position: relative;
+  z-index: 1;
+  max-width: 440px;
+  margin: auto 0;
+  padding: 40px 0;
+}
+.masuk-label {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 4px;
+  color: #b7d2c3;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.masuk-isi h1 {
+  margin: 18px 0 12px;
+  font-size: clamp(30px, 3.1vw, 44px);
+  line-height: 1.12;
+  letter-spacing: -.035em;
+  font-weight: 650;
+}
+.masuk-isi p {
+  margin: 0;
+  max-width: 390px;
+  color: #a9bcb1;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.masuk-poin {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+  border-top: 1px solid rgba(255, 255, 255, .1);
+}
+.masuk-poin li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+}
+.masuk-poin .nomor {
+  width: 18px;
+  padding-top: 2px;
+  flex-shrink: 0;
+  color: #8fae9e;
+  font-size: 9.5px;
+  letter-spacing: .06em;
+}
+.masuk-poin strong { display: block; font-size: 12.5px; font-weight: 650; }
+.masuk-poin .desk { display: block; margin-top: 2px; color: #93a99c; font-size: 11px; }
+.masuk-kaki {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  position: relative;
+  z-index: 1;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, .12);
+  color: #8ba196;
+  font-size: 10px;
+}
+.masuk-kanan {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 24px 40px 18px;
+}
+.masuk-atas {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 7px;
+  color: var(--teks-2);
+  font-size: 11.5px;
+}
+.masuk-atas button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--utama);
+  font-weight: 650;
+  cursor: pointer;
+}
+.masuk-atas button:hover { text-decoration: underline; }
+.ms-form {
+  width: min(400px, 100%);
+  margin: auto;
+  padding: 30px 30px 26px;
+  background: var(--bg-2);
+  border: 1px solid var(--garis);
+  border-radius: 12px;
+  box-shadow: var(--bayang-2);
+}
+.ms-form-head { margin-bottom: 22px; }
+.ms-form h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -.03em;
+  color: var(--teks);
+}
+.ms-sub { margin: 6px 0 0; color: var(--teks-2); font-size: 12.5px; }
+.ms-hint { margin: -8px 0 14px; color: var(--teks-2); font-size: 10.5px; }
+.ms-form .label { color: var(--teks); font-size: 11.5px; }
+.ms-form form > div { margin-bottom: 14px; }
+.ms-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--garis-2);
+  border-radius: var(--radius-kecil);
+  background: var(--bg-2);
+  outline: none;
+  font-size: 13px;
+}
+.ms-input::placeholder { color: var(--teks-2); opacity: .7; }
+.ms-input:focus {
+  border-color: var(--utama);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--utama) 12%, transparent);
+}
+.ms-sandi { position: relative; }
+.ms-sandi input { padding-right: 44px; }
+.ms-sandi button {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 6px;
+  border: 0;
+  background: none;
+  color: var(--teks-2);
+  font-size: 16px;
+  cursor: pointer;
+}
+.ms-pilihan {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 18px;
+  font-size: 11.5px;
+}
+.ms-ingat { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.ms-ingat input { accent-color: var(--utama); }
+.ms-lupa {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--utama);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.ms-lupa:hover { text-decoration: underline; }
+.ms-masuk {
+  width: 100%;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-kecil);
+  background: var(--tombol);
+  color: var(--tombol-teks);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ms-masuk:hover { filter: brightness(1.05); }
+.ms-masuk:disabled { opacity: .6; cursor: wait; }
+.ms-pesan {
+  padding: 9px 11px;
+  margin-bottom: 14px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+.ms-pesan.galat { background: rgba(180, 35, 59, .1); color: var(--bahaya); }
+.ms-pesan.info { background: var(--utama-lembut); color: var(--utama); }
+.ms-info {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--garis);
+  color: var(--teks-2);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+.ms-kaki {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--garis);
+  color: var(--teks-2);
+  font-size: 10px;
+}
+.ms-kaki button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--utama);
+  font-weight: 650;
+  cursor: pointer;
+}
+.ms-kaki button:hover { text-decoration: underline; }
+
+
+@media (max-width: 800px) { .masuk-halaman { grid-template-columns: 1fr; height: auto; min-height: 100dvh; overflow: visible; } .masuk-samping { padding: 24px; } .masuk-isi { padding: 32px 0; } .masuk-kanan { min-height: 550px; padding: 24px; } .ms-form { margin: 24px auto; } }
+
+.ms-form label.label { display: block; margin-bottom: 4px; color: var(--teks); font-size: 11.5px; font-weight: 650; }
+@media (max-width: 900px) {
+  .masuk-halaman { grid-template-columns: 1fr; height: auto; min-height: 100dvh; overflow: visible; }
+  .masuk-samping { min-height: auto; padding: 24px 24px 26px; }
+  .masuk-isi { margin: 30px 0 0; padding: 0; }
+  .masuk-isi h1 { font-size: 30px; }
+  .masuk-poin, .masuk-kaki { display: none; }
+  .masuk-kanan { padding: 22px 18px; }
+  .masuk-atas { justify-content: center; }
+  .ms-form { margin: 24px auto; }
+  .ms-kaki { max-width: 400px; width: 100%; margin: 0 auto; }
+}
+@media (max-width: 600px) {
+  .masuk-samping { padding: 20px; }
+  .masuk-isi { margin-top: 24px; }
+  .masuk-isi h1 { font-size: 26px; }
+  .masuk-isi p { font-size: 12.5px; }
+  .ms-form { padding: 22px 18px; }
+  .ms-form h2 { font-size: 21px; }
+}
