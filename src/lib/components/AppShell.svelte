@@ -6,6 +6,8 @@
 
 	let { user, children }: { user: { id: number; nama: string; username: string; peran: string[] }; children: () => unknown } = $props();
 	let sidebarOpen = $state(false);
+	let sidebarCollapsed = $state(false);
+	let accountOpen = $state(false);
 	let errorMessage = $state('');
 	let tema = $state<'terang' | 'gelap'>('terang');
 	let openGroups = $state<string[]>(['Utama']);
@@ -65,8 +67,7 @@
 
 	const can = (roles: string[]) => !roles.length || roles.some((role) => user.peran.includes(role) || (role === 'mudir' && user.peran.some((item) => item.startsWith('mudir'))));
 	const visibleGroups = $derived(groups.map((group) => ({ ...group, items: group.items.filter((item) => can(item.roles)) })).filter((group) => group.items.length));
-	const activeGroup = $derived(visibleGroups.find((group) => group.items.some((item) => item.href === page.url.pathname)));
-	const activeTitle = $derived(activeGroup?.items.find((item) => item.href === page.url.pathname)?.name || 'Beranda');
+	const initials = $derived((user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
 
 	$effect(() => {
 		const pathname = page.url.pathname;
@@ -104,9 +105,15 @@
 		openGroups = openGroups.includes(groupTitle) ? [] : [groupTitle];
 	}
 
+	function toggleSidebar() {
+		if (window.matchMedia('(max-width: 767px)').matches) sidebarOpen = !sidebarOpen;
+		else sidebarCollapsed = !sidebarCollapsed;
+	}
+
 	async function keluar() {
 		errorMessage = '';
 		try {
+			accountOpen = false;
 			await api('/auth/logout', { method: 'POST', body: {} });
 			await goto('/login');
 		} catch (error) {
@@ -115,71 +122,122 @@
 	}
 </script>
 
-<div class="shell">
-	{#if sidebarOpen}<button aria-label="Tutup navigasi" class="fixed inset-0 z-40 bg-forest/40 md:hidden" onclick={() => sidebarOpen = false}></button>{/if}
-	<aside class={`sidebar ${sidebarOpen ? 'buka' : ''}`}>
-		<div class="border-b border-line px-4 pb-3.5 pt-1">
-			<div class="flex items-center gap-2.5">
-				<span class="inline-flex shrink-0 bg-white p-1"><img src="/logo-kufi.png" alt="" class="h-[34px] w-[34px] object-cover" /></span>
-				<div class="flex min-w-0 flex-col gap-0.5"><strong class="block truncate text-[12.5px] font-extrabold leading-tight tracking-[-.01em]">Sistem Ketahfidhan</strong><small class="truncate text-[9.5px] leading-tight text-muted">Ma'had Tahfidh Al-Qur'an</small></div>
-			</div>
-		</div>
-		<nav class="flex-1 px-2.5 py-2">
-			{#each visibleGroups as group}
-				<section class="mb-1.5">
-					<button type="button" aria-expanded={openGroups.includes(group.title)} onclick={() => toggleGroup(group.title)} class="flex w-full items-center justify-between px-2 py-1.5 text-left text-[10px] font-extrabold uppercase tracking-[.07em] text-muted hover:text-leaf">
-						<span>{group.title}</span><span aria-hidden="true" class="text-[11px] opacity-70">{openGroups.includes(group.title) ? '▾' : '▸'}</span>
-					</button>
-					{#if openGroups.includes(group.title)}
-						<div>
-							{#each group.items as item}
-								<a href={item.href} aria-current={page.url.pathname === item.href ? 'page' : undefined} onclick={() => sidebarOpen = false} class={`mb-0.5 flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] transition ${page.url.pathname === item.href ? 'bg-leaf font-bold text-white' : 'text-ink hover:bg-cream hover:text-leaf'}`}>
-									<span class="w-[18px] text-center text-[15px] opacity-90">{item.icon}</span><span>{item.name}</span>
-								</a>
-							{/each}
-						</div>
-					{/if}
-				</section>
-			{/each}
-		</nav>
-		<div class="flex items-center gap-2.5 border-t border-line px-3 py-2.5">
-			<div class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-leaf text-sm font-extrabold text-white">{user.nama?.[0] || '?'}</div>
-			<div class="min-w-0 flex-1"><p class="truncate text-xs font-bold">{user.nama}</p><p class="truncate text-[10px] text-muted">{user.peran.join(', ')}</p></div>
-		</div>
-	</aside>
+<svelte:window
+	onkeydown={(event) => {
+		if (event.key === 'Escape') {
+			accountOpen = false;
+			sidebarOpen = false;
+		}
+	}}
+	onclick={(event) => {
+		if (!(event.target instanceof Element) || !event.target.closest('.account-area')) accountOpen = false;
+	}}
+/>
 
-	<div class="utama">
-		<header class="topbar">
-			<button aria-label="Buka navigasi" onclick={() => sidebarOpen = true} class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-white text-base text-ink md:hidden">☰</button>
-			<div class="min-w-0 flex-1">
-				<h1 class="top-title">{user.nama || user.username}</h1>
-				<p class="top-subtitle">{activeTitle} · {activeGroup?.title || 'Sistem Ketahfidhan'}</p>
-			</div>
-			<div class="flex shrink-0 items-center gap-2">
-				<button aria-label={tema === 'gelap' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'} onclick={toggleTheme} class="rounded-lg border border-line bg-cream px-2.5 py-1.5 text-xs font-bold text-ink transition hover:bg-krim">{tema === 'gelap' ? '☀ Terang' : '☾ Gelap'}</button>
-				<button onclick={keluar} class="rounded-lg border border-line bg-cream px-2.5 py-1.5 text-xs font-bold text-ink transition hover:bg-krim">Keluar</button>
-			</div>
-		</header>
-		{#if errorMessage}<p role="alert" class="mx-4 mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 lg:mx-5">{errorMessage}</p>{/if}
-		<main class="konten">
-			<div class="halaman" data-halaman={page.url.pathname.split('/').pop()}>
-				{@render children()}
-			</div>
-		</main>
+<div class="shell">
+	<header class="topbar">
+		<div class="brand-area">
+			<button type="button" aria-label="Tampilkan atau sembunyikan navigasi" onclick={toggleSidebar} class="sidebar-toggle">☰</button>
+			<a href="/app/beranda" class="brand-link">
+				<span class="brand-logo"><img src="/logo-kufi.png" alt="" /></span>
+				<span class="brand-copy"><strong>Sistem Ketahfidhan</strong><small>Ma'had Tahfidh Al-Qur'an</small></span>
+			</a>
+		</div>
+		<div class="account-area">
+			<button type="button" class="account-trigger" aria-label="Menu akun" aria-expanded={accountOpen} onclick={() => (accountOpen = !accountOpen)}>
+				<span class="avatar">{initials}</span>
+				<span class="account-copy"><strong>{user.nama || user.username}</strong><small>{user.username}</small></span>
+				<span class="account-chevron" aria-hidden="true">{accountOpen ? '▴' : '▾'}</span>
+			</button>
+			{#if accountOpen}
+				<div class="account-menu" role="menu" aria-label="Menu akun">
+					<div class="account-menu-heading"><span class="avatar">{initials}</span><span><strong>{user.nama || user.username}</strong><small>{user.username}</small></span></div>
+					<div class="menu-divider"></div>
+					<button type="button" role="menuitem" onclick={toggleTheme}>{tema === 'gelap' ? '☀' : '☾'} <span>{tema === 'gelap' ? 'Tema terang' : 'Tema gelap'}</span></button>
+					<a role="menuitem" href="/app/akun" onclick={() => (accountOpen = false)}>☺ <span>Akun Saya</span></a>
+					<button type="button" role="menuitem" class="logout-item" onclick={keluar}>↪ <span>Keluar</span></button>
+				</div>
+			{/if}
+		</div>
+	</header>
+
+	<div class="workspace">
+		{#if sidebarOpen}<button aria-label="Tutup navigasi" class="workspace-overlay" onclick={() => (sidebarOpen = false)}></button>{/if}
+		<aside class={`sidebar ${sidebarOpen ? 'buka' : ''} ${sidebarCollapsed ? 'tersembunyi' : ''}`}>
+			<nav class="flex-1 px-2.5 py-3">
+				{#each visibleGroups as group}
+					<section class="mb-1.5">
+						<button type="button" aria-expanded={openGroups.includes(group.title)} onclick={() => toggleGroup(group.title)} class="nav-group-toggle">
+							<span>{group.title}</span><span aria-hidden="true" class="text-[11px] opacity-70">{openGroups.includes(group.title) ? '▾' : '▸'}</span>
+						</button>
+						{#if openGroups.includes(group.title)}
+							<div>
+								{#each group.items as item}
+									<a href={item.href} aria-current={page.url.pathname === item.href ? 'page' : undefined} onclick={() => (sidebarOpen = false)} class={`nav-item ${page.url.pathname === item.href ? 'aktif' : ''}`}>
+										<span class="nav-icon">{item.icon}</span><span>{item.name}</span>
+									</a>
+								{/each}
+							</div>
+						{/if}
+					</section>
+				{/each}
+			</nav>
+		</aside>
+
+		<div class="utama">
+			{#if errorMessage}<p role="alert" class="mx-4 mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 lg:mx-5">{errorMessage}</p>{/if}
+			<main class="konten">
+				<div class="halaman" data-halaman={page.url.pathname.split('/').pop()}>
+					{@render children()}
+				</div>
+			</main>
+		</div>
 	</div>
 </div>
 
 <style>
-	.shell { display:flex; height:100dvh; overflow:hidden; background:#f3f5f3; }
-	.sidebar { width:238px; flex-shrink:0; display:flex; flex-direction:column; height:100%; overflow-y:auto; padding:14px 10px; background:var(--color-paper); border-right:1px solid #dfe5e0; color:var(--color-ink); z-index:50; }
-	.sidebar :global(nav a[aria-current='page']) { background:#eaf2ed; border-left:2px solid #1f5c48; border-radius:5px; color:#1f5c48; font-weight:650; }
-	.sidebar :global(nav a) { font-size:12.5px; border-radius:5px; }
-	.sidebar :global(nav button) { font-size:9.5px; }
-	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; }
-	.topbar { display:flex; align-items:center; gap:16px; flex-shrink:0; padding:12px 24px; background:#f3f5f3; border-bottom:1px solid #dfe5e0; }
-	.top-title { font-size:18px; font-weight:650; letter-spacing:-.02em; }
-	.top-subtitle { margin-top:2px; color:#68746d; font-size:11.5px; }
-	.konten { width:100%; max-width:1600px; margin:0 auto; padding:16px 24px 20px; flex:1; min-height:0; display:flex; overflow:hidden; }
+	.shell { display:flex; flex-direction:column; height:100dvh; overflow:hidden; background:var(--color-sand); }
+	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:64px; padding:0 22px; background:var(--color-paper); border-bottom:1px solid var(--color-line); }
+	.brand-area,.brand-link { display:flex; align-items:center; }
+	.brand-area { gap:14px; min-width:0; }
+	.brand-link { gap:10px; text-decoration:none; color:var(--color-ink); }
+	.brand-logo { display:grid; place-items:center; width:36px; height:36px; flex-shrink:0; overflow:hidden; border-radius:9px; background:#eaf6f0; }
+	.brand-logo img { width:29px; height:29px; object-fit:cover; }
+	.brand-copy strong,.brand-copy small { display:block; white-space:nowrap; }
+	.brand-copy strong { font-size:12.5px; font-weight:750; line-height:1.2; color:var(--color-leaf); }
+	.brand-copy small { margin-top:2px; color:var(--color-muted); font-size:9.5px; }
+	.sidebar-toggle { display:grid; place-items:center; width:34px; height:34px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); color:var(--color-muted); font-size:16px; cursor:pointer; transition:background .15s,color .15s; }
+	.sidebar-toggle:hover { background:var(--color-cream); color:var(--color-leaf); }
+	.account-area { position:relative; }
+	.account-trigger { display:flex; align-items:center; gap:9px; padding:4px 7px 4px 4px; border:1px solid transparent; border-radius:10px; background:transparent; text-align:left; cursor:pointer; }
+	.account-trigger:hover,.account-trigger[aria-expanded='true'] { border-color:var(--color-line); background:var(--color-cream); }
+	.avatar { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:50%; background:var(--color-leaf); color:#fff; font-size:11px; font-weight:750; }
+	.account-copy strong,.account-copy small { display:block; max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+	.account-copy strong { color:var(--color-ink); font-size:11px; font-weight:650; }
+	.account-copy small { margin-top:1px; color:var(--color-muted); font-size:9.5px; }
+	.account-chevron { margin-left:3px; color:var(--color-muted); font-size:11px; }
+	.account-menu { position:absolute; top:calc(100% + 9px); right:0; z-index:80; width:230px; padding:8px; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); box-shadow:0 12px 32px rgb(23 40 30 / .13); }
+	.account-menu-heading { display:flex; align-items:center; gap:9px; padding:7px; }
+	.account-menu-heading strong,.account-menu-heading small { display:block; max-width:155px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+	.account-menu-heading strong { color:var(--color-ink); font-size:11px; font-weight:650; }
+	.account-menu-heading small { margin-top:2px; color:var(--color-muted); font-size:10px; }
+	.menu-divider { height:1px; margin:5px 0; background:var(--color-line); }
+	.account-menu > button,.account-menu > a { display:flex; align-items:center; gap:9px; width:100%; padding:9px; border:0; border-radius:8px; background:transparent; color:var(--color-ink); text-align:left; text-decoration:none; font-size:11.5px; cursor:pointer; }
+	.account-menu > button:hover,.account-menu > a:hover { background:var(--color-cream); }
+	.account-menu > .logout-item { color:#c24459; }
+	.workspace { position:relative; display:flex; flex:1; min-height:0; overflow:hidden; }
+	.workspace-overlay { display:none; }
+	.sidebar { width:228px; flex:0 0 228px; display:flex; flex-direction:column; height:100%; overflow-x:hidden; overflow-y:auto; padding:8px 12px 14px; background:var(--color-paper); border-right:1px solid var(--color-line); color:var(--color-ink); z-index:50; transition:width .2s ease,flex-basis .2s ease,padding .2s ease,border .2s ease; }
+	.sidebar.tersembunyi { width:0; flex-basis:0; padding-left:0; padding-right:0; border-right:0; }
+	.nav-group-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; padding:9px 9px 6px; border:0; background:transparent; color:var(--color-muted); text-align:left; font-size:9.5px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; cursor:pointer; }
+	.nav-group-toggle:hover { color:var(--color-leaf); }
+	.nav-item { display:flex; align-items:center; gap:10px; margin-bottom:2px; padding:9px 10px; border-radius:8px; color:var(--color-ink); text-decoration:none; font-size:12.5px; transition:background .15s,color .15s; }
+	.nav-item:hover { background:var(--color-cream); color:var(--color-leaf); }
+	.nav-item.aktif { background:#eaf6f0; color:var(--color-leaf); font-weight:600; }
+	.nav-icon { display:grid; place-items:center; width:20px; flex-shrink:0; color:var(--color-muted); font-size:14px; }
+	.nav-item.aktif .nav-icon { color:var(--color-leaf); }
+	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:var(--color-sand); }
+	.konten { width:100%; max-width:1500px; margin:0 auto; padding:20px 24px 24px; flex:1; min-height:0; display:flex; overflow:hidden; }
 	.halaman { width:100%; min-width:0; min-height:0; overflow:auto; }
 	.halaman:has(> :global(.people-page)) { overflow:hidden; }
 	.halaman:has(> :global(section > .overflow-x-auto > table)),
@@ -200,6 +258,17 @@
 	.halaman[data-halaman='setoran']:has(> :global(section.initial-data)) { display:flex; flex-direction:column; }
 	.halaman[data-halaman='setoran'] > :global(section.initial-data) { flex:1; min-height:160px; display:flex; flex-direction:column; }
 	.halaman[data-halaman='setoran'] > :global(section.initial-data > .space-y-3) { min-height:0; overflow:auto; }
-	:global(html[data-tema='gelap']) .shell, :global(html[data-tema='gelap']) .topbar { background:#0d1411; }
-	@media (max-width:767px) { .sidebar { position:fixed; inset:0 auto 0 0; transform:translateX(-100%); transition:transform .2s; } .sidebar.buka { transform:translateX(0); } .topbar { padding:12px 16px; } .konten { padding:14px 16px; } }
+	:global(html[data-tema='gelap']) .shell { background:var(--color-sand); }
+	:global(html[data-tema='gelap']) .topbar { background:var(--color-paper); }
+	@media (max-width:767px) {
+		.topbar { height:58px; padding:0 12px; }
+		.brand-area { gap:8px; }
+		.brand-copy small { display:none; }
+		.account-copy { display:none; }
+		.sidebar { position:fixed; top:58px; bottom:0; left:0; width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; transform:translateX(-105%); transition:transform .2s ease; box-shadow:8px 0 28px rgb(20 35 27 / .08); }
+		.sidebar.tersembunyi { width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; border-right:1px solid var(--color-line); }
+		.sidebar.buka { transform:translateX(0); }
+		.workspace-overlay { position:fixed; inset:58px 0 0; z-index:45; display:block; border:0; background:rgb(10 25 17 / .25); }
+		.konten { padding:14px 16px; }
+	}
 </style>

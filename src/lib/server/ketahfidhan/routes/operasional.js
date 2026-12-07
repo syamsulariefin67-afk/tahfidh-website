@@ -1,13 +1,20 @@
 import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log, getPengaturan } from '../db/index.js';
 import { kualitasRoling } from '../lib/grading.js';
-import { periodeTerkunci } from './periode.js';
+import { periodeTerkunci, periodeUntukTanggal } from './periode.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
 
 export const operasionalRouter = Router();
 const HADIR = ['H','A','I','S'];
+
+/** Admin bebas; pengguna lain boleh mengedit tanggal lama selama Mid-nya masih aktif. */
+function bolehEditTanggalLama(tanggal, user) {
+  if (user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return true;
+  const periode = periodeUntukTanggal(tanggal);
+  return periode?.jenis === 'mid' && periode?.status === 'terbuka';
+}
 
 function santriBelumDataAwal(kelompokId) {
   return all(`SELECT s.nis, s.nama FROM santri s
@@ -80,7 +87,7 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
   const aturan = getPengaturan('aturan_nilai', {});
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
-  if (tanggal < batas && !req.user.peran.some((p) => ['admin','super_admin'].includes(p)))
+  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user))
     return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
   for (const e of entries) {
     if (!get("SELECT nis FROM santri WHERE nis=? AND kelompok_id=? AND status='Aktif'", [e.nis, kelompok_id]))
@@ -183,7 +190,7 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
   const aturan = getPengaturan('aturan_nilai', {});
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
-  if (tanggal < batas && !req.user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
+  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
   if (get("SELECT id FROM alihan_kelompok WHERE kelompok_id=? AND status='Aktif' AND mulai<=? AND selesai>=?", [kelompok_id, tanggal, tanggal]))
     return gagal(res, 409, 'Kelompok sedang dialihkan pada tanggal tersebut.');
   if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
@@ -257,7 +264,7 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
   const aturan = getPengaturan('aturan_nilai', {});
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
-  if (tanggal < batas && !req.user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
+  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
   if (get("SELECT id FROM alihan_kelompok WHERE kelompok_id=? AND status='Aktif' AND mulai<=? AND selesai>=?", [kelompok_id, tanggal, tanggal]))
     return gagal(res, 409, 'Kelompok sedang dialihkan pada tanggal tersebut.');
   if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))

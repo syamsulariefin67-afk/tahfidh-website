@@ -184,10 +184,12 @@ periodeRouter.put('/:id', peran('admin', 'sekretaris', 'super_admin'), asyncHand
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
   if (p.status !== 'rencana') return gagal(res, 400, 'Tanggal hanya bisa diubah saat status Rencana.');
   const b = { ...p, ...body(req) };
-  if (!b.tanggal_mulai || !b.tanggal_selesai) return gagal(res, 400, 'Tanggal mulai dan selesai wajib diisi.');
-  if (b.tanggal_mulai > b.tanggal_selesai) return gagal(res, 400, 'Tanggal selesai harus setelah tanggal mulai.');
-  const tabrakan = get(`SELECT id,nama FROM periode WHERE tahun_id = ? AND id<>? AND tanggal_mulai<>'' AND NOT (? < tanggal_mulai OR ? > tanggal_selesai) LIMIT 1`,
-    [p.tahun_id, p.id, b.tanggal_selesai, b.tanggal_mulai]);
+  if (!b.tanggal_mulai) return gagal(res, 400, 'Tanggal mulai wajib diisi.');
+  if (b.tanggal_selesai && b.tanggal_mulai > b.tanggal_selesai) return gagal(res, 400, 'Tanggal selesai harus setelah tanggal mulai.');
+  const batasAkhir = b.tanggal_selesai || '9999-12-31';
+  const tabrakan = get(`SELECT id,nama FROM periode WHERE tahun_id = ? AND id<>? AND jenis='mid' AND tanggal_mulai<>''
+      AND ? <= IF(tanggal_selesai='', '9999-12-31', tanggal_selesai) AND tanggal_mulai <= ? LIMIT 1`,
+    [p.tahun_id, p.id, b.tanggal_mulai, batasAkhir]);
   if (tabrakan) return gagal(res, 400, `Rentang bertabrakan dengan ${tabrakan.nama}.`);
   run('UPDATE periode SET nama=?,tanggal_mulai=?,tanggal_selesai=?,mids=?,updated_at=? WHERE id=?',
     [b.nama, b.tanggal_mulai, b.tanggal_selesai, b.mids ? JSON.stringify(b.mids) : null, now(), p.id]);
@@ -200,16 +202,18 @@ periodeRouter.post('/:id/buka', peran('admin', 'sekretaris', 'super_admin'), asy
   const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
   if (p.status !== 'rencana') return gagal(res, 400, `Status ${p.status}, bukan Rencana.`);
-  if (!p.tanggal_mulai || !p.tanggal_selesai) return gagal(res, 400, 'Atur tanggal Mid terlebih dahulu.');
+  if (!p.tanggal_mulai) return gagal(res, 400, 'Isi tanggal mulai Mid terlebih dahulu.');
   const lain = p.jenis === 'mid'
     ? get("SELECT id, nama FROM periode WHERE tahun_id=? AND jenis='mid' AND status='terbuka' AND id<>?", [p.tahun_id, p.id])
     : null;
-  if (lain) return gagal(res, 409, `${lain.nama} masih aktif. Kunci dulu sebelum membuka ${p.nama}.`);
+  if (lain) return gagal(res, 409, `${lain.nama} masih aktif. Tutup dulu sebelum membuka ${p.nama}.`);
+  const hariIni = new Date().toISOString().slice(0, 10);
+  const sampai = p.tanggal_selesai || (p.tanggal_mulai <= hariIni ? hariIni : p.tanggal_mulai);
   let n = 0;
   transaksi(() => {
-    bangkitKalender(p.tanggal_mulai, p.tanggal_selesai, body(req).hari_uhq || []);
-    n = bangkitSesi(p);
-    const efektif = (get('SELECT COUNT(*) n FROM kalender_efektif WHERE tanggal BETWEEN ? AND ? AND efektif=1', [p.tanggal_mulai, p.tanggal_selesai])).n;
+    bangkitKalender(p.tanggal_mulai, sampai, body(req).hari_uhq || [], { pertahankanManual: true });
+    n = bangkitSesi({ ...p, tanggal_selesai: sampai });
+    const efektif = (get('SELECT COUNT(*) n FROM kalender_efektif WHERE tanggal BETWEEN ? AND ? AND efektif=1', [p.tanggal_mulai, sampai])).n;
     run("UPDATE periode SET status='terbuka', sesi_acuan=?, dibuka_oleh=?, dibuka_pada=?, updated_at=? WHERE id=?",
       [efektif, req.user.nama, now().slice(0, 10), now(), p.id]);
     log({ tabel: 'periode', ref_id: p.id, aksi: 'buka', detail: { sesi: n }, oleh: req.user.username });
@@ -217,18 +221,34 @@ periodeRouter.post('/:id/buka', peran('admin', 'sekretaris', 'super_admin'), asy
   return sukses(res, { sesi: n }, `${p.nama} dibuka. ${n} sesi dibangkitkan.`);
 }));
 
-periodeRouter.post('/:id/kunci', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
+/** Tutup Mid: wajib tanggal selesai; setelah ini data tidak dapat diedit lagi. */
+function tutupPeriode(req, res) {
   const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
-  if (p.status !== 'terbuka') return gagal(res, 400, 'Mid harus Terbuka sebelum dikunci.');
-  const alasan = body(req).alasan || null;
-  run("UPDATE periode SET status='terkunci', dikunci_oleh=?, dikunci_pada=?, catatan=?, updated_at=? WHERE id=?",
-    [req.user.nama, now().slice(0, 10), alasan, now(), p.id]);
-  log({ tabel: 'periode', ref_id: p.id, aksi: 'kunci', alasan, oleh: req.user.username });
-  return sukses(res, null, 'Periode dikunci.');
-}));
+  if (p.status !== 'terbuka') return gagal(res, 400, 'Mid harus aktif sebelum ditutup.');
+  const b = body(req);
+  const selesai = String(b.tanggal_selesai || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(selesai)) return gagal(res, 400, 'Tanggal selesai wajib diisi untuk menutup Mid.');
+  if (!p.tanggal_mulai) return gagal(res, 400, 'Mid belum memiliki tanggal mulai.');
+  if (selesai < p.tanggal_mulai) return gagal(res, 400, 'Tanggal selesai tidak boleh sebelum tanggal mulai.');
+  const alasan = b.alasan || null;
+  let n = 0;
+  transaksi(() => {
+    bangkitKalender(p.tanggal_mulai, selesai, [], { pertahankanManual: true });
+    n = bangkitSesi({ ...p, tanggal_selesai: selesai });
+    const efektif = (get('SELECT COUNT(*) n FROM kalender_efektif WHERE tanggal BETWEEN ? AND ? AND efektif=1', [p.tanggal_mulai, selesai])).n;
+    run(`UPDATE periode SET tanggal_selesai=?, status='terkunci', sesi_acuan=?, dikunci_oleh=?, dikunci_pada=?, catatan=?, updated_at=? WHERE id=?`,
+      [selesai, efektif, req.user.nama, now().slice(0, 10), alasan, now(), p.id]);
+    selaraskanSemester(p.tahun_id);
+    log({ tabel: 'periode', ref_id: p.id, aksi: 'tutup', detail: { sesi: n, tanggal_selesai: selesai }, alasan, oleh: req.user.username });
+  });
+  return sukses(res, { sesi: n, tanggal_selesai: selesai }, `${p.nama} ditutup. Data pada rentang ini tidak dapat diedit lagi.`);
+}
 
-periodeRouter.post('/:id/buka-kunci', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
+periodeRouter.post('/:id/tutup', peran('admin', 'super_admin'), asyncHandler(tutupPeriode));
+periodeRouter.post('/:id/kunci', peran('admin', 'super_admin'), asyncHandler(tutupPeriode));
+
+periodeRouter.post('/:id/buka-kunci', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
   if (p.status !== 'terkunci') return gagal(res, 400, 'Mid bukan Terkunci.');
@@ -364,8 +384,10 @@ periodeRouter.post('/kalender/:tanggal/toggle', peran('admin', 'sekretaris', 'su
 }));
 
 export function periodeTerkunci(tanggal) {
-  return get(`SELECT id,nama,status FROM periode WHERE tanggal_mulai<=? AND tanggal_selesai>=? AND status IN ('terkunci','disetujui') ORDER BY urutan DESC LIMIT 1`, [tanggal, tanggal]) || null;
+  return get(`SELECT id,nama,status FROM periode WHERE tanggal_mulai<>'' AND tanggal_mulai<=? AND (tanggal_selesai='' OR tanggal_selesai>=?)
+    AND status IN ('terkunci','disetujui') ORDER BY urutan DESC LIMIT 1`, [tanggal, tanggal]) || null;
 }
 export function periodeUntukTanggal(tanggal) {
-  return get(`SELECT * FROM periode WHERE tanggal_mulai<=? AND tanggal_selesai>=? ORDER BY urutan DESC LIMIT 1`, [tanggal, tanggal]) || null;
+  return get(`SELECT * FROM periode WHERE tanggal_mulai<>'' AND tanggal_mulai<=? AND (tanggal_selesai='' OR tanggal_selesai>=?)
+    ORDER BY urutan DESC LIMIT 1`, [tanggal, tanggal]) || null;
 }

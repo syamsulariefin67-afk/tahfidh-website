@@ -35,6 +35,7 @@
 	const title: Record<string, string> = { tahun: 'Kalender Pendidikan', uhq: 'Ujian Hifdz Al-Qur’an' };
 	const sekretaris = $derived(user.peran.some((role: string) => ['sekretaris', 'admin', 'super_admin'].includes(role)));
 	const admin = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
+	const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 	const monthStart = $derived(`${month}-01`);
 	const monthEnd = $derived(`${month}-${new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()}`);
 	const calendarCells = $derived.by(() => {
@@ -43,11 +44,13 @@
 		const days = new Date(year, monthNumber, 0).getDate();
 		return [...Array(firstDay).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)];
 	});
+	function dayNameForDate(value: string) {
+		return `${dayNames[new Date(`${value}T00:00:00Z`).getUTCDay()]} ${value}`;
+	}
 	const monthLabel = $derived(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }));
+	const calendarSelected = $derived(calendar.find((item) => item.tanggal === date) || null);
 	const uhqSessions = $derived(dailyReport?.sesi_aktif || []);
-	const midSemester1 = $derived((berjalan?.mids || []).filter((item: any) => item.semester === 1));
-	const midSemester2 = $derived((berjalan?.mids || []).filter((item: any) => item.semester === 2));
-	const labelStatusMid: Record<string, string> = { rencana: 'Rencana', terbuka: 'Aktif', terkunci: 'Terkunci', disetujui: 'Disetujui' };
+	const labelStatusMid: Record<string, string> = { rencana: 'Rencana', terbuka: 'Aktif', terkunci: 'Ditutup', disetujui: 'Disetujui' };
 
 	onMount(() => { void muat(); });
 
@@ -101,12 +104,29 @@
 	}
 
 	async function simpanTanggalMid(mid: any) {
-		if (!mid.tanggal_mulai || !mid.tanggal_selesai) { errorMessage = `Isi tanggal mulai dan selesai ${mid.nama}.`; return; }
-		if (mid.tanggal_mulai > mid.tanggal_selesai) { errorMessage = 'Tanggal selesai harus setelah tanggal mulai.'; return; }
+		if (!mid.tanggal_mulai) { errorMessage = `Isi tanggal mulai ${mid.nama}.`; return; }
+		if (mid.tanggal_selesai && mid.tanggal_mulai > mid.tanggal_selesai) { errorMessage = 'Tanggal selesai harus setelah tanggal mulai.'; return; }
 		try {
-			await api(`/periode/${mid.id}`, { method: 'PUT', body: { tanggal_mulai: mid.tanggal_mulai, tanggal_selesai: mid.tanggal_selesai } });
+			await api(`/periode/${mid.id}`, { method: 'PUT', body: { tanggal_mulai: mid.tanggal_mulai, tanggal_selesai: mid.tanggal_selesai || '' } });
 			notice = `Tanggal ${mid.nama} disimpan.`; errorMessage = ''; await muat();
 		} catch (error) { errorMessage = error instanceof Error ? error.message : `Tanggal ${mid.nama} belum dapat disimpan.`; }
+	}
+
+	async function bukaMid(mid: any) {
+		if (!mid.tanggal_mulai) { errorMessage = `Isi tanggal mulai ${mid.nama} untuk membuka Mid.`; return; }
+		try {
+			await api(`/periode/${mid.id}`, { method: 'PUT', body: { tanggal_mulai: mid.tanggal_mulai, tanggal_selesai: mid.tanggal_selesai || '' } });
+			await api(`/periode/${mid.id}/buka`, { method: 'POST', body: {} });
+			notice = `${mid.nama} dibuka.`; errorMessage = ''; await muat();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : `${mid.nama} belum dapat dibuka.`; }
+	}
+
+	async function tutupMid(mid: any) {
+		if (!mid.tanggal_selesai) { errorMessage = `Isi tanggal selesai untuk menutup ${mid.nama}.`; return; }
+		try {
+			await api(`/periode/${mid.id}/tutup`, { method: 'POST', body: { tanggal_selesai: mid.tanggal_selesai } });
+			notice = `${mid.nama} ditutup. Data pada rentang ini tidak dapat diedit lagi.`; errorMessage = ''; await muat();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : `${mid.nama} belum dapat ditutup.`; }
 	}
 
 	async function aksiMid(mid: any, action: string) {
@@ -185,6 +205,15 @@
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Aturan otomatis belum dapat diterapkan.'; }
 	}
 
+	async function jadikanLibur() {
+		try {
+			await api(`/periode/kalender/${date}/ubah`, { method: 'POST', body: { action: 'libur', keterangan: calendarForm.keterangan } });
+			notice = `${date} ditandai sebagai hari libur.`;
+			await muat();
+			await muatTanggal();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Tanggal belum dapat ditandai libur.'; }
+	}
+
 	async function buatUHQ(event: SubmitEvent) {
 		event.preventDefault();
 		try { await api('/uhq', { method: 'POST', body: uhqForm }); notice = 'UHQ dibuat.'; uhqForm = { id: '', periode_id: '', nama: '', tanggal_mulai: '', tanggal_selesai: '' }; await muat(); }
@@ -243,7 +272,7 @@
 		const pages = uhqResults.map((item) => `<article class="page"><header><strong>HASIL UJIAN HIFZH AL-QUR’AN</strong><span>${escape(uhqDetail?.nama)}</span></header><h1>${escape(item.nama)}</h1><p>NIS ${escape(item.nis)} · Kelas ${escape(item.kelas)} · Program ${escape(item.program)}</p><p>Kelompok ujian ${escape(item.kode_uji)} · Target pra-ujian ${escape(item.pra_uhq)} · ${item.udzur ? 'Udzur' : 'Tanpa udzur'}</p><table><tr><th>Nilai UHQ</th><td>${escape(item.nilai_uhq)}</td><th>Nilai proses</th><td>${escape(item.nilai_proses)}</td></tr><tr><th>Nilai gabungan</th><td>${escape(item.gabungan)}</td><th>Status</th><td>${escape(item.status)}</td></tr></table><footer>Penguji<br><br><br>________________________</footer></article>`).join('');
 		const popup = window.open('', '_blank');
 		if (!popup) { errorMessage = 'Jendela cetak diblokir browser.'; return; }
-		popup.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Hasil UHQ</title><style>@page{size:A4;margin:18mm}body{font:12pt Arial,sans-serif;color:#17231c}.page{min-height:255mm;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto;break-after:auto}header{display:flex;justify-content:space-between;border-bottom:2px solid #276044;padding-bottom:12px}h1{margin:48px 0 4px;font-size:22pt}table{width:100%;border-collapse:collapse;margin-top:32px}th,td{border:1px solid #9ca9a0;padding:12px;text-align:left}th{background:#edf2ee}footer{margin:80px 0 0 55%;text-align:center}</style></head><body>${pages}</body></html>`);
+		popup.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Hasil UHQ</title><style>@page{size:A4;margin:18mm}body{font:12pt Arial,sans-serif;color:#1c2a23}.page{min-height:255mm;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto;break-after:auto}header{display:flex;justify-content:space-between;border-bottom:2px solid #1f8f63;padding-bottom:12px}h1{margin:48px 0 4px;font-size:22pt}table{width:100%;border-collapse:collapse;margin-top:32px}th,td{border:1px solid #9ca9a0;padding:12px;text-align:left}th{background:#f3f7f5}footer{margin:80px 0 0 55%;text-align:center}</style></head><body>${pages}</body></html>`);
 		popup.document.close(); popup.focus(); popup.setTimeout(() => popup.print(), 350);
 	}
 
@@ -281,48 +310,103 @@
 		{#if !berjalan?.tahun}
 			<p class="rounded-xl bg-cream p-4 text-sm text-muted">Belum ada tahun ajaran aktif. Buat dan aktifkan tahun ajaran terlebih dahulu.</p>
 		{:else}
-			{#each [{ nomor: 1, judul: "Semester 1", daftar: midSemester1 }, { nomor: 2, judul: "Semester 2", daftar: midSemester2 }] as grup}
-				<div class="mb-5 last:mb-0">
-					<h4 class="mb-3 text-sm font-semibold text-leaf">{grup.judul} <span class="font-normal text-muted">· {grup.nomor === 1 ? "Mid 1 dan Mid 2" : "Mid 3 dan Mid 4"}</span></h4>
-					<div class="grid gap-3 md:grid-cols-2">
-						{#each grup.daftar as mid}
-							<article class={"rounded-xl border p-4 " + (mid.status === "terbuka" ? "border-leaf bg-leaf/5" : "border-line")}>
+			<div class="flex flex-row gap-3 overflow-x-auto pb-1">
+				{#each berjalan.mids as mid}
+					<article class={"min-w-[240px] flex-1 rounded-xl border p-4 " + (mid.status === "terbuka" ? "border-leaf bg-leaf/5" : "border-line")}>
 								<div class="flex flex-wrap items-start justify-between gap-2">
 									<div><h5 class="font-semibold text-ink">{mid.nama}</h5><p class="mt-1 text-xs text-muted">Semester {mid.semester} · {berjalan.tahun.nama}</p></div>
 									<span class={"rounded-full px-2.5 py-1 text-[11px] font-semibold " + (mid.status === "terbuka" ? "bg-emerald-100 text-emerald-800" : mid.status === "terkunci" ? "bg-amber-100 text-amber-800" : mid.status === "disetujui" ? "bg-sky-100 text-sky-800" : "bg-cream text-muted")}>{labelStatusMid[mid.status] || mid.status}</span>
 								</div>
-								<div class="mt-3 grid gap-2 sm:grid-cols-2">
+								<div class="mt-3 grid gap-2">
 									<label class="text-xs font-medium text-muted">Mulai<input type="date" bind:value={mid.tanggal_mulai} disabled={mid.status !== "rencana"} class="mt-1 w-full rounded-lg border border-line px-2.5 py-2 text-sm text-ink disabled:bg-sand" /></label>
-									<label class="text-xs font-medium text-muted">Selesai<input type="date" bind:value={mid.tanggal_selesai} disabled={mid.status !== "rencana"} class="mt-1 w-full rounded-lg border border-line px-2.5 py-2 text-sm text-ink disabled:bg-sand" /></label>
+									<label class="text-xs font-medium text-muted">Selesai<input type="date" bind:value={mid.tanggal_selesai} disabled={mid.status !== "rencana" && mid.status !== "terbuka"} class="mt-1 w-full rounded-lg border border-line px-2.5 py-2 text-sm text-ink disabled:bg-sand" /></label>
 								</div>
 								<div class="mt-3 flex flex-wrap gap-2">
 									{#if mid.status === "rencana"}
 										<button type="button" onclick={() => simpanTanggalMid(mid)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Simpan tanggal</button>
-										<button type="button" onclick={() => aksiMid(mid, "buka")} disabled={!mid.tanggal_mulai || !mid.tanggal_selesai} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">Buka Mid</button>
+										<button type="button" onclick={() => bukaMid(mid)} disabled={!mid.tanggal_mulai} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">Buka Mid</button>
 									{:else if mid.status === "terbuka"}
-										<button type="button" onclick={() => aksiMid(mid, "kunci")} class="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white">Tutup Mid</button>
+										{#if user.peran.some((role: string) => ["admin", "super_admin"].includes(role))}
+											<button type="button" onclick={() => tutupMid(mid)} disabled={!mid.tanggal_selesai} class="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">Tutup Mid</button>
+										{:else}
+											<span class="text-xs text-muted">Isi tanggal selesai, lalu minta Admin/Super Admin menutup Mid ini.</span>
+										{/if}
 									{:else if mid.status === "terkunci"}
-										<button type="button" onclick={() => aksiMid(mid, "buka-kunci")} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Buka kunci</button>
-										<button type="button" onclick={() => aksiMid(mid, "setujui")} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white">Setujui</button>
+										{#if user.peran.some((role: string) => ["admin", "super_admin"].includes(role))}
+											<button type="button" onclick={() => aksiMid(mid, "buka-kunci")} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Buka kunci</button>
+											<button type="button" onclick={() => aksiMid(mid, "setujui")} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white">Setujui</button>
+										{/if}
 									{:else if mid.status === "disetujui" && user.peran.some((role: string) => ["admin", "super_admin"].includes(role))}
 										<button type="button" onclick={() => aksiMid(mid, "batal-setuju")} class="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700">Batal setujui</button>
 									{/if}
 								</div>
-								<p class="mt-2 text-[11px] text-muted">{mid.tanggal_mulai && mid.tanggal_selesai ? mid.tanggal_mulai + " – " + mid.tanggal_selesai : "Tanggal belum diatur."}</p>
+								<p class="mt-2 text-[11px] text-muted">{mid.tanggal_mulai ? (mid.tanggal_selesai ? mid.tanggal_mulai + " – " + mid.tanggal_selesai : "Sejak " + mid.tanggal_mulai + " (belum ditutup)") : "Tanggal mulai belum diatur."}</p>
 							</article>
-						{/each}
-					</div>
-				</div>
-			{/each}
+				{/each}
+			</div>
 		{/if}
 	</section>
 	<section class="mt-5 overflow-hidden rounded-2xl border border-line bg-white">
-		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5"><div><h3 class="font-semibold text-ink">Kalender pendidikan</h3><p class="mt-1 text-sm text-muted">Pilih tanggal untuk melihat atau mengatur sesi. Jadwal otomatis mengikuti Sesi Tasmi'.</p></div><button onclick={bangkitkanKalender} class="rounded-lg bg-leaf px-3 py-2 text-xs font-semibold text-white">Bangkitkan kalender bulan ini</button></div>
-		<div class="flex items-center justify-center gap-4 border-b border-line p-4"><button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="grid h-9 w-9 place-items-center rounded-lg border border-line text-lg">?</button><strong class="min-w-48 text-center capitalize">{monthLabel}</strong><button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="grid h-9 w-9 place-items-center rounded-lg border border-line text-lg">?</button><input aria-label="Pilih bulan" type="month" bind:value={month} onchange={muat} class="rounded-lg border border-line px-2 py-2 text-sm" /></div>
-		<div class="grid grid-cols-7 gap-px bg-line text-center text-xs font-semibold text-muted">{#each ['Ahad','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'] as dayName}<div class="bg-cream px-1 py-2">{dayName}</div>{/each}</div>
-		<div class="grid grid-cols-7 gap-px bg-line">{#each calendarCells as dayDate, index}{#if dayDate}{@const dayRecord = calendar.find((item) => item.tanggal === dayDate)}<button type="button" onclick={async () => { date = dayDate; await muatTanggal(); }} class={`min-h-24 bg-white p-2 text-left transition hover:bg-cream sm:min-h-28 ${dayDate === date ? 'ring-2 ring-inset ring-leaf' : ''} ${dayRecord?.efektif ? 'bg-emerald-50/60' : dayRecord?.sumber === 'manual' ? 'bg-amber-50' : ''}`}><span class="flex items-center justify-between"><strong class="text-sm text-ink">{Number(dayDate.slice(-2))}</strong>{#if dayRecord?.sumber === 'manual'}<span class="rounded bg-amber-100 px-1 text-[9px] text-amber-800">Manual</span>{/if}</span>{#if dayRecord?.efektif}<div class="mt-2 flex flex-wrap gap-1">{#each [['pagi','P'],['sore','S'],['malam','M']] as [id,label]}{#if Number(dayRecord['sesi_' + id])}<span class="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-800">{label}</span>{/if}{/each}</div>{:else}<span class="mt-2 inline-block rounded bg-sand px-1.5 py-0.5 text-[9px] text-muted">Libur</span>{/if}{#if dayRecord?.keterangan}<span class="mt-1 block truncate text-[9px] text-muted">{dayRecord.keterangan}</span>{/if}</button>{:else}<div class="min-h-24 bg-cream/50 sm:min-h-28" aria-hidden="true"></div>{/if}{/each}</div>
-		<div class="flex flex-wrap items-center gap-4 border-t border-line px-4 py-3 text-xs text-muted"><span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-200"></i>Efektif</span><span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-amber-100"></i>Override manual</span><span>P / S / M = sesi pagi / sore / malam</span></div>
-		<form onsubmit={simpanTanggal} class="border-t border-line p-5"><div class="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h4 class="font-semibold">Atur tanggal {date}</h4><p class="mt-1 text-xs text-muted">Perubahan ini hanya berlaku pada tanggal yang dipilih.</p></div><button type="button" onclick={aturTanggalOtomatis} class="rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold">Ikuti jadwal otomatis</button></div><div class="flex flex-wrap items-end gap-4"><label class="text-sm font-medium">Tanggal<input type="date" bind:value={date} onchange={muatTanggal} class="mt-1 block rounded-lg border border-line bg-white px-3 py-2" /></label><div class="flex flex-wrap gap-3">{#each [['sesi_pagi','Pagi'],['sesi_sore','Sore'],['sesi_malam','Malam']] as [key,label]}<label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={calendarForm[key]} class="accent-leaf" />{label}</label>{/each}</div><label class="min-w-52 flex-1 text-sm font-medium">Keterangan<input bind:value={calendarForm.keterangan} class="mt-1 block w-full rounded-lg border border-line bg-white px-3 py-2" /></label><button class="rounded-lg bg-leaf px-4 py-2 text-sm font-semibold text-white">Simpan perubahan</button><button type="button" onclick={async () => { try { await api(`/periode/kalender/${date}/ubah`, { method: 'POST', body: { action: 'libur', keterangan: calendarForm.keterangan } }); await muat(); await muatTanggal(); } catch (error) { errorMessage = error instanceof Error ? error.message : 'Tanggal belum dapat ditandai libur.'; } }} class="rounded-lg border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700">Jadikan libur</button></div></form>
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+			<div><h3 class="font-semibold text-ink">Kalender pendidikan</h3><p class="mt-1 text-xs text-muted">Pilih tanggal untuk melihat jadwal dan mengatur sesi.</p></div>
+			<button onclick={bangkitkanKalender} class="rounded-lg bg-leaf px-3 py-2 text-xs font-semibold text-white">Bangkitkan bulan ini</button>
+		</div>
+		<div class="grid gap-4 p-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)] lg:p-5">
+			<div class="min-w-0">
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="month-nav">‹</button>
+						<strong class="min-w-36 text-center capitalize text-ink">{monthLabel}</strong>
+						<button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="month-nav">›</button>
+					</div>
+					<input aria-label="Pilih bulan" type="month" bind:value={month} onchange={muat} class="month-input" />
+				</div>
+				<div class="calendar-grid calendar-weekdays">{#each dayNames as dayName}<div>{dayName.slice(0, 3)}</div>{/each}</div>
+				<div class="calendar-grid calendar-days">
+					{#each calendarCells as dayDate}
+						{#if dayDate}
+							{@const dayRecord = calendar.find((item) => item.tanggal === dayDate)}
+							<button type="button" aria-label={dayNameForDate(dayDate)} aria-pressed={dayDate === date} title={dayRecord?.keterangan || dayNameForDate(dayDate)} onclick={async () => { date = dayDate; await muatTanggal(); }} class={"calendar-day " + (dayDate === date ? "selected" : "") + (dayRecord?.efektif ? " effective" : "") + (dayRecord?.sumber === "manual" ? " manual" : "")}>
+								<span class="calendar-day-number">{Number(dayDate.slice(-2))}</span>
+								{#if dayRecord?.efektif}
+									<span class="calendar-day-sessions">{#each [['pagi','P'],['sore','S'],['malam','M']] as [id,label]}{#if Number(dayRecord['sesi_' + id])}<i>{label}</i>{/if}{/each}</span>
+								{:else if dayRecord}<span class="calendar-day-holiday">Libur</span>{/if}
+								{#if dayRecord?.sumber === 'manual'}<span class="calendar-manual-dot" aria-label="Diatur manual"></span>{/if}
+							</button>
+						{:else}<div class="calendar-empty" aria-hidden="true"></div>{/if}
+					{/each}
+				</div>
+				<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted">
+					<span><i class="legend-dot effective-dot"></i>Hari efektif</span>
+					<span><i class="legend-dot holiday-dot"></i>Libur</span>
+					<span><i class="legend-dot manual-dot"></i>Diatur manual</span>
+					<span>P / S / M = pagi / sore / malam</span>
+				</div>
+			</div>
+
+			<form onsubmit={simpanTanggal} class="calendar-editor">
+				<div class="mb-4 flex items-start justify-between gap-3">
+					<div><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tanggal dipilih</p><h4 class="mt-1 text-lg font-semibold text-ink">{date}</h4></div>
+					<span class={"calendar-status " + (calendarSelected?.sumber === "manual" ? "manual-status" : calendarSelected?.efektif ? "active-status" : "neutral-status")}>{calendarSelected?.sumber === "manual" ? "Manual" : calendarSelected?.efektif ? "Efektif" : calendarSelected ? "Libur" : "Otomatis"}</span>
+				</div>
+				<label class="block text-xs font-medium text-muted">Tanggal<input type="date" bind:value={date} onchange={muatTanggal} class="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-ink" /></label>
+				<fieldset class="mt-4">
+					<legend class="text-xs font-semibold text-ink">Sesi pada tanggal ini</legend>
+					<div class="mt-2 grid grid-cols-3 gap-2">
+						{#each [['sesi_pagi','Pagi'],['sesi_sore','Sore'],['sesi_malam','Malam']] as [key,label]}
+							<label class="session-choice"><input type="checkbox" bind:checked={calendarForm[key]} /><span>{label}</span></label>
+						{/each}
+					</div>
+				</fieldset>
+				<label class="mt-4 block text-xs font-medium text-muted">Keterangan<input bind:value={calendarForm.keterangan} placeholder="Contoh: kegiatan khusus" class="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-ink" /></label>
+				<div class="mt-4 grid grid-cols-2 gap-2">
+					<button class="rounded-lg bg-leaf px-3 py-2.5 text-xs font-semibold text-white">Simpan jadwal</button>
+					<button type="button" onclick={aturTanggalOtomatis} class="rounded-lg border border-line bg-white px-3 py-2.5 text-xs font-semibold text-ink">Jadwal otomatis</button>
+				</div>
+				<button type="button" onclick={jadikanLibur} class="mt-2 w-full rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700">Tandai sebagai libur</button>
+				<p class="mt-3 text-[10px] leading-5 text-muted">Jadwal otomatis mengikuti pengaturan sesi mingguan. Pilihan manual hanya mengubah tanggal terpilih.</p>
+			</form>
+		</div>
 	</section>
 {/if}
 
@@ -373,4 +457,40 @@
 
 {#if uhqDialog}<div role="dialog" aria-modal="true" aria-label={uhqDialog === 'group' ? 'Tambah kelompok ujian' : 'Tambah peserta'} tabindex="-1" class="fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><form onsubmit={uhqDialog === 'group' ? buatKelompokUHQ : (event) => { event.preventDefault(); tambahPeserta(targetGroupId); }} class="max-h-[90dvh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-5"><div class="flex items-center justify-between"><h3 class="text-lg font-semibold">{uhqDialog === 'group' ? 'Tambah kelompok ujian' : 'Tambah peserta'}</h3><button type="button" onclick={() => uhqDialog = null} aria-label="Tutup" class="rounded-lg px-3 py-1 text-xl">?</button></div>{#if errorMessage}<p role="alert" class="mt-3 text-sm text-rose-700">{errorMessage}</p>{/if}{#if uhqDialog === 'group'}<div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm">ID kelompok<input bind:value={uhqGroupForm.id} required class="exam-field" /></label><label class="text-sm">Kode<input bind:value={uhqGroupForm.kode} required class="exam-field" /></label><label class="text-sm">Penguji<select bind:value={uhqGroupForm.penguji_id} class="exam-field"><option value="">Pilih penguji</option>{#each people as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm">Target awal<input bind:value={uhqGroupForm.target_awal} class="exam-field" /></label><label class="text-sm">Target akhir<input bind:value={uhqGroupForm.target_akhir} class="exam-field" /></label></div>{:else}<div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm">Santri<select bind:value={participantForm.nis} required class="exam-field"><option value="">Pilih santri</option>{#each students as student}<option value={student.nis}>{student.nis} ? {student.nama}</option>{/each}</select></label><label class="text-sm">Pra UHQ<select bind:value={participantForm.pra_uhq} class="exam-field"><option value="">Otomatis</option><option>Selesai</option><option>Belum Rolling</option><option>Belum Target</option></select></label><label class="text-sm">Target awal<input bind:value={participantForm.target_awal} class="exam-field" /></label><label class="text-sm">Target akhir<input bind:value={participantForm.target_akhir} class="exam-field" /></label><label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={participantForm.udzur} class="accent-leaf" />Udzur</label></div>{/if}<div class="mt-5 flex justify-end gap-2"><button type="button" onclick={() => uhqDialog = null} class="rounded-lg border border-line px-3 py-2 text-sm">Batal</button><button class="rounded-lg bg-leaf px-4 py-2 text-sm font-semibold text-white">Simpan</button></div></form></div>{/if}
 {#if uhqImportOpen}<div role="dialog" aria-modal="true" aria-label="Impor peserta UHQ" class="fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><form onsubmit={imporPesertaUHQ} class="w-full max-w-2xl rounded-2xl bg-white p-5"><h3 class="text-lg font-semibold">Impor peserta UHQ</h3><p class="mt-1 text-sm text-muted">Format kolom: NIS;TargetAwal;TargetAkhir;PraUHQ;Udzur. Baris gagal akan diunduh sebagai CSV.</p><textarea bind:value={uhqCsv} rows="12" class="mt-3 w-full rounded-lg border border-line p-3 font-mono text-xs"></textarea><div class="mt-4 flex justify-end gap-2"><button type="button" onclick={() => uhqImportOpen = false} class="rounded-lg border border-line px-3 py-2 text-sm">Batal</button><button class="rounded-lg bg-leaf px-4 py-2 text-sm font-semibold text-white">Impor</button></div></form></div>{/if}\n{#if examEntry}<div role="dialog" aria-modal="true" aria-label="Setoran UHQ" tabindex="-1" class="fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><form onsubmit={simpanSetoranUjian} class="max-h-[90dvh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5"><h3 class="font-semibold">Setoran UHQ - {examEntry.nama}</h3>{#if errorMessage}<p role="alert" class="mt-3 text-sm text-rose-700">{errorMessage}</p>{/if}<div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm">Sesi<select bind:value={examEntry.sesi} class="exam-field"><option value="P">Pagi</option><option value="S">Sore</option><option value="M">Malam</option></select></label><label class="text-sm">Jenis<select bind:value={examEntry.jenis} class="exam-field"><option>Ujian</option><option>Latihan</option></select></label>{#each [['a','Kelancaran'],['b','Fashohah'],['c','Tajwid']] as [key,label]}<label class="text-sm">{label}<select bind:value={examEntry[key]} class="exam-field"><option>A</option><option>B</option><option>C</option></select></label>{/each}<label class="text-sm">Halaman dari<input bind:value={examEntry.halaman_dari} class="exam-field" /></label><label class="text-sm">Halaman sampai<input bind:value={examEntry.halaman_sampai} class="exam-field" /></label></div><div class="mt-4 flex justify-end gap-2"><button type="button" onclick={() => examEntry = null} class="rounded-lg border border-line px-3 py-2 text-sm">Batal</button><button class="rounded-lg bg-leaf px-3 py-2 text-sm text-white">Simpan</button></div></form></div>{/if}
-<style>.exam-field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }</style>
+<style>
+	.exam-field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
+	.month-nav { display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); color:var(--color-ink); font-size:20px; line-height:1; }
+	.month-nav:hover { background:var(--color-cream); }
+	.month-input { width:132px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); padding:7px 9px; color:var(--color-ink); font-size:11px; }
+	.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+	.calendar-weekdays { margin-bottom:4px; color:var(--color-muted); text-align:center; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+	.calendar-weekdays > div { padding:7px 2px; }
+	.calendar-day,.calendar-empty { position:relative; min-width:0; min-height:56px; padding:6px; border:1px solid transparent; border-radius:8px; }
+	.calendar-day { display:flex; flex-direction:column; align-items:flex-start; gap:5px; background:var(--color-paper); color:var(--color-ink); text-align:left; transition:background .12s,border-color .12s,box-shadow .12s; }
+	.calendar-day:hover { border-color:#cfe5d8; background:#f6faf7; }
+	.calendar-day.effective { background:#f0f8f3; }
+	.calendar-day.manual { background:#fff8e9; }
+	.calendar-day.selected { border-color:var(--color-leaf); box-shadow:0 0 0 1px var(--color-leaf); }
+	.calendar-day-number { font-size:11px; font-weight:650; line-height:1; }
+	.calendar-day-sessions { display:flex; flex-wrap:wrap; gap:2px; }
+	.calendar-day-sessions i { display:grid; place-items:center; min-width:15px; height:14px; padding:0 3px; border-radius:4px; background:#dcefe4; color:#27744f; font-size:8px; font-style:normal; font-weight:700; line-height:1; }
+	.calendar-day-holiday { color:var(--color-muted); font-size:8px; }
+	.calendar-manual-dot { position:absolute; top:5px; right:5px; width:5px; height:5px; border-radius:50%; background:#d9942d; }
+	.calendar-editor { align-self:stretch; padding:15px; border:1px solid var(--color-line); border-radius:10px; background:#fbfdfb; }
+	.calendar-status { padding:4px 8px; border-radius:999px; font-size:9px; font-weight:700; }
+	.active-status { background:#e4f4ea; color:#27744f; }
+	.manual-status { background:#fff0d4; color:#9b641a; }
+	.neutral-status { background:var(--color-cream); color:var(--color-muted); }
+	.session-choice { display:flex; align-items:center; gap:6px; min-height:34px; padding:6px 8px; border:1px solid var(--color-line); border-radius:7px; background:var(--color-paper); color:var(--color-ink); font-size:10px; }
+	.session-choice input { accent-color:var(--color-leaf); }
+	.legend-dot { display:inline-block; width:7px; height:7px; margin-right:4px; border-radius:50%; }
+	.effective-dot { background:#6bb889; }
+	.holiday-dot { background:#c7d0ca; }
+	.manual-dot { background:#d9942d; }
+	@media (max-width:640px) {
+		.calendar-day,.calendar-empty { min-height:44px; padding:4px; }
+		.calendar-day-sessions i { min-width:13px; height:12px; font-size:7px; }
+		.month-input { width:118px; }
+		.calendar-editor { padding:12px; }
+	}
+</style>

@@ -43,21 +43,21 @@
 </main>
 
 <style>
-	.login-wrap { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #f3f5f3; color: #18231d; font-size: 13.5px; }
-	.login-kartu { width: 100%; max-width: 420px; padding: 28px; border: 1px solid #dfe5e0; border-radius: 10px; background: #fff; box-shadow: 0 10px 30px rgba(20, 35, 27, .08); }
+	.login-wrap { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #f1f5f3; color: #1c2a23; font-size: 13.5px; }
+	.login-kartu { width: 100%; max-width: 420px; padding: 28px; border: 1px solid #e4ebe7; border-radius: 10px; background: #fff; box-shadow: 0 10px 30px rgba(20, 35, 27, .08); }
 	.brand { display: flex; align-items: center; gap: 11px; margin-bottom: 22px; }
 	.brand img { width: 30px; height: 30px; border-radius: 6px; object-fit: cover; background: #fff; }
 	h1 { margin: 0 0 4px; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
-	.sub { margin: 0; color: #68746d; font-size: 12.5px; }
+	.sub { margin: 0; color: #7b8a81; font-size: 12.5px; }
 	.pesan { padding: 9px 12px; margin-bottom: 12px; border-radius: 6px; font-size: 12.5px; }
-	.info { background: #eaf2ed; color: #1f5c48; }
+	.info { background: #eaf6f0; color: #1f8f63; }
 	.galat { background: rgba(180, 35, 59, .1); color: #b4233b; }
 	.form-field + .form-field { margin-top: 12px; }
-	label { display: block; margin-bottom: 4px; color: #68746d; font-size: 11px; font-weight: 650; }
-	input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #ccd6cf; border-radius: 7px; outline: none; font-size: 12.5px; }
-	input:focus { border-color: #1f5c48; box-shadow: 0 0 0 3px rgba(31, 92, 72, .12); }
-	.hint { margin: 4px 0 0; color: #68746d; font-size: 12px; }
-	button { display: flex; justify-content: center; width: 100%; margin-top: 20px; padding: 7px 12px; border: 1px solid transparent; border-radius: 7px; background: #1f5c48; color: white; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+	label { display: block; margin-bottom: 4px; color: #7b8a81; font-size: 11px; font-weight: 650; }
+	input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #d6e3db; border-radius: 7px; outline: none; font-size: 12.5px; }
+	input:focus { border-color: #1f8f63; box-shadow: 0 0 0 3px rgba(31, 92, 72, .12); }
+	.hint { margin: 4px 0 0; color: #7b8a81; font-size: 12px; }
+	button { display: flex; justify-content: center; width: 100%; margin-top: 20px; padding: 7px 12px; border: 1px solid transparent; border-radius: 7px; background: #1f8f63; color: white; font-size: 12.5px; font-weight: 650; cursor: pointer; }
 	button:hover { filter: brightness(1.05); }
 	button:disabled { opacity: .5; cursor: not-allowed; }
 </style>
