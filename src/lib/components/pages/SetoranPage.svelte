@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { user }: { user: { orang_id: string; peran: string[] } } = $props();
 
 	const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -10,7 +11,7 @@
 
 	let rows = $state<any[]>([]);
 	let page = $state(1);
-	const pageSize = 10;
+	let pageSize = $state(10);
 	const pageRows = $derived(rows.slice((page - 1) * pageSize, page * pageSize));
 	const pageCount = $derived(Math.max(1, Math.ceil(rows.length / pageSize)));
 	let groups = $state<any[]>([]);
@@ -184,7 +185,7 @@
 				<button type="button" onclick={simpanHari} disabled={saving === 'hari' || !!activeTransfer || !rows.length || missingAttendance.length > 0} class="rounded-lg bg-leaf px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving === 'hari' ? 'Menyimpan…' : 'Simpan seluruh kelompok'}</button>
 			</div>
 		</div>
-		<div class="overflow-x-auto">
+		<div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: rows.length }}>
 			<table class="w-full min-w-[980px] text-left text-sm">
 				<thead class="bg-cream text-xs uppercase text-muted">
 					<tr>
@@ -210,6 +211,6 @@
 				</tbody>
 			</table>
 		</div>
-		<div class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Menampilkan {rows.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, rows.length)} dari {rows.length}</span><div class="flex items-center gap-2"><button type="button" disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {page}/{pageCount}</span><button type="button" disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
+		<div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Menampilkan {rows.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, rows.length)} dari {rows.length}</span><div class="flex items-center gap-2"><button type="button" disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {page}/{pageCount}</span><button type="button" disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
 {/if}

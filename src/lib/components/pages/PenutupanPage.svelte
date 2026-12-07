@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { user } = $props();
 	let periods = $state<any[]>([]);
 	let groups = $state<any[]>([]);
@@ -11,7 +12,7 @@
 	let error = $state('');
 	let notice = $state('');
 	let loading = $state(true);
-	const pageSize = 10;
+	let pageSize = $state(10);
 	const canClose = $derived(user.peran.some((role: string) => ['muhaffidh', 'admin', 'super_admin'].includes(role)));
 	const canReopen = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
 	const rows = $derived(groups.map((group) => {
@@ -54,8 +55,8 @@
 {#if error}<p role="alert" class="mb-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}{#if notice}<p role="status" class="mb-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>{/if}
 <section class="overflow-hidden rounded-2xl border border-line bg-white">
 	<div class="flex flex-wrap items-end gap-3 border-b border-line p-4"><label class="min-w-64 flex-1 text-sm font-medium">Periode Mid<select bind:value={periodId} onchange={loadClosures} class="mt-1.5 block w-full rounded-lg border border-line bg-white px-3 py-2.5"><option value="">Pilih periode</option>{#each periods as period}<option value={period.id}>{period.nama} · {period.status}</option>{/each}</select></label><label class="min-w-56 flex-1 text-sm">Cari kelompok atau muhaffidh<input aria-label="Cari kelompok atau muhaffidh" bind:value={query} oninput={() => page = 1} placeholder="Cari..." class="mt-1.5 block w-full rounded-lg border border-line px-3 py-2.5" /></label></div>
-	<div class="overflow-x-auto"><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Status Mid</th><th class="px-4 py-3">Ditutup oleh</th><th class="px-4 py-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">
+	<div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Status Mid</th><th class="px-4 py-3">Ditutup oleh</th><th class="px-4 py-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">
 		{#each pageRows as row}<tr><td class="px-4 py-3">{row.nama || row.kode}</td><td class="px-4 py-3">{row.nama_muhaffidh || '—'}</td><td class="px-4 py-3">{row.ditutup ? 'Ditutup' : row.closure?.dibuka_at ? 'Dibuka kembali' : 'Terbuka'}</td><td class="px-4 py-3">{row.closure?.ditutup_oleh || '—'}</td><td class="px-4 py-3">{#if row.ditutup && canReopen}<button onclick={() => reopenGroup(row)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Buka kembali</button>{:else if !row.ditutup && canClose}<button onclick={() => closeGroup(row)} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white">Tutup Mid</button>{:else}<span class="text-xs text-muted">—</span>{/if}</td></tr>{:else}<tr><td colspan="5" class="p-8 text-center text-muted">{loading ? 'Memuat kelompok…' : 'Tidak ada kelompok atau periode Mid.'}</td></tr>{/each}
 	</tbody></table></div>
-	<div class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Menampilkan {filtered.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, filtered.length)} dari {filtered.length}</span><div class="flex items-center gap-2"><button disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {page}/{pageCount}</span><button disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
+	<div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Menampilkan {filtered.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, filtered.length)} dari {filtered.length}</span><div class="flex items-center gap-2"><button disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {page}/{pageCount}</span><button disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 </section>

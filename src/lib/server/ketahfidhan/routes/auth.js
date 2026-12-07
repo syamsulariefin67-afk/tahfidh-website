@@ -85,8 +85,8 @@ authRouter.post('/ganti-sandi', asyncHandler((req, res) => {
   if (!cocokSandi(sandi_lama, akun.password_hash)) return gagal(res, 400, 'Sandi lama salah.');
   const err = validasiSandiBaru(sandi_baru, akun.username);
   if (err) return gagal(res, 400, err);
-  run('UPDATE akun SET password_hash = ?, must_change_password = 0, failed_attempts = 0, updated_at = ? WHERE id = ?',
-    [hashSandi(sandi_baru), now(), akun.id]);
+  run('UPDATE akun SET password_hash = ?, sandi_terlihat = ?, must_change_password = 0, failed_attempts = 0, updated_at = ? WHERE id = ?',
+    [hashSandi(sandi_baru), sandi_baru, now(), akun.id]);
   log({ tabel: 'akun', ref_id: akun.id, aksi: 'ganti_sandi', oleh: akun.username });
   return sukses(res, null, 'Sandi berhasil diganti.');
 }));
@@ -94,7 +94,7 @@ authRouter.post('/ganti-sandi', asyncHandler((req, res) => {
 authRouter.post('/reset-sandi/:orangId', wajibLogin, peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const akun = get('SELECT * FROM akun WHERE orang_id = ?', [req.params.orangId]);
   if (!akun) return gagal(res, 404, 'Akun tidak ditemukan.');
-  run('UPDATE akun SET password_hash = ?, must_change_password = 1, failed_attempts = 0, locked = 0, updated_at = ? WHERE id = ?',
+  run("UPDATE akun SET password_hash = ?, sandi_terlihat = 'password123', must_change_password = 1, failed_attempts = 0, locked = 0, updated_at = ? WHERE id = ?",
     [sandiAwalHash(), now(), akun.id]);
   log({ tabel: 'akun', ref_id: akun.id, aksi: 'reset_sandi', alasan: req.body?.alasan || null, oleh: req.user?.username });
   const orang = get('SELECT nama FROM orang WHERE id = ?', [req.params.orangId]);

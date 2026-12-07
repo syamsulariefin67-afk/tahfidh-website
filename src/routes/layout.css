@@ -92,6 +92,52 @@
 	}
 }
 
+/* ============================================================
+   Keseragaman layout halaman
+   Mengikuti skala jarak menu Pengguna: judul ringkas, kartu rapat,
+   tabel padat. Hanya mengatur margin, padding, dan ukuran teks.
+   ============================================================ */
+.halaman > div.mb-5 {
+	margin-bottom: 8px;
+}
+.halaman > div.mb-5 h2 {
+	margin-top: 0;
+	font-size: 18px;
+	line-height: 1.25;
+}
+.halaman > div.mb-5 p {
+	margin-top: 2px;
+	font-size: 11.5px;
+	line-height: 1.45;
+}
+.halaman .mb-4 {
+	margin-bottom: 10px;
+}
+.halaman .mb-5 {
+	margin-bottom: 12px;
+}
+.halaman .mt-4,
+.halaman .mt-5 {
+	margin-top: 12px;
+}
+.halaman .gap-4,
+.halaman .gap-5 {
+	gap: 12px;
+}
+.halaman .p-5 {
+	padding: 16px;
+}
+.halaman table th,
+.halaman table td {
+	padding: 6px 10px;
+}
+.halaman table th {
+	font-size: 9.5px;
+}
+.halaman table td {
+	font-size: 11.5px;
+}
+
 html[data-tema='gelap'] {
 	color-scheme: dark;
 	--color-forest: #0c2b21;

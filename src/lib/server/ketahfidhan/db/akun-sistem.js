@@ -39,9 +39,9 @@ function siapkanOrang(item) {
 function simpanAkun(item, username, sandi) {
   const lama = get('SELECT id FROM akun WHERE orang_id = ?', [item.orangId]);
   if (lama) {
-    run(`UPDATE akun SET username=?, password_hash=?, must_change_password=0,
+    run(`UPDATE akun SET username=?, password_hash=?, sandi_terlihat=?, must_change_password=0,
            locked=0, failed_attempts=0, sistem=1, updated_at=? WHERE id=?`,
-      [username, hashSandi(sandi), now(), lama.id]);
+      [username, hashSandi(sandi), sandi, now(), lama.id]);
     return 'diperbarui';
   }
   const bentrok = get(`SELECT a.username, o.nama FROM akun a JOIN orang o ON o.id=a.orang_id
@@ -49,8 +49,8 @@ function simpanAkun(item, username, sandi) {
   if (bentrok) {
     throw new Error(`Username "${username}" sudah dipakai oleh ${bentrok.nama}. Hapus atau ubah akun itu dulu.`);
   }
-  run(`INSERT INTO akun (orang_id, username, password_hash, must_change_password, failed_attempts, locked, sistem, created_at, updated_at)
-       VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`, [item.orangId, username, hashSandi(sandi), now(), now()]);
+  run(`INSERT INTO akun (orang_id, username, password_hash, sandi_terlihat, must_change_password, failed_attempts, locked, sistem, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, 0, 0, 1, ?, ?)`, [item.orangId, username, hashSandi(sandi), sandi, now(), now()]);
   return 'dibuat';
 }
 

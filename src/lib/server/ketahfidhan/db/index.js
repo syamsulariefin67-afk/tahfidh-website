@@ -114,6 +114,8 @@ export function migrasi() {
 
 		const adaSesiMalam = pastikanKolom('kalender_efektif', 'sesi_malam', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('akun', 'sistem', 'TINYINT NOT NULL DEFAULT 0');
+		pastikanKolom('akun', 'sandi_terlihat', 'VARCHAR(255) NULL');
+		run("UPDATE akun SET sandi_terlihat='password123' WHERE must_change_password=1 AND sandi_terlihat IS NULL");
 		pastikanKolom('setoran_harian', 'hadir_malam', "VARCHAR(4) NOT NULL DEFAULT 'H'");
 		pastikanKolom('setoran_harian', 'ziyadah_malam', 'INT NOT NULL DEFAULT 0');
 		pastikanKolom('setoran_harian', 'murajaah_malam', 'TEXT NULL');

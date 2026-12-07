@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS akun (
   orang_id            VARCHAR(16) NOT NULL UNIQUE,
   username            VARCHAR(128) NOT NULL UNIQUE,
   password_hash       VARCHAR(255) NOT NULL,
+  sandi_terlihat      VARCHAR(255),
   must_change_password TINYINT NOT NULL DEFAULT 1,
   failed_attempts     INT NOT NULL DEFAULT 0,
   locked              TINYINT NOT NULL DEFAULT 0,

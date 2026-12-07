@@ -60,7 +60,7 @@ export function pasangAdminAwal() {
     run('INSERT OR IGNORE INTO orang_peran (orang_id, peran_kode) VALUES (?, ?)', ['PGBD-0001', p]);
   }
   if (!get('SELECT id FROM akun WHERE orang_id = ?', ['PGBD-0001'])) {
-    run(`INSERT INTO akun (orang_id, username, password_hash, must_change_password, created_at, updated_at)
-         VALUES ('PGBD-0001', 'admin', ?, 1, ?, ?)`, [sandiAwalHash(), now(), now()]);
+    run(`INSERT INTO akun (orang_id, username, password_hash, sandi_terlihat, must_change_password, created_at, updated_at)
+         VALUES ('PGBD-0001', 'admin', ?, 'password123', 1, ?, ?)`, [sandiAwalHash(), now(), now()]);
   }
 }

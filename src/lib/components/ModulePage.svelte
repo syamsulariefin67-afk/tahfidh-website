@@ -35,7 +35,7 @@
 {:else if ['asatidz', 'staf'].includes(module)}
 	<OrangPage {user} initialGroup={module} />
 {:else if ['pengguna', 'data-induk'].includes(module)}
-	<OrangPage {user} initialGroup="asatidz" judul="Pengguna" />
+	<OrangPage {user} initialGroup="pengguna" judul="Pengguna" />
 {:else if module === 'alihkan'}
 	<AlihanPage {user} />
 {:else if ['santri', 'kelompok', 'pengaturan', 'akun'].includes(module)}

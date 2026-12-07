@@ -13,7 +13,7 @@ export const HEAD_ALIAS = {
   status: ['status', 'statussantri', 'keadaan', 'statuskeanggotaan'],
   kategori: ['kategori', 'kategorisantri', 'jalur', 'jalursantri'],
   asal: ['asal', 'asalsantri', 'daerah', 'kota', 'kabupaten'],
-  id: ['id', 'idpengabdi', 'idorang'],
+  id: ['id', 'idpengabdi', 'idorang', 'nia', 'niasiswa'],
   peran: ['peran', 'role', 'roles'],
   email: ['email', 'surel'],
   telepon: ['telepon', 'telp', 'nohp', 'hp', 'handphone'],
@@ -22,7 +22,7 @@ export const HEAD_ALIAS = {
 export const LABEL_KOLOM = {
   jenis: 'Jenis', kelas: 'Kelas', program: 'Program', muhaffidh: 'Muhaffidh',
   mursyid: 'Mursyid', wilayah: 'Wilayah', nis: 'NIS', nama: 'Nama',
-  status: 'Status', kategori: 'Kategori', asal: 'Asal', id: 'ID',
+  status: 'Status', kategori: 'Kategori', asal: 'Asal', id: 'NIA',
   peran: 'Peran', email: 'Email', telepon: 'Telepon',
 };
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
+	import { paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { module, user } = $props();
 	const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 	function tanggalKey(value: Date) {
@@ -23,7 +24,7 @@
 	let tabRekap = $state('kurang');
 	let rekapPage = $state(1);
 	let rekapSearch = $state('');
-	const rekapPageSize = 10;
+	let rekapPageSize = $state(10);
 	let dari = $state(pekanAwal.dari);
 	let sampai = $state(pekanAwal.sampai);
 	let date = $state(today);
@@ -48,6 +49,11 @@
 	const rekapPageRows = $derived(rekapFilteredRows.slice((rekapPage - 1) * rekapPageSize, rekapPage * rekapPageSize));
 	const rekapPageCount = $derived(Math.max(1, Math.ceil(rekapFilteredRows.length / rekapPageSize)));
 	const rekapRowCount = $derived(rekapFilteredRows.length);
+	let koreksiPage = $state(1);
+	let koreksiPageSize = $state(10);
+	const koreksiFiltered = $derived(rows.filter((row) => JSON.stringify(row).toLowerCase().includes(correctionSearch.trim().toLowerCase())));
+	const koreksiPageRows = $derived(koreksiFiltered.slice((koreksiPage - 1) * koreksiPageSize, koreksiPage * koreksiPageSize));
+	const koreksiPageCount = $derived(Math.max(1, Math.ceil(koreksiFiltered.length / koreksiPageSize)));
 	const titles: Record<string, string> = { setoran: 'Setoran Harian', roling: 'Roling', rekap: 'Rekap BMTK', target: 'Target Santri', rubrik: 'Rubrik Mid', koreksi: 'Koreksi Posisi' };
 	const attendance = ['H', 'A', 'I', 'S'];
 	const gradeOptions = [
@@ -321,7 +327,7 @@
 				<button onclick={() => unduhRekap('kurang')} disabled={!rekap?.tidak_tercapai?.length} class="rounded-lg bg-leaf px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Unduh tidak tercapai</button>
 			</div>
 		</div>
-		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"><label class="text-xs text-muted">Cari santri<input bind:value={rekapSearch} oninput={() => rekapPage = 1} placeholder="NIS, nama, kelas, program..." class="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" /></label></div><div class="overflow-x-auto">
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"><label class="text-xs text-muted">Cari santri<input bind:value={rekapSearch} oninput={() => rekapPage = 1} placeholder="NIS, nama, kelas, program..." class="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" /></label></div><div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { rekapPageSize = n; if (rekapPage > rekapPageCount) rekapPage = rekapPageCount; }, data: rekapFilteredRows.length }}>
 			<table class="w-full min-w-[900px] text-left text-sm">
 				{#if tabRekap === 'kurang'}
 					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Kekurangan</th></tr></thead>
@@ -335,12 +341,12 @@
 				{/if}
 			</table>
 		</div>
-		<div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {rekapRowCount ? (rekapPage - 1) * rekapPageSize + 1 : 0} - {Math.min(rekapPage * rekapPageSize, rekapRowCount)} dari {rekapRowCount} santri</span><div class="flex items-center gap-2"><button type="button" disabled={rekapPage <= 1} onclick={() => rekapPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {rekapPage} / {rekapPageCount}</span><button type="button" disabled={rekapPage >= rekapPageCount} onclick={() => rekapPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
+		<div data-paginasi class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {rekapRowCount ? (rekapPage - 1) * rekapPageSize + 1 : 0} - {Math.min(rekapPage * rekapPageSize, rekapRowCount)} dari {rekapRowCount} santri</span><div class="flex items-center gap-2"><button type="button" disabled={rekapPage <= 1} onclick={() => rekapPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {rekapPage} / {rekapPageCount}</span><button type="button" disabled={rekapPage >= rekapPageCount} onclick={() => rekapPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
 {/if}
 
 
 {#if module === 'koreksi'}
 	<form onsubmit={ajukanKoreksi} class="mb-5 rounded-2xl border border-line bg-white p-5"><div class="grid gap-3 sm:grid-cols-3"><label class="text-sm">NIS<input bind:value={correction.nis} required class="mt-1.5 w-full rounded-lg border border-line px-3 py-2" /></label><label class="text-sm">Posisi baru (hlm)<input type="number" min="1" bind:value={correction.posisi_baru} required class="mt-1.5 w-full rounded-lg border border-line px-3 py-2" /></label><label class="text-sm">Alasan<input bind:value={correction.alasan} required class="mt-1.5 w-full rounded-lg border border-line px-3 py-2" /></label></div><button class="mt-3 rounded-lg bg-leaf px-4 py-2 text-sm font-semibold text-white">Ajukan koreksi</button></form>
-	<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="border-b border-line p-3"><label class="text-xs text-muted">Cari<input bind:value={correctionSearch} placeholder="cari..." class="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" /></label></div><div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="p-3">ID</th><th class="p-3">NIS</th><th class="p-3">Nama</th><th class="p-3">Lama</th><th class="p-3">Baru</th><th class="p-3">Alasan</th><th class="p-3">Diajukan</th><th class="p-3">Status</th><th class="p-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each rows.filter((row) => JSON.stringify(row).toLowerCase().includes(correctionSearch.trim().toLowerCase())) as row}<tr><td class="p-3">{row.id}</td><td class="p-3">{row.nis}</td><td class="p-3">{row.nama_santri}</td><td class="p-3">{row.posisi_lama}</td><td class="p-3">{row.posisi_baru}</td><td class="p-3">{row.alasan}</td><td class="p-3">{row.diajukan_oleh}</td><td class="p-3">{row.status}</td><td class="p-3">{#if row.status === 'diajukan' && row.diajukan_oleh !== user.nama}<button onclick={() => setujui(row)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Setujui</button>{:else}-{/if}</td></tr>{:else}<tr><td colspan="9" class="p-8 text-center text-muted">Belum ada pengajuan koreksi.</td></tr>{/each}</tbody></table></div></section>
+	<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="border-b border-line p-3"><label class="text-xs text-muted">Cari<input bind:value={correctionSearch} oninput={() => (koreksiPage = 1)} placeholder="cari..." class="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" /></label></div><div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { koreksiPageSize = n; if (koreksiPage > koreksiPageCount) koreksiPage = koreksiPageCount; }, data: koreksiFiltered.length }}><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="p-3">ID</th><th class="p-3">NIS</th><th class="p-3">Nama</th><th class="p-3">Lama</th><th class="p-3">Baru</th><th class="p-3">Alasan</th><th class="p-3">Diajukan</th><th class="p-3">Status</th><th class="p-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each koreksiPageRows as row}<tr><td class="p-3">{row.id}</td><td class="p-3">{row.nis}</td><td class="p-3">{row.nama_santri}</td><td class="p-3">{row.posisi_lama}</td><td class="p-3">{row.posisi_baru}</td><td class="p-3">{row.alasan}</td><td class="p-3">{row.diajukan_oleh}</td><td class="p-3">{row.status}</td><td class="p-3">{#if row.status === 'diajukan' && row.diajukan_oleh !== user.nama}<button onclick={() => setujui(row)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Setujui</button>{:else}-{/if}</td></tr>{:else}<tr><td colspan="9" class="p-8 text-center text-muted">Belum ada pengajuan koreksi.</td></tr>{/each}</tbody></table></div><div data-paginasi class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {koreksiFiltered.length ? (koreksiPage - 1) * koreksiPageSize + 1 : 0} - {Math.min(koreksiPage * koreksiPageSize, koreksiFiltered.length)} dari {koreksiFiltered.length} pengajuan</span><div class="flex items-center gap-2"><button type="button" disabled={koreksiPage <= 1} onclick={() => koreksiPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {koreksiPage} / {koreksiPageCount}</span><button type="button" disabled={koreksiPage >= koreksiPageCount} onclick={() => koreksiPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div></section>
 {/if}
