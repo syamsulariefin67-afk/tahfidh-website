@@ -16,7 +16,7 @@
 		{
 			title: 'Data Master',
 			items: [
-				{ id: 'pengguna', name: 'Pengguna', href: '/app/pengguna', icon: 'أ', roles: ['admin', 'super_admin'] },
+				{ id: 'pengguna', name: 'Pengguna', href: '/app/pengguna', icon: '◍', roles: [] },
 				{ id: 'santri', name: 'Santri', href: '/app/santri', icon: '◎', roles: ['admin', 'sekretaris', 'operator', 'super_admin'] },
 				{ id: 'kelompok', name: "Kelompok Tasmi'", href: '/app/kelompok', icon: '▦', roles: ['admin', 'super_admin'] }
 			]

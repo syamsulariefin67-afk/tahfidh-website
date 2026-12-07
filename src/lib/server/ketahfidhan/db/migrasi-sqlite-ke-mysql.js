@@ -52,6 +52,10 @@ try {
 	const tabelSQLite = new Set(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((row) => row.name));
 	const [tabelMySQLRows] = await connection.query('SHOW TABLES');
 	const tabelMySQL = new Set(tabelMySQLRows.map((row) => Object.values(row)[0]));
+	const tanggalMulaiKelompokUhq = tabelSQLite.has('uhq_kelompok') && tabelSQLite.has('uhq')
+		? new Map(sqlite.prepare(`SELECT uk.id, u.tanggal_mulai FROM uhq_kelompok uk JOIN uhq u ON u.id=uk.uhq_id`).all()
+			.map((row) => [row.id, row.tanggal_mulai || '']))
+		: new Map();
 	const ringkasan = [];
 
 	for (const tabel of urutanTabel) {
@@ -66,16 +70,24 @@ try {
 			throw new Error(`Kolom ${tabel} belum tersedia di MySQL: ${kolomTidakDidukung.join(', ')}.`);
 		}
 
+		const kolomTujuan = [...kolomSQLite];
+		const tambahTanggal = ['uhq_setoran', 'uhq_absen_sesi'].includes(tabel) && !kolomSQLite.includes('tanggal') && kolomMySQL.has('tanggal');
+		if (tambahTanggal) kolomTujuan.push('tanggal');
 		const baris = sqlite.prepare(`SELECT * FROM ${identifier(tabel)}`).all();
 		if (!baris.length) {
 			ringkasan.push({ tabel, sumber: 0, masuk: 0, dilewati: 0 });
 			continue;
 		}
 
-		const sql = `INSERT IGNORE INTO ${identifier(tabel)} (${kolomSQLite.map(identifier).join(', ')}) VALUES ?`;
+		const sql = `INSERT IGNORE INTO ${identifier(tabel)} (${kolomTujuan.map(identifier).join(', ')}) VALUES ?`;
 		let masuk = 0;
 		for (let offset = 0; offset < baris.length; offset += 250) {
-			const bagian = baris.slice(offset, offset + 250).map((row) => kolomSQLite.map((kolom) => bersihkan(row[kolom])));
+			const bagian = baris.slice(offset, offset + 250).map((row) => kolomTujuan.map((kolom) => {
+				if (kolom !== 'tanggal' || kolomSQLite.includes('tanggal')) return bersihkan(row[kolom]);
+				if (tabel === 'uhq_setoran') return String(row.created_at || '').slice(0, 10);
+				if (tabel === 'uhq_absen_sesi') return tanggalMulaiKelompokUhq.get(row.uhq_kelompok_id) || '';
+				return null;
+			}));
 			const [result] = await connection.query(sql, [bagian]);
 			masuk += result.affectedRows;
 		}

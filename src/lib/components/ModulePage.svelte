@@ -6,27 +6,36 @@
 	import SetoranPage from '#lib/components/pages/SetoranPage.svelte';
 	import RolingPage from '#lib/components/pages/RolingPage.svelte';
 	import AlihanPage from '#lib/components/pages/AlihanPage.svelte';
-	import RubrikPage from '#lib/components/pages/RubrikPage.svelte';
 	import AcademicPage from '#lib/components/pages/AcademicPage.svelte';
-	import ReportingPage from '#lib/components/pages/ReportingPage.svelte';
 	import SoonPage from '#lib/components/pages/SoonPage.svelte';
 	import PantauPage from '#lib/components/pages/PantauPage.svelte';
-	import PenutupanPage from '#lib/components/pages/PenutupanPage.svelte';
-	import DiagnosaPage from '#lib/components/pages/DiagnosaPage.svelte';
 	let { module, user } = $props();
-	const soonTitles: Record<string, string> = {
+
+	// Menu di luar alur validasi Login → Koreksi Posisi dinonaktifkan sementara.
+	// Halaman dan API tetap tersimpan; hanya tampilan menu yang dialihkan ke coming soon.
+	const segeraHadir: Record<string, string> = {
+		'tutup-mid': 'Tutup Mid',
+		diagnosa: 'Diagnosa',
+		uhq: "Ujian Hifdz Al-Qur'an",
 		'uhq-nonformal': 'UHQ Non-Formal',
 		'target-uhq': 'Target UHQ',
-		'hasil-uhq': 'Hasil UHQ'
+		'hasil-uhq': 'Hasil UHQ',
+		rubrik: 'Rubrik Mid',
+		target: 'Target Santri',
+		hasil: 'Hasil Periode',
+		raport: 'Raport Ketahfidhan',
+		evaluasi: 'Evaluasi'
 	};
 </script>
 
 {#if module === 'beranda'}
 	<HomePage {user} />
+{:else if segeraHadir[module]}
+	<SoonPage title={segeraHadir[module]} />
 {:else if ['asatidz', 'staf'].includes(module)}
 	<OrangPage {user} initialGroup={module} />
-{:else if module === 'pengguna'}
-	<OrangPage {user} initialGroup="pengguna" />
+{:else if ['pengguna', 'data-induk'].includes(module)}
+	<OrangPage {user} initialGroup="asatidz" judul="Pengguna" />
 {:else if module === 'alihkan'}
 	<AlihanPage {user} />
 {:else if ['santri', 'kelompok', 'pengaturan', 'akun'].includes(module)}
@@ -35,22 +44,12 @@
 	<SetoranPage {user} />
 {:else if module === 'pantau'}
 	<PantauPage />
-{:else if module === 'tutup-mid'}
-	<PenutupanPage {user} />
-{:else if module === 'diagnosa'}
-	<DiagnosaPage />
 {:else if module === 'roling'}
 	<RolingPage {user} />
-{:else if module === 'rubrik'}
-	<RubrikPage {user} />
-{:else if ['rekap', 'target', 'koreksi'].includes(module)}
+{:else if ['rekap', 'koreksi'].includes(module)}
 	<OperationsPage {module} {user} />
-{:else if ['uhq-nonformal', 'target-uhq', 'hasil-uhq'].includes(module)}
-	<SoonPage title={soonTitles[module]} />
-{:else if module === 'raport'}
-	<ReportingPage module="hasil" {user} titleOverride="Raport Ketahfidhan" />
-{:else if ['tahun', 'uhq'].includes(module)}
+{:else if module === 'tahun'}
 	<AcademicPage {module} {user} />
 {:else}
-	<ReportingPage {module} {user} />
+	<SoonPage title={module} />
 {/if}

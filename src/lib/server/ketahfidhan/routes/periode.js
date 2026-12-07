@@ -3,9 +3,11 @@ import { all, get, run, now, transaksi, log } from '../db/index.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { getSesiConfig, sesiUntukTanggal, idSesiAktif, NAMA_HARI } from '../lib/sesi.js';
+import { tahunAktif } from '../lib/tahun.js';
 
 export const periodeRouter = Router();
 const bisaTulis = (u) => u.peran.some((p) => ['admin', 'sekretaris', 'super_admin'].includes(p));
+const MID_PER_SEMESTER = { 1: [1, 2], 2: [3, 4] };
 const tambahHari = (s, n) => {
   const d = new Date(`${s}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -48,6 +50,61 @@ function bangkitKalender(dari, sampai, hariUHQ = [], opsi = {}) {
   return n;
 }
 
+/** Pastikan Mid 1–4 dan Semester 1–2 tersedia untuk satu tahun ajaran. */
+export function siapkanPeriodeTahun(tahun) {
+  if (!tahun) return { tahun: null, mids: [], semester: [] };
+  const mids = [];
+  for (const nomor of [1, 2, 3, 4]) {
+    const id = `${tahun.id}-M${nomor}`;
+    let p = get('SELECT * FROM periode WHERE id=?', [id]);
+    if (!p) {
+      run(`INSERT INTO periode (id,jenis,nama,tahun_ajaran,tahun_id,urutan,tanggal_mulai,tanggal_selesai,mids,status,created_at,updated_at)
+           VALUES (?, 'mid', ?, ?, ?, ?, '', '', NULL, 'rencana', ?, ?)`,
+        [id, `Mid ${nomor}`, tahun.nama, tahun.id, nomor, now(), now()]);
+      p = get('SELECT * FROM periode WHERE id=?', [id]);
+    }
+    mids.push({ ...p, semester: nomor <= 2 ? 1 : 2 });
+  }
+
+  for (const nomor of [1, 2]) {
+    const id = `${tahun.id}-S${nomor}`;
+    const daftarMid = MID_PER_SEMESTER[nomor].map((n) => `${tahun.id}-M${n}`);
+    let s = get('SELECT * FROM periode WHERE id=?', [id]);
+    if (!s) {
+      run(`INSERT INTO periode (id,jenis,nama,tahun_ajaran,tahun_id,urutan,tanggal_mulai,tanggal_selesai,mids,status,created_at,updated_at)
+           VALUES (?, 'semester', ?, ?, ?, ?, '', '', ?, 'rencana', ?, ?)`,
+        [id, `Semester ${nomor}`, tahun.nama, tahun.id, 10 + nomor, JSON.stringify(daftarMid), now(), now()]);
+      s = get('SELECT * FROM periode WHERE id=?', [id]);
+    } else if (s.jenis !== 'semester' || String(s.tahun_id) !== String(tahun.id)) {
+      run("UPDATE periode SET jenis='semester', nama=?, tahun_ajaran=?, tahun_id=?, urutan=?, mids=?, updated_at=? WHERE id=?",
+        [`Semester ${nomor}`, tahun.nama, tahun.id, 10 + nomor, JSON.stringify(daftarMid), now(), id]);
+    } else if (s.mids !== JSON.stringify(daftarMid)) {
+      run('UPDATE periode SET mids=?, updated_at=? WHERE id=?', [JSON.stringify(daftarMid), now(), id]);
+    }
+  }
+
+  selaraskanSemester(tahun.id);
+  return {
+    tahun,
+    mids,
+    semester: [1, 2].map((nomor) => ({
+      nomor, nama: `Semester ${nomor}`, mids: MID_PER_SEMESTER[nomor].map((n) => `${tahun.id}-M${n}`),
+    })),
+  };
+}
+
+/** Rentang Semester mengikuti tanggal Mid yang termasuk di dalamnya. */
+function selaraskanSemester(tahunId) {
+  for (const nomor of [1, 2]) {
+    const ids = MID_PER_SEMESTER[nomor].map((n) => `${tahunId}-M${n}`);
+    const daftar = all(`SELECT tanggal_mulai, tanggal_selesai FROM periode WHERE id IN (?, ?)`, ids);
+    const mulai = daftar.map((m) => m.tanggal_mulai).filter(Boolean).sort()[0] || '';
+    const selesai = daftar.map((m) => m.tanggal_selesai).filter(Boolean).sort().pop() || '';
+    run('UPDATE periode SET tanggal_mulai=?, tanggal_selesai=?, updated_at=? WHERE id=?',
+      [mulai, selesai, now(), `${tahunId}-S${nomor}`]);
+  }
+}
+
 function bangkitSesi(p) {
   if (!p.tanggal_mulai || !p.tanggal_selesai || p.tanggal_mulai > p.tanggal_selesai) return 0;
   const kelompok = all('SELECT * FROM kelompok WHERE aktif=1 AND tahun_id=?', [p.tahun_id || '']);
@@ -74,6 +131,13 @@ periodeRouter.get('/', asyncHandler((req, res) => {
   if (req.query.tahun) { sql += ' AND p.tahun_id=?'; p.push(req.query.tahun); }
   sql += ' ORDER BY p.urutan, p.id';
   return sukses(res, all(sql, p));
+}));
+
+periodeRouter.get('/berjalan', asyncHandler((req, res) => {
+  const tahun = tahunAktif();
+  if (!tahun) return sukses(res, { tahun: null, mids: [], semester: [], aktif: null });
+  const data = siapkanPeriodeTahun(tahun);
+  return sukses(res, { ...data, aktif: data.mids.find((m) => m.status === 'terbuka') || null });
 }));
 
 periodeRouter.get('/:id/detail', asyncHandler((req, res) => {
@@ -127,6 +191,7 @@ periodeRouter.put('/:id', peran('admin', 'sekretaris', 'super_admin'), asyncHand
   if (tabrakan) return gagal(res, 400, `Rentang bertabrakan dengan ${tabrakan.nama}.`);
   run('UPDATE periode SET nama=?,tanggal_mulai=?,tanggal_selesai=?,mids=?,updated_at=? WHERE id=?',
     [b.nama, b.tanggal_mulai, b.tanggal_selesai, b.mids ? JSON.stringify(b.mids) : null, now(), p.id]);
+  if (p.jenis === 'mid') selaraskanSemester(p.tahun_id);
   return sukses(res, get('SELECT * FROM periode WHERE id=?', [p.id]), 'Tanggal Mid disimpan.');
 }));
 
@@ -136,6 +201,10 @@ periodeRouter.post('/:id/buka', peran('admin', 'sekretaris', 'super_admin'), asy
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
   if (p.status !== 'rencana') return gagal(res, 400, `Status ${p.status}, bukan Rencana.`);
   if (!p.tanggal_mulai || !p.tanggal_selesai) return gagal(res, 400, 'Atur tanggal Mid terlebih dahulu.');
+  const lain = p.jenis === 'mid'
+    ? get("SELECT id, nama FROM periode WHERE tahun_id=? AND jenis='mid' AND status='terbuka' AND id<>?", [p.tahun_id, p.id])
+    : null;
+  if (lain) return gagal(res, 409, `${lain.nama} masih aktif. Kunci dulu sebelum membuka ${p.nama}.`);
   let n = 0;
   transaksi(() => {
     bangkitKalender(p.tanggal_mulai, p.tanggal_selesai, body(req).hari_uhq || []);

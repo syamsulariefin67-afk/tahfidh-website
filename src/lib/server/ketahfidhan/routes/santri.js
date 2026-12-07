@@ -2,6 +2,7 @@ import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log } from '../db/index.js';
 import { parseKelas, PILIHAN_PROGRAM, PILIHAN_KATEGORI, PILIHAN_STATUS_SANTRI } from '../lib/data-induk.js';
 import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/csv.js';
+import { tahunDipakai } from '../lib/tahun.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 
@@ -126,6 +127,9 @@ santriRouter.get('/:nis', asyncHandler((req, res) => {
 
 santriRouter.post('/', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
+  const tahun = tahunDipakai(b.tahun_id);
+  if (!tahun) return gagal(res, 400, 'Buat tahun ajaran dulu di Pengaturan › Periode & Kalender.');
+  b.tahun_id = tahun.id;
   if (get('SELECT nis FROM santri WHERE nis = ?', [b.nis])) return gagal(res, 400, `NIS ${b.nis} sudah terdaftar.`);
   const { errors, kelas } = validasi(b);
   const relasi = validasiRelasi(b);
@@ -139,6 +143,10 @@ santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin'
   const lama = get('SELECT * FROM santri WHERE nis = ?', [req.params.nis]);
   if (!lama) return gagal(res, 404, 'Santri tidak ditemukan.');
   const b = { ...lama, ...body(req), nis: lama.nis };
+  if (!b.tahun_id) {
+    const tahun = tahunDipakai();
+    if (tahun) b.tahun_id = tahun.id;
+  }
   const { errors, kelas } = validasi(b, { baru: false });
   const relasi = validasiRelasi(b);
   if (errors.length || relasi.length) return gagal(res, 400, [...errors, ...relasi].join(' '));
@@ -154,6 +162,8 @@ santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin'
 /** Impor CSV dua mode: `baru` (NIS belum ada) atau `naik` (NIS sudah ada, data lama diwariskan). */
 santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
   const { csv, simpan: simpanFlag = false, mode = 'baru', tahun_id } = body(req);
+  const tahun = tahunDipakai(tahun_id);
+  if (!tahun) return gagal(res, 400, 'Buat tahun ajaran dulu di Pengaturan › Periode & Kalender.');
   const t = bacaTabel(csv);
   if (t.error) return gagal(res, 400, t.error);
   const perlu = mode === 'baru' ? ['nis', 'nama', 'kelas'] : ['nis'];
@@ -211,8 +221,8 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     transaksi(() => {
       for (const item of valid) {
 	        const lama = item.action === 'upd' ? get('SELECT * FROM santri WHERE nis=?', [item.nis]) : null;
-	        simpan({ ...lama, ...item, tahun_id: tahun_id || lama?.tahun_id || null }, parseKelas(item.kelas));
-        if (item.action === 'new' && tahun_id) catatPenempatan(item.nis, tahun_id, null, null, 'Santri baru', req.user.nama);
+	        simpan({ ...lama, ...item, tahun_id: tahun.id }, parseKelas(item.kelas));
+        if (item.action === 'new') catatPenempatan(item.nis, tahun.id, null, null, 'Santri baru', req.user.nama);
         log({ tabel: 'santri', ref_id: item.nis, aksi: 'impor', detail: { mode }, oleh: req.user.username });
       }
     });

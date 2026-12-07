@@ -4,6 +4,9 @@ import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/cs
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { pasangPeran, pasangPengaturanAwal, pasangAdminAwal, pasangWilayahAwal } from '../db/fondasi.js';
+import { pasangAkunSistem, adaAkunSistem } from '../db/akun-sistem.js';
+import { siapkanPeriodeTahun } from './periode.js';
+import { tahunAktif, tahunDipakai, pastikanTahun } from '../lib/tahun.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -62,23 +65,6 @@ function nomorBerikut(tahunId) {
   const r = get('SELECT COALESCE(MAX(nomor),0)+1 n FROM kelompok WHERE tahun_id=?', [tahunId || '']);
   return r.n;
 }
-function tahunAktif() { return get("SELECT * FROM tahun_ajaran WHERE status='Aktif' LIMIT 1"); }
-/** Pastikan ada tahun ajaran untuk dipakai impor; buat tahun berjalan bila belum ada. */
-function pastikanTahun() {
-  let ta = tahunDipakai();
-  if (!ta) {
-    const y = new Date().getFullYear();
-    const nama = `${y}/${y + 1}`;
-    run(`INSERT INTO tahun_ajaran (id,nama,mulai,status,created_at,updated_at)
-         VALUES (?,?,?,'Aktif',?,?)`, [`TA-${y}-${y + 1}`, nama, `${y}-07-01`, now(), now()]);
-    ta = get('SELECT * FROM tahun_ajaran WHERE nama=?', [nama]);
-  }
-  return ta;
-}
-function tahunDipakai(id) {
-  if (id) return get('SELECT * FROM tahun_ajaran WHERE id=?', [id]);
-  return tahunAktif() || get('SELECT * FROM tahun_ajaran ORDER BY mulai DESC LIMIT 1');
-}
 
 // ---------------- Tahun ajaran ----------------
 masterRouter.get('/tahun', asyncHandler((req, res) => {
@@ -112,6 +98,7 @@ masterRouter.post('/tahun/:id/aktifkan', peran('admin', 'sekretaris', 'super_adm
         [now().slice(0, 10), req.user.nama, 'Ditutup otomatis saat tahun baru diaktifkan', now(), aktif.id]);
     }
     run("UPDATE tahun_ajaran SET status='Aktif', updated_at=? WHERE id=?", [now(), t.id]);
+    siapkanPeriodeTahun(t);
     log({ tabel: 'tahun_ajaran', ref_id: t.id, aksi: 'aktifkan', oleh: req.user.username });
   });
   return sukses(res, null, `Tahun ${t.nama} aktif.`);
@@ -430,13 +417,74 @@ masterRouter.post('/kosongkan', peran('super_admin'), asyncHandler((req, res) =>
     for (const t of urutan) run(`DELETE FROM ${t}`);
     run("UPDATE akun SET locked=0 WHERE 1=1");
   });
-  // Pasang kembali fondasi sistem.
+  // Pasang kembali fondasi sistem dan akun sistem dari .env.
   transaksi(() => {
-    pasangPeran(); pasangPengaturanAwal(); pasangWilayahAwal(); pasangAdminAwal();
+    pasangPeran(); pasangPengaturanAwal(); pasangWilayahAwal();
+    if (adaAkunSistem()) pasangAkunSistem(); else pasangAdminAwal();
     log({ tabel: 'sistem', aksi: 'kosongkan', oleh: req.user.username });
   });
-  return sukses(res, null, 'Semua data dikosongkan. Akun admin dikembalikan ke password123.');
+  return sukses(res, null, adaAkunSistem()
+    ? 'Semua data dikosongkan. Akun sistem dipasang ulang sesuai konfigurasi.'
+    : 'Semua data dikosongkan. Akun admin dikembalikan ke password123.');
 }));
+
+/**
+ * Bangun ulang posisi hafalan dari mutasi yang tercatat:
+ * posisi awal + seluruh ziyadah setoran, lalu koreksi posisi yang disetujui
+ * diterapkan sebagai posisi absolut pada urutan waktunya.
+ */
+function bandingkanPosisiRiwayat() {
+  const santri = all("SELECT nis, nama, posisi_awal_k, posisi_kini_k FROM santri WHERE status='Aktif'");
+  const setoran = all('SELECT nis, tanggal, SUM(ziyadah) AS ziyadah FROM setoran_harian GROUP BY nis, tanggal');
+  const koreksi = all("SELECT nis, posisi_baru, created_at FROM koreksi_posisi WHERE status='disetujui' ORDER BY created_at, id");
+
+  const peta = new Map(santri.map((s) => [s.nis, {
+    nis: s.nis, nama: s.nama,
+    awal: Number(s.posisi_awal_k || 0),
+    kini: Number(s.posisi_kini_k || 0),
+    ziyadah: 0, jumlahKoreksi: 0, peristiwa: [],
+  }]));
+
+  for (const baris of setoran) {
+    const item = peta.get(baris.nis);
+    if (!item) continue;
+    const nilai = Number(baris.ziyadah || 0);
+    item.ziyadah += nilai;
+    item.peristiwa.push({ urut: `${baris.tanggal}T00:00:00.000Z|0`, jenis: 'ziyadah', nilai });
+  }
+  for (const baris of koreksi) {
+    const item = peta.get(baris.nis);
+    if (!item) continue;
+    const waktu = String(baris.created_at || '');
+    const urut = `${waktu.includes('T') ? waktu : `${waktu}T12:00:00.000Z`}|1`;
+    item.jumlahKoreksi += 1;
+    item.peristiwa.push({ urut, jenis: 'koreksi', nilai: Number(baris.posisi_baru || 0) });
+  }
+
+  const selisih = [];
+  for (const item of peta.values()) {
+    item.peristiwa.sort((a, b) => a.urut.localeCompare(b.urut));
+    let posisi = item.awal;
+    for (const peristiwa of item.peristiwa) {
+      posisi = peristiwa.jenis === 'koreksi' ? peristiwa.nilai : Math.max(0, posisi + peristiwa.nilai);
+    }
+    const beda = item.kini - posisi;
+    if (beda !== 0) {
+      selisih.push({
+        nis: item.nis, nama: item.nama, awal: item.awal, ziyadah: item.ziyadah,
+        koreksi: item.jumlahKoreksi, harapan: posisi, kini: item.kini, selisih: beda,
+      });
+    }
+  }
+
+  return {
+    total: santri.length,
+    sesuai: santri.length - selisih.length,
+    selisih: selisih.length,
+    koreksi_disetujui: koreksi.length,
+    baris: selisih.slice(0, 100),
+  };
+}
 
 masterRouter.get('/diagnosa', asyncHandler((req, res) => {
   const wajib = {
@@ -444,7 +492,7 @@ masterRouter.get('/diagnosa', asyncHandler((req, res) => {
     kelompok: ['id', 'muhaffidh_id'], tahun_ajaran: ['id', 'nama'], periode: ['id', 'jenis', 'tanggal_mulai', 'tanggal_selesai', 'status'],
     setoran_harian: ['tanggal', 'nis', 'hadir_pagi', 'hadir_sore', 'ziyadah'], roling: ['nis', 'tanggal', 'posisi_sampai'],
     hasil_periode: ['nis', 'jenis', 'ref', 'nilai_proses', 'status_narasi'], uhq: ['id', 'periode_id', 'status'], uhq_kelompok: ['id', 'uhq_id', 'penguji_id'],
-    uhq_peserta: ['id', 'uhq_kelompok_id', 'nis'], uhq_setoran: ['peserta_id', 'sesi', 'halaman_sampai'], uhq_absen_sesi: ['uhq_kelompok_id', 'sesi', 'hadir'],
+    uhq_peserta: ['id', 'uhq_kelompok_id', 'nis'], uhq_setoran: ['peserta_id', 'tanggal', 'sesi', 'halaman_sampai'], uhq_absen_sesi: ['uhq_kelompok_id', 'tanggal', 'sesi', 'hadir'],
     uhq_evaluasi: ['uhq_id', 'hari', 'catatan'], log_perubahan: ['id', 'tabel', 'aksi'],
   };
   const tabel = Object.entries(wajib).map(([nama, kolomWajib]) => {
@@ -472,5 +520,6 @@ masterRouter.get('/diagnosa', asyncHandler((req, res) => {
   return sukses(res, {
     versi: '2.0.0', berkas, database: database?.versi || 'MySQL/MariaDB', tabel,
     posisi: { total: Number(posisi?.total || 0), valid: Number(posisi?.valid || 0), anomali: Number(posisi?.anomali || 0) },
+    riwayat: bandingkanPosisiRiwayat(),
   });
 }));

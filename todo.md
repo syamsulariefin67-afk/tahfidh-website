@@ -28,14 +28,14 @@
 - [x] UHQ mencatat absensi kelompok per sesi, membatasi evaluasi ke tiga hari, dan menyimpan halaman setoran sebagai posisi numerik
 - [x] Kelulusan UHQ mempertimbangkan posisi setoran terhadap target akhir
 - [x] Setoran harian: siapkan draf santri dan simpan seluruh roster sekaligus untuk sesi aktif yang dipilih; posisi hafalan diperbarui berdasarkan selisih setoran
-- [ ] Setoran harian: satukan sesi pagi dan sore pada satu tampilan/tindakan ketika keduanya aktif sesuai PRD
+- [x] Setoran harian: satukan sesi pagi dan sore pada satu tampilan/tindakan ketika keduanya aktif sesuai PRD (semua sesi aktif tampil dalam satu tabel dan disimpan lewat satu aksi)
 - [x] UHQ: sediakan impor CSV peserta, absensi sesi, dan batasi evaluasi ke hari 1–3 tanpa duplikasi
 - [x] UHQ: wajibkan evaluasi hari 1, 2, dan 3 sebelum final
-- [ ] UHQ: tambahkan laporan harian, validasi absensi sesuai sesi/tanggal, dan cetak satu peserta per lembar
+- [x] UHQ: tambahkan laporan harian, validasi absensi sesuai sesi/tanggal, dan cetak satu peserta per lembar (riwayat UHQ kini bertanggal, sesi diverifikasi lewat kalender; hasil dicetak satu peserta per halaman)
 - [x] Raport: buat lembar cetak A4/F4 satu santri per halaman dengan nilai dan narasi
 - [ ] Raport: lengkapi tanda tangan sesuai pejabat/kelompok, label cakupan Semester, dan cetak ulang dengan nomor revisi
 - [x] Diagnosa: tampilkan sidik versi berkas alur utama, tabel/kolom wajib, dan posisi kosong/di luar rentang
-- [ ] Diagnosa: bandingkan posisi sekarang dengan seluruh mutasi setoran/koreksi untuk menemukan selisih riwayat
+- [x] Diagnosa: bandingkan posisi sekarang dengan seluruh mutasi setoran/koreksi untuk menemukan selisih riwayat; persetujuan koreksi kini benar-benar menerapkan `posisi_baru` agar pembandingan tidak selalu berselisih
 - [ ] Validasi seluruh aksi dengan sesi pengguna dan data lokal; pemeriksaan autentikasi rute saja belum menguji alur
 - [ ] Cocokkan visual langsung dengan aplikasi referensi setelah halaman Google Apps Script dapat diakses dari sesi browser
 

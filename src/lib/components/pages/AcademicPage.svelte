@@ -9,17 +9,19 @@
 	let uhqList = $state<any[]>([]);
 	let uhqDetail = $state<any>(null);
 	let uhqResults = $state<any[]>([]);
+	let dailyReport = $state<any>(null);
 	let people = $state<any[]>([]);
 	let students = $state<any[]>([]);
 	let periodId = $state('');
 	let selectedUhqId = $state('');
+	let uhqDate = $state(new Date().toISOString().slice(0, 10));
 	let date = $state(new Date().toISOString().slice(0, 10));
 	let month = $state(new Date().toISOString().slice(0, 7));
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
 	let yearForm = $state<any>({ nama: '', mulai: '' });
-	let periodForm = $state<any>({ id: '', nama: '', jenis: 'mid', tahun_ajaran: '', tahun_id: '', urutan: 1, tanggal_mulai: '', tanggal_selesai: '', mids: [] });
+	let berjalan = $state<any>(null);
 	let uhqForm = $state<any>({ id: '', periode_id: '', nama: '', tanggal_mulai: '', tanggal_selesai: '' });
 	let uhqGroupForm = $state<any>({ id: '', kode: '', penguji_id: '', target_awal: '', target_akhir: '' });
 	let participantForm = $state<any>({ nis: '', target_awal: '', target_akhir: '', pra_uhq: '', udzur: false });
@@ -42,6 +44,10 @@
 		return [...Array(firstDay).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)];
 	});
 	const monthLabel = $derived(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }));
+	const uhqSessions = $derived(dailyReport?.sesi_aktif || []);
+	const midSemester1 = $derived((berjalan?.mids || []).filter((item: any) => item.semester === 1));
+	const midSemester2 = $derived((berjalan?.mids || []).filter((item: any) => item.semester === 2));
+	const labelStatusMid: Record<string, string> = { rencana: 'Rencana', terbuka: 'Aktif', terkunci: 'Terkunci', disetujui: 'Disetujui' };
 
 	onMount(() => { void muat(); });
 
@@ -49,8 +55,7 @@
 		loading = true; errorMessage = '';
 		try {
 			if (module === 'tahun') {
-				[years, periods] = await Promise.all([api('/master/tahun'), api('/periode')]);
-				if (!periodForm.tahun_id && years.length) { periodForm.tahun_id = years[0].id; periodForm.tahun_ajaran = years[0].nama; }
+				[years, berjalan] = await Promise.all([api('/master/tahun'), api('/periode/berjalan')]);
 				calendar = await api(`/periode/kalender/list?dari=${monthStart}&sampai=${monthEnd}`);
 			} else if (module === 'uhq') {
 				[uhqList, periods, groups, people, students] = await Promise.all([api('/uhq'), api('/periode'), api('/master/kelompok'), api('/orang'), api('/santri?status=Aktif')]);
@@ -63,7 +68,25 @@
 
 	async function muatUhq(id: string) {
 		selectedUhqId = id;
-		[uhqDetail, uhqResults] = await Promise.all([api(`/uhq/${id}`), api(`/uhq/${id}/hasil`)]);
+		const basic = await api(`/uhq/${id}`);
+		if (!uhqDate || (basic.tanggal_mulai && uhqDate < basic.tanggal_mulai) || (basic.tanggal_selesai && uhqDate > basic.tanggal_selesai)) {
+			uhqDate = basic.tanggal_mulai || new Date().toISOString().slice(0, 10);
+		}
+		[uhqDetail, uhqResults, dailyReport] = await Promise.all([
+			api(`/uhq/${id}?tanggal=${encodeURIComponent(uhqDate)}`),
+			api(`/uhq/${id}/hasil`),
+			api(`/uhq/${id}/laporan?tanggal=${encodeURIComponent(uhqDate)}`)
+		]);
+	}
+
+	async function muatLaporanUhq() {
+		if (!selectedUhqId || !uhqDate) return;
+		try {
+			[uhqDetail, dailyReport] = await Promise.all([
+				api(`/uhq/${selectedUhqId}?tanggal=${encodeURIComponent(uhqDate)}`),
+				api(`/uhq/${selectedUhqId}/laporan?tanggal=${encodeURIComponent(uhqDate)}`)
+			]);
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Laporan harian UHQ belum dapat dimuat.'; }
 	}
 
 	async function buatTahun(event: SubmitEvent) {
@@ -72,20 +95,42 @@
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Tahun ajaran belum dapat dibuat.'; }
 	}
 
-	async function buatPeriode(event: SubmitEvent) {
-		event.preventDefault();
-		if (periodForm.jenis === 'semester' && !periodForm.mids.length) { errorMessage = 'Pilih minimal satu Mid untuk menghitung Semester.'; return; }
-		try { await api('/periode', { method: 'POST', body: { ...periodForm, tahun_ajaran: years.find((year) => year.id === periodForm.tahun_id)?.nama || periodForm.tahun_ajaran } }); notice = 'Periode dibuat dalam status Rencana.'; await muat(); }
-		catch (error) { errorMessage = error instanceof Error ? error.message : 'Periode belum dapat dibuat.'; }
+	async function muatBerjalan() {
+		try { berjalan = await api('/periode/berjalan'); }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Periode Mid belum dapat dimuat.'; }
 	}
 
-	function pilihMidSemester(id: string, checked: boolean) {
-		periodForm.mids = checked ? [...new Set([...periodForm.mids, id])] : periodForm.mids.filter((item: string) => item !== id);
+	async function simpanTanggalMid(mid: any) {
+		if (!mid.tanggal_mulai || !mid.tanggal_selesai) { errorMessage = `Isi tanggal mulai dan selesai ${mid.nama}.`; return; }
+		if (mid.tanggal_mulai > mid.tanggal_selesai) { errorMessage = 'Tanggal selesai harus setelah tanggal mulai.'; return; }
+		try {
+			await api(`/periode/${mid.id}`, { method: 'PUT', body: { tanggal_mulai: mid.tanggal_mulai, tanggal_selesai: mid.tanggal_selesai } });
+			notice = `Tanggal ${mid.nama} disimpan.`; errorMessage = ''; await muat();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : `Tanggal ${mid.nama} belum dapat disimpan.`; }
 	}
 
-	async function aksiPeriode(id: string, action: string, body: any = {}) {
-		try { await api(`/periode/${id}/${action}`, { method: 'POST', body }); notice = 'Status periode diperbarui.'; await muat(); }
-		catch (error) { errorMessage = error instanceof Error ? error.message : 'Status periode belum dapat diubah.'; }
+	async function aksiMid(mid: any, action: string) {
+		const body: any = {};
+		if (action === 'kunci') {
+			const alasan = prompt(`Alasan menutup ${mid.nama} (opsional):`);
+			if (alasan === null) return;
+			body.alasan = alasan;
+		}
+		if (action === 'buka-kunci') {
+			const alasan = prompt(`Alasan membuka kunci ${mid.nama}:`);
+			if (!alasan?.trim()) return;
+			body.alasan = alasan;
+		}
+		if (action === 'batal-setuju') {
+			const alasan = prompt(`Alasan membatalkan persetujuan ${mid.nama}:`);
+			if (!alasan?.trim()) return;
+			body.alasan = alasan;
+		}
+		try {
+			await api(`/periode/${mid.id}/${action}`, { method: 'POST', body });
+			notice = `${mid.nama}: ${action === 'buka' ? 'dimulai' : action === 'kunci' ? 'ditutup' : action === 'setujui' ? 'disetujui' : 'diperbarui'}.`;
+			errorMessage = ''; await muat();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : `Status ${mid.nama} belum dapat diubah.`; }
 	}
 
 	async function aktifkanTahun(id: string) {
@@ -169,13 +214,15 @@
 	}
 
 	async function simpanAbsensiUhq(group: any, sesi: string, hadir: boolean) {
-		try { await api(`/uhq/kelompok/${group.id}/absensi/${sesi}`, { method: 'PUT', body: { hadir } }); notice = `Absensi kelompok ${group.kode} sesi ${sesi} tersimpan.`; await muatUhq(selectedUhqId); }
+		if (!uhqSessions.some((item: any) => item.kode === sesi)) { errorMessage = `Sesi ${sesi} tidak aktif pada tanggal ${uhqDate}.`; return; }
+		try { await api(`/uhq/kelompok/${group.id}/absensi/${uhqDate}/${sesi}`, { method: 'PUT', body: { hadir } }); notice = `Absensi kelompok ${group.kode} sesi ${sesi} tanggal ${uhqDate} tersimpan.`; await muatUhq(selectedUhqId); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Absensi UHQ belum dapat disimpan.'; }
 	}
 
 	async function simpanSetoranUjian(event: SubmitEvent) {
 		event.preventDefault();
-		try { await api(`/uhq/peserta/${examEntry.id}/setoran`, { method: 'POST', body: examEntry }); examEntry = null; notice = 'Setoran ujian tersimpan.'; await muatUhq(selectedUhqId); }
+		if (!uhqSessions.some((item: any) => item.kode === examEntry.sesi)) { errorMessage = 'Sesi tidak aktif pada tanggal UHQ yang dipilih.'; return; }
+		try { await api(`/uhq/peserta/${examEntry.id}/setoran`, { method: 'POST', body: { ...examEntry, tanggal: uhqDate } }); examEntry = null; notice = 'Setoran ujian tersimpan.'; await muatUhq(selectedUhqId); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Setoran ujian belum dapat disimpan.'; }
 	}
 
@@ -216,9 +263,59 @@
 {#if module === 'tahun'}
 	<div class="grid gap-5 xl:grid-cols-2">
 		<form onsubmit={buatTahun} class="rounded-2xl border border-line bg-white p-5"><h3 class="font-semibold text-ink">Tahun ajaran</h3><div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm font-medium">Nama tahun<input bind:value={yearForm.nama} required placeholder="2027/2028" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Tanggal mulai<input type="date" bind:value={yearForm.mulai} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div><button class="mt-4 rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Tambah tahun</button><div class="mt-5 space-y-2">{#each years as year}<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-cream p-3"><div><p class="font-semibold text-ink">{year.nama}</p><p class="text-xs text-muted">{year.status} · {year.jumlah_santri} santri · {year.jumlah_kelompok} kelompok</p></div>{#if year.status !== 'Aktif' && year.status !== 'Ditutup'}<button type="button" onclick={() => aktifkanTahun(year.id)} class="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold">Aktifkan</button>{/if}{#if user.peran.includes('super_admin') && year.status === 'Aktif'}<button type="button" onclick={() => tutupTahun(year.id, year.nama)} class="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700">Tutup tahun</button>{/if}{#if user.peran.includes('super_admin') && year.status === 'Ditutup'}<button type="button" onclick={() => bukaTahun(year.id, year.nama)} class="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold">Buka kembali</button>{/if}</div>{/each}</div></form>
-		<form onsubmit={buatPeriode} class="rounded-2xl border border-line bg-white p-5"><h3 class="font-semibold text-ink">Buat periode Mid / Semester</h3><div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm font-medium">Tahun<select bind:value={periodForm.tahun_id} onchange={() => { periodForm.tahun_ajaran = years.find((year) => year.id === periodForm.tahun_id)?.nama || ''; periodForm.mids = periodForm.mids.filter((id: string) => periods.some((item) => item.id === id && String(item.tahun_id) === String(periodForm.tahun_id))); }} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih tahun</option>{#each years as year}<option value={year.id}>{year.nama}</option>{/each}</select></label><label class="text-sm font-medium">Jenis<select bind:value={periodForm.jenis} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="mid">Mid</option><option value="semester">Semester</option></select></label><label class="text-sm font-medium">ID periode<input bind:value={periodForm.id} required placeholder="2027-2028-mid-1" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Nama periode<input bind:value={periodForm.nama} required placeholder="Mid I 2027/2028" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Tanggal mulai<input type="date" bind:value={periodForm.tanggal_mulai} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Tanggal selesai<input type="date" bind:value={periodForm.tanggal_selesai} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>{#if periodForm.jenis === 'semester'}<fieldset class="sm:col-span-2"><legend class="text-sm font-medium">Mid yang dihitung dalam Semester</legend><div class="mt-2 flex flex-wrap gap-2">{#each periods.filter((item) => item.jenis === 'mid' && (!periodForm.tahun_id || String(item.tahun_id) === String(periodForm.tahun_id))) as mid}<label class="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm"><input type="checkbox" checked={periodForm.mids.includes(mid.id)} onchange={(event) => pilihMidSemester(mid.id, event.currentTarget.checked)} class="accent-leaf" />{mid.nama}</label>{:else}<span class="text-xs text-muted">Buat Mid pada tahun ini terlebih dahulu.</span>{/each}</div><p class="mt-2 text-xs text-muted">Mid yang tidak dipilih tidak masuk perhitungan Semester, misalnya Mid 1 yang tidak memiliki data.</p></fieldset>{/if}</div><button class="mt-4 rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Buat periode</button></form>
+		<section class="rounded-2xl border border-line bg-white p-5">
+			<h3 class="font-semibold text-ink">Mid tahun ajaran aktif</h3>
+			{#if berjalan?.tahun}
+				<p class="mt-2 text-sm text-muted">Tahun ajaran <strong class="text-ink">{berjalan.tahun.nama}</strong> · {berjalan.tahun.status}. Empat Mid di bawah otomatis masuk ke tahun ini: Mid 1–2 = Semester 1, Mid 3–4 = Semester 2.</p>
+				<p class="mt-2 text-xs text-muted">Mid aktif: <strong class="text-ink">{berjalan.aktif?.nama || "belum ada"}</strong>. Kegiatan berjalan pada rentang tanggal Mid yang dibuka.</p>
+			{:else}
+				<p class="mt-2 text-sm text-muted">Belum ada tahun ajaran aktif. Buat tahun ajaran di sebelah, lalu klik <strong>Aktifkan</strong> agar 4 Mid otomatis disiapkan.</p>
+			{/if}
+		</section>
 	</div>
-	<section class="mt-5 rounded-2xl border border-line bg-white p-5"><div class="mb-4"><h3 class="font-semibold text-ink">Alur periode</h3><p class="mt-1 text-xs text-muted">Rencana → Terbuka → Terkunci → Disetujui</p></div><div class="space-y-3">{#each periods as period}<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-4"><div><p class="font-semibold text-ink">{period.nama}</p><p class="mt-1 text-xs text-muted">{period.nama_tahun} · {period.tanggal_mulai || 'Belum ditentukan'} – {period.tanggal_selesai || 'Belum ditentukan'} · <span class="font-semibold">{period.status}</span></p></div><div class="flex flex-wrap gap-2">{#if period.status === 'rencana'}<button onclick={() => aksiPeriode(period.id, 'buka')} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white">Buka & bangkitkan sesi</button>{:else if period.status === 'terbuka'}<button onclick={() => aksiPeriode(period.id, 'kunci')} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Kunci</button>{:else if period.status === 'terkunci'}<button onclick={() => aksiPeriode(period.id, 'setujui')} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Setujui</button>{/if}</div></div>{/each}</div></section>
+	<section class="mt-5 rounded-2xl border border-line bg-white p-5">
+		<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+			<div><h3 class="font-semibold text-ink">Periode Mid</h3><p class="mt-1 text-xs text-muted">{berjalan?.tahun ? "Tahun ajaran " + berjalan.tahun.nama : "Aktifkan tahun ajaran untuk menyiapkan Mid 1–4."}</p></div>
+			{#if berjalan?.aktif}<span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">Mid aktif: {berjalan.aktif.nama}</span>{:else}<span class="rounded-full bg-cream px-3 py-1 text-xs text-muted">Belum ada Mid aktif</span>{/if}
+		</div>
+		{#if !berjalan?.tahun}
+			<p class="rounded-xl bg-cream p-4 text-sm text-muted">Belum ada tahun ajaran aktif. Buat dan aktifkan tahun ajaran terlebih dahulu.</p>
+		{:else}
+			{#each [{ nomor: 1, judul: "Semester 1", daftar: midSemester1 }, { nomor: 2, judul: "Semester 2", daftar: midSemester2 }] as grup}
+				<div class="mb-5 last:mb-0">
+					<h4 class="mb-3 text-sm font-semibold text-leaf">{grup.judul} <span class="font-normal text-muted">· {grup.nomor === 1 ? "Mid 1 dan Mid 2" : "Mid 3 dan Mid 4"}</span></h4>
+					<div class="grid gap-3 md:grid-cols-2">
+						{#each grup.daftar as mid}
+							<article class={"rounded-xl border p-4 " + (mid.status === "terbuka" ? "border-leaf bg-leaf/5" : "border-line")}>
+								<div class="flex flex-wrap items-start justify-between gap-2">
+									<div><h5 class="font-semibold text-ink">{mid.nama}</h5><p class="mt-1 text-xs text-muted">Semester {mid.semester} · {berjalan.tahun.nama}</p></div>
+									<span class={"rounded-full px-2.5 py-1 text-[11px] font-semibold " + (mid.status === "terbuka" ? "bg-emerald-100 text-emerald-800" : mid.status === "terkunci" ? "bg-amber-100 text-amber-800" : mid.status === "disetujui" ? "bg-sky-100 text-sky-800" : "bg-cream text-muted")}>{labelStatusMid[mid.status] || mid.status}</span>
+								</div>
+								<div class="mt-3 grid gap-2 sm:grid-cols-2">
+									<label class="text-xs font-medium text-muted">Mulai<input type="date" bind:value={mid.tanggal_mulai} disabled={mid.status !== "rencana"} class="mt-1 w-full rounded-lg border border-line px-2.5 py-2 text-sm text-ink disabled:bg-sand" /></label>
+									<label class="text-xs font-medium text-muted">Selesai<input type="date" bind:value={mid.tanggal_selesai} disabled={mid.status !== "rencana"} class="mt-1 w-full rounded-lg border border-line px-2.5 py-2 text-sm text-ink disabled:bg-sand" /></label>
+								</div>
+								<div class="mt-3 flex flex-wrap gap-2">
+									{#if mid.status === "rencana"}
+										<button type="button" onclick={() => simpanTanggalMid(mid)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Simpan tanggal</button>
+										<button type="button" onclick={() => aksiMid(mid, "buka")} disabled={!mid.tanggal_mulai || !mid.tanggal_selesai} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">Buka Mid</button>
+									{:else if mid.status === "terbuka"}
+										<button type="button" onclick={() => aksiMid(mid, "kunci")} class="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white">Tutup Mid</button>
+									{:else if mid.status === "terkunci"}
+										<button type="button" onclick={() => aksiMid(mid, "buka-kunci")} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Buka kunci</button>
+										<button type="button" onclick={() => aksiMid(mid, "setujui")} class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white">Setujui</button>
+									{:else if mid.status === "disetujui" && user.peran.some((role: string) => ["admin", "super_admin"].includes(role))}
+										<button type="button" onclick={() => aksiMid(mid, "batal-setuju")} class="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700">Batal setujui</button>
+									{/if}
+								</div>
+								<p class="mt-2 text-[11px] text-muted">{mid.tanggal_mulai && mid.tanggal_selesai ? mid.tanggal_mulai + " – " + mid.tanggal_selesai : "Tanggal belum diatur."}</p>
+							</article>
+						{/each}
+					</div>
+				</div>
+			{/each}
+		{/if}
+	</section>
 	<section class="mt-5 overflow-hidden rounded-2xl border border-line bg-white">
 		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5"><div><h3 class="font-semibold text-ink">Kalender pendidikan</h3><p class="mt-1 text-sm text-muted">Pilih tanggal untuk melihat atau mengatur sesi. Jadwal otomatis mengikuti Sesi Tasmi'.</p></div><button onclick={bangkitkanKalender} class="rounded-lg bg-leaf px-3 py-2 text-xs font-semibold text-white">Bangkitkan kalender bulan ini</button></div>
 		<div class="flex items-center justify-center gap-4 border-b border-line p-4"><button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="grid h-9 w-9 place-items-center rounded-lg border border-line text-lg">?</button><strong class="min-w-48 text-center capitalize">{monthLabel}</strong><button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="grid h-9 w-9 place-items-center rounded-lg border border-line text-lg">?</button><input aria-label="Pilih bulan" type="month" bind:value={month} onchange={muat} class="rounded-lg border border-line px-2 py-2 text-sm" /></div>
@@ -234,6 +331,38 @@
 		<section class="rounded-2xl border border-line bg-white p-5">{#if sekretaris}<h3 class="font-semibold text-ink">Buat UHQ</h3><form onsubmit={buatUHQ} class="mt-4 space-y-3"><label class="block text-sm font-medium">ID UHQ<input bind:value={uhqForm.id} required placeholder="UHQ-2027-M1" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="block text-sm font-medium">Periode<select bind:value={uhqForm.periode_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih periode</option>{#each periods as period}<option value={period.id}>{period.nama}</option>{/each}</select></label><label class="block text-sm font-medium">Nama UHQ<input bind:value={uhqForm.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><div class="grid grid-cols-2 gap-3"><label class="text-sm font-medium">Mulai<input type="date" bind:value={uhqForm.tanggal_mulai} class="mt-1.5 w-full rounded-xl border border-line px-2 py-2.5" /></label><label class="text-sm font-medium">Selesai<input type="date" bind:value={uhqForm.tanggal_selesai} class="mt-1.5 w-full rounded-xl border border-line px-2 py-2.5" /></label></div><button class="w-full rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Buat UHQ</button></form>{/if}<div class="mt-5 space-y-2">{#each uhqList as item}<button onclick={() => muatUhq(item.id)} class={`w-full rounded-xl border p-3 text-left ${selectedUhqId === item.id ? 'border-leaf bg-leaf/5' : 'border-line hover:bg-cream'}`}><span class="block font-semibold text-ink">{item.nama}</span><span class="mt-1 block text-xs text-muted">{item.id} · {item.status} · {item.nama_periode}</span></button>{:else}<p class="rounded-xl bg-cream p-4 text-sm text-muted">Belum ada UHQ.</p>{/each}</div></section>
 		{#if uhqDetail}
 			<section class="space-y-4"><div class="rounded-2xl border border-line bg-white p-5"><div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-[11px] font-bold uppercase tracking-wide text-muted">{uhqDetail.id} · {uhqDetail.status}</p><h3 class="mt-2 text-xl font-semibold text-ink">{uhqDetail.nama}</h3><p class="mt-1 text-sm text-muted">{uhqDetail.tanggal_mulai || '—'} – {uhqDetail.tanggal_selesai || '—'}</p></div><div class="flex flex-wrap gap-2"><button type="button" onclick={unduhHasilUjian} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Unduh CSV hasil</button>{#if sekretaris}<button onclick={() => aksiUhq('hitung')} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Hitung hasil</button><button onclick={() => aksiUhq('finalkan')} disabled={uhqDetail.status === 'final'} class="rounded-lg bg-leaf px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Finalkan</button>{/if}{#if uhqDetail.status === 'final' && admin}<button onclick={() => { const alasan = prompt('Alasan membuka final:'); if (alasan) aksiUhq('buka-final', { alasan }); }} class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Buka final</button>{/if}</div></div><div class="mt-4 grid gap-3 sm:grid-cols-3"><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Kelompok</span><strong class="mt-1 block text-xl">{uhqDetail.kelompok?.length || 0}</strong></div><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Peserta</span><strong class="mt-1 block text-xl">{uhqDetail.kelompok?.reduce((n: number, group: any) => n + (group.peserta?.length || 0), 0) || 0}</strong></div><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Hasil</span><strong class="mt-1 block text-xl">{uhqResults.length}</strong></div></div></div>
+				<section class="rounded-2xl border border-line bg-white p-5">
+					<div class="flex flex-wrap items-end justify-between gap-3">
+						<div><h4 class="font-semibold text-ink">Laporan harian UHQ</h4><p class="mt-1 text-xs text-muted">Absensi dan setoran mengikuti sesi yang aktif pada tanggal pelaksanaan.</p></div>
+						<div class="flex flex-wrap items-end gap-2">
+							<label class="text-xs font-medium text-muted">Tanggal<input type="date" bind:value={uhqDate} min={uhqDetail.tanggal_mulai || undefined} max={uhqDetail.tanggal_selesai || undefined} onchange={muatLaporanUhq} class="mt-1 block rounded-lg border border-line px-3 py-2 text-sm text-ink" /></label>
+							<button type="button" onclick={cetakHasilUjian} disabled={!uhqResults.length} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Cetak hasil · satu peserta per lembar</button>
+						</div>
+					</div>
+					<p class="mt-3 text-xs text-muted">{#if uhqSessions.length}Sesi aktif: {uhqSessions.map((item: any) => item.kode === 'P' ? 'Pagi' : item.kode === 'S' ? 'Sore' : 'Malam').join(', ')}{:else}Tidak ada sesi aktif pada tanggal ini; absensi dan setoran tidak dapat dicatat.{/if}</p>
+					<div class="mt-4 overflow-x-auto">
+						<table class="w-full min-w-[560px] text-left text-sm">
+							<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-3 py-2">Kelompok</th><th class="px-3 py-2">Peserta</th>{#each uhqSessions as sesi}<th class="px-3 py-2">{sesi.kode}</th>{/each}</tr></thead>
+							<tbody class="divide-y divide-line">
+								{#each dailyReport?.kelompok || [] as item}
+									<tr><td class="px-3 py-2 font-semibold">{item.kode}</td><td class="px-3 py-2">{item.peserta}</td>
+										{#each uhqSessions as sesi}{@const absensi = item.absensi.find((record: any) => record.sesi === sesi.kode)}<td class="px-3 py-2">{absensi ? (Number(absensi.hadir) ? 'Hadir' : 'Absen') : 'Belum diisi'}</td>{/each}
+									</tr>
+								{:else}<tr><td colspan={2 + uhqSessions.length} class="p-5 text-center text-muted">Belum ada kelompok untuk UHQ ini.</td></tr>{/each}
+							</tbody>
+						</table>
+					</div>
+					<div class="mt-4 overflow-x-auto">
+						<table class="w-full min-w-[740px] text-left text-sm">
+							<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-3 py-2">Kelompok</th><th class="px-3 py-2">Santri</th><th class="px-3 py-2">Sesi</th><th class="px-3 py-2">Jenis</th><th class="px-3 py-2">Halaman</th><th class="px-3 py-2">Rt</th></tr></thead>
+							<tbody class="divide-y divide-line">
+								{#each dailyReport?.setoran || [] as entry}
+									<tr><td class="px-3 py-2">{entry.kode_kelompok}</td><td class="px-3 py-2">{entry.nama}<span class="block text-xs text-muted">{entry.nis}</span></td><td class="px-3 py-2">{entry.sesi}</td><td class="px-3 py-2">{entry.jenis}</td><td class="px-3 py-2">{entry.halaman_dari ?? '—'}–{entry.halaman_sampai ?? '—'}</td><td class="px-3 py-2">{entry.rt}</td></tr>
+								{:else}<tr><td colspan="6" class="p-5 text-center text-muted">Belum ada setoran pada tanggal ini.</td></tr>{/each}
+							</tbody>
+						</table>
+					</div>
+				</section>
 				<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-5"><div><h4 class="font-semibold text-ink">Kelompok ujian</h4><p class="mt-1 text-xs text-muted">Kelola kelompok dan peserta melalui formulir.</p></div>{#if sekretaris}<button type="button" onclick={() => { uhqGroupForm = { id: `UK-${Date.now()}`, kode: '', penguji_id: '', target_awal: '30.1', target_akhir: '30.20' }; uhqDialog = 'group'; }} class="rounded-lg bg-leaf px-3 py-2 text-sm font-semibold text-white">+ Kelompok</button>{/if}</div>
 				{#each uhqDetail.kelompok || [] as group}<section class="rounded-2xl border border-line bg-white p-5"><div class="flex flex-wrap items-center justify-between gap-3"><div><h4 class="font-semibold text-ink">Kelompok {group.kode}</h4><p class="mt-1 text-xs text-muted">Penguji: {group.nama_penguji || 'Belum ditentukan'} · Target {group.target_awal || '—'} sampai {group.target_akhir || '—'}</p></div>{#if sekretaris}<button type="button" onclick={() => { targetGroupId = group.id; participantForm = { nis: '', target_awal: group.target_awal || '', target_akhir: group.target_akhir || '', pra_uhq: '', udzur: false }; uhqDialog = 'participant'; }} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">+ Peserta</button>{/if}</div><div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3"><span class="mr-1 text-xs font-semibold text-muted">Absensi sesi:</span>{#each [["P","Pagi"],["S","Sore"],["M","Malam"]] as [sesi,label]}{@const record = (group.absensi || []).find((item: any) => item.sesi === sesi)}<span class="text-xs">{label}:</span><button type="button" onclick={() => simpanAbsensiUhq(group, sesi, true)} class={`rounded-md px-2 py-1 text-xs ${record?.hadir ? "bg-emerald-100 text-emerald-800" : "border border-line"}`}>Hadir</button><button type="button" onclick={() => simpanAbsensiUhq(group, sesi, false)} class={`rounded-md px-2 py-1 text-xs ${record && !record.hadir ? "bg-rose-100 text-rose-800" : "border border-line"}`}>Absen</button>{/each}</div>{#if sekretaris}<button type="button" onclick={() => { targetGroupId = group.id; uhqCsv = "NIS;TargetAwal;TargetAkhir;PraUHQ;Udzur\n"; uhqImportOpen = true; }} class="mt-3 rounded-lg border border-line px-3 py-2 text-xs font-semibold">Impor peserta CSV</button>{/if}<div class="mt-4 overflow-x-auto"><table class="w-full min-w-[620px] text-left text-xs"><thead class="bg-cream uppercase text-muted"><tr><th class="px-3 py-2">NIS</th><th class="px-3 py-2">Nama</th><th class="px-3 py-2">Pra UHQ</th><th class="px-3 py-2">Target</th><th class="px-3 py-2">Hasil</th><th class="px-3 py-2">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each group.peserta || [] as student}<tr><td class="px-3 py-2">{student.nis}</td><td class="px-3 py-2">{student.nama}</td><td class="px-3 py-2">{student.pra_uhq}</td><td class="px-3 py-2">{student.target_awal} – {student.target_akhir}</td><td class="px-3 py-2">{student.status || 'Belum dihitung'}</td><td class="px-3 py-2">{#if user.peran.some((role: string) => ['admin','super_admin'].includes(role)) && uhqResults.find((result) => result.nis === student.nis)}<button type="button" onclick={() => koreksiHasilUjian(uhqResults.find((result) => result.nis === student.nis))} class="mr-2 rounded-lg border border-line px-3 py-2 text-xs">Koreksi</button>{/if}{#if user.peran.some((role: string) => ['operator','sekretaris','admin','super_admin'].includes(role))}<button type="button" onclick={() => examEntry = { id: student.id, nama: student.nama, sesi: 'P', jenis: 'Ujian', a: 'A', b: 'A', c: 'A', halaman_dari: '', halaman_sampai: '' }} class="rounded-lg bg-leaf px-3 py-2 text-xs text-white">+ Setoran</button>{/if}</td></tr>{:else}<tr><td colspan="6" class="p-4 text-center text-muted">Belum ada peserta pada kelompok ini.</td></tr>{/each}</tbody></table></div></section>{/each}
 				<form onsubmit={simpanEvaluasiUjian} class="rounded-2xl border border-line bg-white p-5"><h4 class="font-semibold">Evaluasi harian (3 kali)</h4><div class="mt-3 grid gap-3 sm:grid-cols-2"><label class="text-sm">Hari ke<input type="number" min="1" max="3" bind:value={examEvaluation.hari} required class="mt-1 block w-full rounded-lg border border-line px-3 py-2" /></label><label class="text-sm">Catatan<input bind:value={examEvaluation.catatan} required class="mt-1 block w-full rounded-lg border border-line px-3 py-2" /></label></div><button class="mt-3 rounded-lg bg-leaf px-3 py-2 text-sm text-white">Simpan evaluasi</button>{#each uhqDetail.evaluasi || [] as item}<p class="mt-2 text-sm">Hari {item.hari}: {item.catatan}</p>{/each}</form>

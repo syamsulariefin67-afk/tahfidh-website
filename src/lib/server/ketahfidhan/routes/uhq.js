@@ -5,11 +5,35 @@ import { getPengaturan } from '../db/index.js';
 import { parseCsv, keCsv } from '../lib/data-induk.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
+import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
 
 export const uhqRouter = Router();
 const NILAI_HURUF = { A: 9, B: 7.5, C: 6 };
+const SESI_KE_ID = { P: 'pagi', S: 'sore', M: 'malam' };
 
-function detailUhq(id) {
+function sesiUHQ(uhqId, tanggal) {
+  const uhq = get('SELECT tanggal_mulai, tanggal_selesai FROM uhq WHERE id=?', [uhqId]);
+  if (!uhq) return { error: 'UHQ tidak ditemukan.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || ''))) return { error: 'Tanggal wajib berformat YYYY-MM-DD.' };
+  const tanggalValid = new Date(`${tanggal}T00:00:00.000Z`);
+  if (Number.isNaN(tanggalValid.getTime()) || tanggalValid.toISOString().slice(0, 10) !== tanggal) return { error: 'Tanggal tidak valid.' };
+  if (uhq.tanggal_mulai && tanggal < uhq.tanggal_mulai) return { error: 'Tanggal berada sebelum jadwal UHQ.' };
+  if (uhq.tanggal_selesai && tanggal > uhq.tanggal_selesai) return { error: 'Tanggal berada setelah jadwal UHQ.' };
+
+  const kalender = get('SELECT * FROM kalender_efektif WHERE tanggal=?', [tanggal]);
+  const ids = kalender
+    ? Number(kalender.efektif) === 1
+      ? ['pagi', 'sore', 'malam'].filter((id) => Number(kalender[`sesi_${id}`]) === 1)
+      : []
+    : sesiUntukTanggal(tanggal, getSesiConfig()).ids;
+  return {
+    uhq,
+    ids,
+    sesi: ids.map((id) => ({ id, kode: Object.keys(SESI_KE_ID).find((kode) => SESI_KE_ID[kode] === id), nama: id })),
+  };
+}
+
+function detailUhq(id, tanggal = null) {
   const u = get('SELECT * FROM uhq WHERE id = ?', [id]);
   if (!u) return null;
   const kelompok = all(`SELECT uk.*, o.nama AS nama_penguji, p.username AS username_penguji
@@ -19,7 +43,7 @@ function detailUhq(id) {
     k.peserta = all(`SELECT up.*, s.nama, s.program, h.nilai_uhq, h.nilai_proses, h.gabungan, h.status
                        FROM uhq_peserta up JOIN santri s ON s.nis=up.nis
                        LEFT JOIN uhq_hasil h ON h.peserta_id=up.id WHERE up.uhq_kelompok_id=? ORDER BY s.nama`, [k.id]);
-    k.absensi = all('SELECT sesi, hadir, keterangan FROM uhq_absen_sesi WHERE uhq_kelompok_id=? ORDER BY sesi', [k.id]);
+    k.absensi = all('SELECT sesi, hadir, keterangan FROM uhq_absen_sesi WHERE uhq_kelompok_id=? AND (? IS NULL OR tanggal=?) ORDER BY sesi', [k.id, tanggal, tanggal]);
   }
   return { ...u, kelompok, evaluasi: all('SELECT * FROM uhq_evaluasi WHERE uhq_id=? ORDER BY hari', [id]) };
 }
@@ -29,9 +53,28 @@ uhqRouter.get('/', asyncHandler((req, res) => {
 }));
 
 uhqRouter.get('/:id', asyncHandler((req, res) => {
-  const u = detailUhq(req.params.id);
+  const u = detailUhq(req.params.id, req.query.tanggal || null);
   if (!u) return gagal(res, 404, 'UHQ tidak ditemukan.');
   return sukses(res, u);
+}));
+
+uhqRouter.get('/:id/laporan', asyncHandler((req, res) => {
+  const tanggal = String(req.query.tanggal || '');
+  const jadwal = sesiUHQ(req.params.id, tanggal);
+  if (jadwal.error) return gagal(res, 400, jadwal.error);
+  const kelompok = all('SELECT id, kode FROM uhq_kelompok WHERE uhq_id=? ORDER BY kode', [req.params.id]).map((item) => {
+    const absensi = all('SELECT sesi, hadir, keterangan FROM uhq_absen_sesi WHERE uhq_kelompok_id=? AND tanggal=? ORDER BY sesi', [item.id, tanggal]);
+    return {
+      ...item,
+      absensi,
+      peserta: get('SELECT COUNT(*) AS n FROM uhq_peserta WHERE uhq_kelompok_id=?', [item.id])?.n || 0,
+    };
+  });
+  const setoran = all(`SELECT us.*, up.nis, s.nama, s.kelas, uk.kode AS kode_kelompok
+                        FROM uhq_setoran us JOIN uhq_peserta up ON up.id=us.peserta_id
+                        JOIN santri s ON s.nis=up.nis JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id
+                       WHERE uk.uhq_id=? AND us.tanggal=? ORDER BY uk.kode, s.nama, us.sesi, us.urut`, [req.params.id, tanggal]);
+  return sukses(res, { tanggal, sesi_aktif: jadwal.sesi, kelompok, setoran });
 }));
 
 uhqRouter.post('/', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
@@ -125,6 +168,11 @@ uhqRouter.post('/peserta/:id/setoran', peran('sekretaris', 'operator', 'penguji'
   if (!['P','S','M'].includes(b.sesi)) return gagal(res, 400, 'Sesi harus P, S, atau M.');
   const peserta = get('SELECT up.*, s.program FROM uhq_peserta up JOIN santri s ON s.nis=up.nis WHERE up.id=?', [req.params.id]);
   if (!peserta) return gagal(res, 404, 'Peserta tidak ditemukan.');
+  const parent = get('SELECT uhq_id FROM uhq_kelompok WHERE id=?', [peserta.uhq_kelompok_id]);
+  if (!parent) return gagal(res, 404, 'Kelompok UHQ tidak ditemukan.');
+  const jadwal = sesiUHQ(parent.uhq_id, b.tanggal);
+  if (jadwal.error) return gagal(res, 400, jadwal.error);
+  if (!jadwal.ids.includes(SESI_KE_ID[b.sesi])) return gagal(res, 409, `Sesi ${b.sesi} tidak aktif pada tanggal ${b.tanggal}.`);
   const a = b.a || b.nilai || 'A', bb = b.b || b.nilai || 'A', c = b.c || b.nilai || 'A';
   for (const n of [a, bb, c]) if (!NILAI_HURUF[n]) return gagal(res, 400, `Nilai "${n}" tidak dikenal. Pilih A, B, atau C.`);
   const halamanDari = b.halaman_dari ? targetKeHalaman(String(b.halaman_dari)) : null;
@@ -141,9 +189,9 @@ uhqRouter.post('/peserta/:id/setoran', peran('sekretaris', 'operator', 'penguji'
   nilaiRt = Math.min(max, Math.max(min, nilaiRt));
   const huruf = nilaiRt >= 8 ? 'A' : nilaiRt >= 7 ? 'B' : 'C';
   const urut = (get('SELECT COALESCE(MAX(urut),0)+1 AS n FROM uhq_setoran WHERE peserta_id=?', [req.params.id])).n;
-  const id = (run(`INSERT INTO uhq_setoran (peserta_id, sesi, jenis, nilai, a, b, c, rt, halaman_dari, halaman_sampai, urut, catatan, created_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [req.params.id, b.sesi, b.jenis || 'Ujian', huruf, a, bb, c, nilaiRt, halamanDari, halamanSampai, urut, b.catatan || null, now()])).lastInsertRowid;
+  const id = (run(`INSERT INTO uhq_setoran (peserta_id, tanggal, sesi, jenis, nilai, a, b, c, rt, halaman_dari, halaman_sampai, urut, catatan, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [req.params.id, b.tanggal, b.sesi, b.jenis || 'Ujian', huruf, a, bb, c, nilaiRt, halamanDari, halamanSampai, urut, b.catatan || null, now()])).lastInsertRowid;
   return sukses(res, { id: Number(id), rt: nilaiRt, nilai: huruf }, 'Setoran ujian tersimpan.');
 }));
 
@@ -162,16 +210,32 @@ uhqRouter.post('/:id/evaluasi', peran('sekretaris', 'mursyid', 'admin', 'super_a
   return sukses(res, null, 'Evaluasi harian tersimpan.');
 }));
 
-uhqRouter.put('/kelompok/:id/absensi/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+function simpanAbsensi(req, res, tanggal, sesiParam) {
   const { hadir, keterangan } = body(req);
-  const sesi = String(req.params.sesi).toUpperCase();
+  const sesi = String(sesiParam).toUpperCase();
   if (!['P', 'S', 'M'].includes(sesi)) return gagal(res, 400, 'Sesi harus P, S, atau M.');
-  if (!get('SELECT id FROM uhq_kelompok WHERE id=?', [req.params.id])) return gagal(res, 404, 'Kelompok UHQ tidak ditemukan.');
+  const kelompok = get('SELECT id, uhq_id FROM uhq_kelompok WHERE id=?', [req.params.id]);
+  if (!kelompok) return gagal(res, 404, 'Kelompok UHQ tidak ditemukan.');
+  const jadwal = sesiUHQ(kelompok.uhq_id, tanggal);
+  if (jadwal.error) return gagal(res, 400, jadwal.error);
+  if (!jadwal.ids.includes(SESI_KE_ID[sesi])) return gagal(res, 409, `Sesi ${sesi} tidak aktif pada tanggal ${tanggal}.`);
   if (![0, 1, false, true].includes(hadir)) return gagal(res, 400, 'Status hadir harus hadir atau tidak hadir.');
-  run(`INSERT INTO uhq_absen_sesi (uhq_kelompok_id, sesi, hadir, keterangan) VALUES (?, ?, ?, ?)
-       ON CONFLICT(uhq_kelompok_id, sesi) DO UPDATE SET hadir=excluded.hadir, keterangan=excluded.keterangan`,
-    [req.params.id, sesi, hadir ? 1 : 0, keterangan || null]);
+  run(`INSERT INTO uhq_absen_sesi (uhq_kelompok_id, tanggal, sesi, hadir, keterangan) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(uhq_kelompok_id, tanggal, sesi) DO UPDATE SET hadir=excluded.hadir, keterangan=excluded.keterangan`,
+    [req.params.id, tanggal, sesi, hadir ? 1 : 0, keterangan || null]);
   return sukses(res, null, 'Absensi UHQ tersimpan.');
+}
+
+uhqRouter.put('/kelompok/:id/absensi/:tanggal/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  return simpanAbsensi(req, res, req.params.tanggal, req.params.sesi);
+}));
+
+// Kompatibilitas dengan klien lama: catat absensi pada hari pertama UHQ.
+uhqRouter.put('/kelompok/:id/absensi/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const kelompok = get('SELECT uhq_id FROM uhq_kelompok WHERE id=?', [req.params.id]);
+  if (!kelompok) return gagal(res, 404, 'Kelompok UHQ tidak ditemukan.');
+  const uhq = get('SELECT tanggal_mulai FROM uhq WHERE id=?', [kelompok.uhq_id]);
+  return simpanAbsensi(req, res, uhq?.tanggal_mulai || new Date().toISOString().slice(0, 10), req.params.sesi);
 }));
 
 /** Hitung hasil UHQ peserta. */

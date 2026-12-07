@@ -20,10 +20,11 @@ const labelPeran = {
 
 function denganPeran(baris) {
   const peranOrang = (all('SELECT peran_kode FROM orang_peran WHERE orang_id = ? ORDER BY peran_kode', [baris.id])).map((x) => x.peran_kode);
-  const akun = get('SELECT id, username, locked, must_change_password, failed_attempts FROM akun WHERE orang_id = ?', [baris.id]);
+  const akun = get('SELECT id, username, locked, must_change_password, failed_attempts, sistem FROM akun WHERE orang_id = ?', [baris.id]);
   return {
     ...baris, peran: peranOrang, akun,
     sandiAwal: !!akun?.must_change_password,
+    sistem: !!akun?.sistem,
     penanda: peranOrang.some((p) => PERAN_ASATIDZ.includes(p)) && peranOrang.some((p) => PERAN_STAF.includes(p))
       ? 'juga di Asatidz / Staf BMTK' : '',
   };
@@ -31,6 +32,11 @@ function denganPeran(baris) {
 
 function semuaOrang() {
   return all('SELECT * FROM orang ORDER BY id').map(denganPeran);
+}
+
+/** Daftar untuk layar Pengguna: akun sistem (super admin/admin/sekretaris) disembunyikan. */
+function orangTerlihat() {
+  return semuaOrang().filter((o) => !o.sistem);
 }
 
 /** Aturan peran: yang memegang peran eksklusif harus Aktif; Super Admin tidak boleh digabung. */
@@ -70,7 +76,7 @@ const kredensial = (o) => ({ id: o.id, nama: o.nama, username: o.akun?.username 
 
 orangRouter.get('/', asyncHandler((req, res) => {
   const { grup, q, status, akun } = req.query;
-  let daftar = semuaOrang();
+  let daftar = orangTerlihat();
   if (grup === 'asatidz') daftar = daftar.filter((o) => o.peran.some((p) => PERAN_ASATIDZ.includes(p)));
   if (grup === 'staf') daftar = daftar.filter((o) => o.peran.some((p) => PERAN_STAF.includes(p)));
   if (status) daftar = daftar.filter((o) => o.status === status);
@@ -85,7 +91,7 @@ orangRouter.get('/', asyncHandler((req, res) => {
 
 orangRouter.get('/ekspor/akun', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const baris = [['ID', 'Username', 'Sandi', 'Nama', 'Peran', 'Status', 'Email', 'Telepon']];
-  for (const o of semuaOrang()) {
+  for (const o of orangTerlihat()) {
     baris.push([o.id, o.akun?.username || '', 'password123', o.nama,
       o.peran.map((p) => labelPeran[p] || p).join(', '), o.status, o.email || '', o.telepon || '']);
   }
@@ -93,7 +99,7 @@ orangRouter.get('/ekspor/akun', peran('admin', 'super_admin'), asyncHandler((req
 }));
 
 orangRouter.get('/penanda-tangan', asyncHandler((req, res) => {
-  const daftar = (semuaOrang()).filter((o) => o.peran.includes('mudir_aam') || o.peran.includes('mudir_ketahfidhan'));
+  const daftar = (orangTerlihat()).filter((o) => o.peran.includes('mudir_aam') || o.peran.includes('mudir_ketahfidhan'));
   return sukses(res, daftar.map((o) => ({ id: o.id, nama: o.nama, peran: o.peran, tanda_tangan: o.tanda_tangan || null })));
 }));
 

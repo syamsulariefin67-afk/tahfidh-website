@@ -9,7 +9,7 @@ test('pengunjung diarahkan ke halaman login', async ({ page }) => {
 });
 
 const menuRoutes = [
-	'/app/beranda', '/app/asatidz', '/app/pengguna', '/app/santri', '/app/kelompok',
+	'/app/beranda', '/app/data-induk', '/app/asatidz', '/app/pengguna', '/app/santri', '/app/kelompok',
 	'/app/setoran', '/app/roling', '/app/pantau', '/app/rekap', '/app/alihkan',
 	'/app/pengaturan', '/app/akun', '/app/tahun', '/app/tutup-mid', '/app/koreksi',
 	'/app/diagnosa', '/app/uhq', '/app/uhq-nonformal', '/app/target-uhq',

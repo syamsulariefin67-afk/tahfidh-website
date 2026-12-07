@@ -6,7 +6,7 @@
 	let errorMessage = $state('');
 	let loading = $state(true);
 	const shortcuts = [
-		{ name: 'Data Induk', description: 'Asatidz, Staf, Santri, dan Kelompok', href: '/app/asatidz', icon: '◍' },
+		{ name: 'Pengguna', description: 'Asatidz, Staf, Santri, dan Kelompok', href: '/app/pengguna', icon: '◍' },
 		{ name: 'Kalender Pendidikan', description: 'Tahun ajaran, Mid, dan hari efektif', href: '/app/tahun', icon: '▤' },
 		{ name: 'Setoran Harian', description: 'Kehadiran, ziyadah, dan murajaah', href: '/app/setoran', icon: '✎' },
 		{ name: 'Roling', description: 'Posisi hafalan dan kualitas', href: '/app/roling', icon: '↗' },

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS akun (
   must_change_password TINYINT NOT NULL DEFAULT 1,
   failed_attempts     INT NOT NULL DEFAULT 0,
   locked              TINYINT NOT NULL DEFAULT 0,
+  sistem              TINYINT NOT NULL DEFAULT 0,
   last_login          VARCHAR(40),
   created_at          VARCHAR(40) NOT NULL,
   updated_at          VARCHAR(40) NOT NULL,
@@ -377,6 +378,7 @@ CREATE TABLE IF NOT EXISTS uhq_peserta (
 CREATE TABLE IF NOT EXISTS uhq_setoran (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   peserta_id    INT NOT NULL,
+  tanggal       VARCHAR(10) NOT NULL,
   sesi          VARCHAR(4) NOT NULL,
   jenis         VARCHAR(16) NOT NULL,
   nilai         VARCHAR(4) NOT NULL,
@@ -395,10 +397,11 @@ CREATE TABLE IF NOT EXISTS uhq_setoran (
 CREATE TABLE IF NOT EXISTS uhq_absen_sesi (
   id              INT AUTO_INCREMENT PRIMARY KEY,
   uhq_kelompok_id VARCHAR(32) NOT NULL,
+  tanggal         VARCHAR(10) NOT NULL,
   sesi            VARCHAR(4) NOT NULL,
   hadir           TINYINT NOT NULL DEFAULT 1,
   keterangan      TEXT,
-  UNIQUE KEY uq_absen (uhq_kelompok_id, sesi),
+  UNIQUE KEY uq_absen_hari (uhq_kelompok_id, tanggal, sesi),
   FOREIGN KEY (uhq_kelompok_id) REFERENCES uhq_kelompok(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

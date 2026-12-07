@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
 	import ImportData from './ImportData.svelte';
-	let { user, initialGroup }: { user: any; initialGroup: string } = $props();
+	let { user, initialGroup, judul = '' }: { user: any; initialGroup: string; judul?: string } = $props();
 	let group = $state(initialGroup);
 	let rows = $state<any[]>([]);
 	
@@ -48,7 +48,7 @@
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') { if (credentials.length) credentials = []; else if (exportData) exportData = null; else if (form) form = null; } }} />
 <div class="people-page">
-	<div class="heading"><div><h2>{group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK'}</h2><p>Satu orang, satu ID permanen, satu akun. Orang yang merangkap muncul di kedua kelompok dengan ID yang sama.</p></div><div class="actions"><button class="secondary" onclick={() => importOpen = true}>⇩ Impor</button><button class="secondary" onclick={exportAccounts}>⇧ Ekspor akun</button>{#if admin}<button onclick={() => form = { nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</button><button class="danger" onclick={clearAll}>Kosongkan</button>{/if}</div></div>
+	<div class="heading"><div><h2>{judul || (group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK')}</h2><p>Satu orang, satu ID permanen, satu akun. Orang yang merangkap muncul di kedua kelompok dengan ID yang sama.</p></div><div class="actions"><button class="secondary" onclick={() => importOpen = true}>⇩ Impor</button><button class="secondary" onclick={exportAccounts}>⇧ Ekspor akun</button>{#if admin}<button onclick={() => form = { nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</button><button class="danger" onclick={clearAll}>Kosongkan</button>{/if}</div></div>
 	{#if error}<div class="message error" role="alert">{error} <button class="close-message" onclick={() => error = ''}>×</button></div>{/if}{#if notice}<div class="message info" role="status">{notice}<button class="close-message" onclick={() => notice = ''}>×</button></div>{/if}
 	<div class="stats">{#each stats as [value, label]}<div class="stat"><div class="stat-label">{label}</div><div class="stat-value">{value}</div></div>{/each}</div>
 	{#if group !== 'pengguna'}<div class="tabs"><button class:active={group === 'asatidz'} onclick={() => changeGroup('asatidz')}>Asatidz</button><button class:active={group === 'staf'} onclick={() => changeGroup('staf')}>Staf BMTK</button></div>{/if}

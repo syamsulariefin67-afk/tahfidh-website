@@ -44,7 +44,7 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if !orang || langkah === 1}
 			<p class="info">{info}</p>
-			{#if santri}<label class="label" for="import-year">Tahun ajaran</label><select id="import-year" bind:value={tahun} class="field"><option value="">Pilih tahun ajaran</option>{#each years as year}<option value={year.id}>{year.nama} · {year.status}</option>{/each}</select>{/if}
+			{#if santri}<p class="muted">Tahun ajaran otomatis mengikuti tahun aktif di menu Pengaturan › Periode & Kalender.</p>{/if}
 			{#if !orang && !santri}<label class="label">Template CSV</label>{/if}
 			<pre>{template}</pre>
 			{#if !orang}<div class="actions"><button type="button" class="secondary" onclick={copyTemplate}>Salin template</button>{#if !santri}<button type="button" class="secondary" onclick={() => unduhCsv(jenis === 'kelompok' ? 'contoh-kelompok.csv' : 'contoh-penempatan.csv', template)}>Unduh template</button>{/if}</div>{/if}

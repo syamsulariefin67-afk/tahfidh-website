@@ -17,6 +17,7 @@
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"seed": "node src/lib/server/ketahfidhan/db/seed.js",
+		"akun:sistem": "node src/lib/server/ketahfidhan/db/akun-sistem.js",
 		"db:import-sqlite": "node src/lib/server/ketahfidhan/db/migrasi-sqlite-ke-mysql.js",
 		"test:e2e": "npm run build && node scripts/run-e2e.mjs",
 		"test": "npm run test:e2e",

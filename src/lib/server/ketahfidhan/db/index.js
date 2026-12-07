@@ -98,6 +98,14 @@ function pastikanKolom(tabel, nama, definisi) {
 	return Boolean(ada);
 }
 
+function pastikanIndeks(tabel, nama, kolom) {
+	const ada = get(
+		`SELECT 1 AS ada FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
+		[tabel, nama]
+	);
+	if (!ada) run(`ALTER TABLE \`${tabel}\` ADD UNIQUE KEY \`${nama}\` (${kolom.map((koluna) => `\`${koluna}\``).join(', ')})`);
+}
+
 export function migrasi() {
 	if (initialized) return;
 	const conn = pastikanKoneksi();
@@ -105,10 +113,23 @@ export function migrasi() {
 		queryDengan(conn, SCHEMA_SQL);
 
 		const adaSesiMalam = pastikanKolom('kalender_efektif', 'sesi_malam', 'TINYINT NOT NULL DEFAULT 0');
+		pastikanKolom('akun', 'sistem', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('setoran_harian', 'hadir_malam', "VARCHAR(4) NOT NULL DEFAULT 'H'");
 		pastikanKolom('setoran_harian', 'ziyadah_malam', 'INT NOT NULL DEFAULT 0');
 		pastikanKolom('setoran_harian', 'murajaah_malam', 'TEXT NULL');
 		pastikanKolom('setoran_harian', 'absen_malam', 'TINYINT NOT NULL DEFAULT 0');
+		pastikanKolom('uhq_setoran', 'tanggal', "VARCHAR(10) NOT NULL DEFAULT ''");
+		pastikanKolom('uhq_absen_sesi', 'tanggal', "VARCHAR(10) NOT NULL DEFAULT ''");
+		run("UPDATE uhq_setoran SET tanggal=LEFT(created_at,10) WHERE tanggal=''");
+		run(`UPDATE uhq_absen_sesi a
+			JOIN uhq_kelompok k ON k.id=a.uhq_kelompok_id
+			JOIN uhq u ON u.id=k.uhq_id
+			SET a.tanggal=COALESCE(NULLIF(u.tanggal_mulai,''),'')
+			WHERE a.tanggal=''`);
+		if (get("SELECT 1 AS ada FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='uhq_absen_sesi' AND index_name='uq_absen'")) {
+			run('ALTER TABLE uhq_absen_sesi DROP INDEX uq_absen');
+		}
+		pastikanIndeks('uhq_absen_sesi', 'uq_absen_hari', ['uhq_kelompok_id', 'tanggal', 'sesi']);
 
 		if (!get("SELECT nilai FROM pengaturan WHERE kunci = 'sesi_tasmi'")) {
 			setPengaturan('sesi_tasmi', SESI_DEFAULT);
