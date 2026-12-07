@@ -196,7 +196,16 @@
 </div>
 
 <style>
-	.shell { display:flex; flex-direction:column; height:100dvh; overflow:hidden; background:var(--color-sand); }
+	.shell {
+		display:flex;
+		flex-direction:column;
+		height:100dvh;
+		overflow:hidden;
+		background:
+			radial-gradient(ellipse at 2% 92%, rgb(42 124 19 / .09), transparent 38%),
+			radial-gradient(ellipse at 96% 8%, rgb(18 157 125 / .075), transparent 34%),
+			var(--color-sand);
+	}
 	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:64px; padding:0 22px; background:var(--color-paper); border-bottom:1px solid var(--color-line); }
 	.brand-area,.brand-link { display:flex; align-items:center; }
 	.brand-area { gap:14px; min-width:0; }
@@ -236,7 +245,7 @@
 	.nav-item.aktif { background:#eaf6f0; color:var(--color-leaf); font-weight:600; }
 	.nav-icon { display:grid; place-items:center; width:20px; flex-shrink:0; color:var(--color-muted); font-size:14px; }
 	.nav-item.aktif .nav-icon { color:var(--color-leaf); }
-	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:var(--color-sand); }
+	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:transparent; }
 	.konten { width:100%; max-width:1500px; margin:0 auto; padding:20px 24px 24px; flex:1; min-height:0; display:flex; overflow:hidden; }
 	.halaman { width:100%; min-width:0; min-height:0; overflow:auto; }
 	.halaman:has(> :global(.people-page)) { overflow:hidden; }
@@ -258,7 +267,7 @@
 	.halaman[data-halaman='setoran']:has(> :global(section.initial-data)) { display:flex; flex-direction:column; }
 	.halaman[data-halaman='setoran'] > :global(section.initial-data) { flex:1; min-height:160px; display:flex; flex-direction:column; }
 	.halaman[data-halaman='setoran'] > :global(section.initial-data > .space-y-3) { min-height:0; overflow:auto; }
-	:global(html[data-tema='gelap']) .shell { background:var(--color-sand); }
+	:global(html[data-tema='gelap']) .shell { background:radial-gradient(ellipse at 2% 92%, rgb(42 124 19 / .16), transparent 38%),radial-gradient(ellipse at 96% 8%, rgb(18 157 125 / .12), transparent 34%),var(--color-sand); }
 	:global(html[data-tema='gelap']) .topbar { background:var(--color-paper); }
 	@media (max-width:767px) {
 		.topbar { height:58px; padding:0 12px; }
