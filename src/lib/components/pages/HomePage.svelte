@@ -6,13 +6,12 @@
 	let errorMessage = $state('');
 	let loading = $state(true);
 	const shortcuts = [
-		{ name: 'Data Induk', description: 'Asatidz, santri, dan kelompok', href: '/app/santri', icon: '◉' },
+		{ name: 'Data Induk', description: 'Asatidz, Staf, Santri, dan Kelompok', href: '/app/asatidz', icon: '◍' },
 		{ name: 'Kalender Pendidikan', description: 'Tahun ajaran, Mid, dan hari efektif', href: '/app/tahun', icon: '▤' },
 		{ name: 'Setoran Harian', description: 'Kehadiran, ziyadah, dan murajaah', href: '/app/setoran', icon: '✎' },
 		{ name: 'Roling', description: 'Posisi hafalan dan kualitas', href: '/app/roling', icon: '↗' },
-		{ name: 'Rekap BMTK', description: 'Target ziyadah dan kehadiran santri', href: '/app/rekap', icon: '◉' },
 		{ name: 'UHQ', description: "Ujian Hifdz Al-Qur'an", href: '/app/uhq', icon: '❖' },
-		{ name: 'Hasil & Raport', description: 'Nilai proses, narasi, dan penerbitan', href: '/app/hasil', icon: '▣' }
+		{ name: 'Hasil & Raport', description: 'Nilai Proses, narasi, dan cetak', href: '/app/hasil', icon: '▣' }
 	];
 
 	async function muat() {
@@ -49,7 +48,7 @@
 	] : []);
 </script>
 
-<section class="rounded-2xl border border-line bg-white p-5 sm:p-6">
+<section class="home-card greeting">
 	<div class="flex flex-wrap items-center justify-between gap-5">
 		<div class="min-w-0">
 			<p class="text-xs text-muted">Beranda · Ringkasan aplikasi</p>
@@ -66,25 +65,44 @@
 </section>
 
 {#if errorMessage}<p role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{errorMessage}</p>{/if}
-<section class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+<section class="stats">
 	{#each cards as [label, value]}
-		<div class="rounded-xl border border-line bg-white p-4"><p class="text-[11px] uppercase tracking-wide text-muted">{label}</p><p class="mt-1.5 text-2xl font-extrabold text-leaf">{loading ? '—' : value}</p></div>
+		<div class="stat"><p>{label}</p><strong>{loading ? '—' : value}</strong></div>
 	{/each}
 </section>
 
-<section class="mt-4 rounded-2xl border border-line bg-white p-5 sm:p-6">
-	<div class="mb-4"><h3 class="text-base font-bold text-ink">Akses cepat</h3><p class="mt-1 text-xs text-muted">Buka pekerjaan yang sering digunakan.</p></div>
-	<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+<section class="home-card">
+	<h3>Akses cepat</h3>
+	<div class="shortcuts">
 		{#each shortcuts as item}
-			<a href={item.href} class="group flex items-center gap-3 rounded-xl border border-line bg-white p-3 transition hover:border-leaf/30 hover:bg-cream">
-				<span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-leaf/10 text-sm text-leaf">{item.icon}</span>
-				<span><strong class="block text-[13px] text-ink group-hover:text-leaf">{item.name}</strong><small class="mt-0.5 block text-[11px] leading-4 text-muted">{item.description}</small></span>
+			<a href={item.href} class="shortcut">
+				<span class="shortcut-icon">{item.icon}</span>
+				<span><strong>{item.name}</strong><small>{item.description}</small></span>
 			</a>
 		{/each}
 	</div>
 </section>
 
-<section class="mt-4 rounded-2xl border border-line bg-white p-5 sm:p-6">
-	<h3 class="text-base font-bold text-ink">Tentang aplikasi</h3>
-	<p class="mt-2 max-w-4xl text-sm leading-7 text-muted">Aplikasi Ketahfidhan membantu Ma'had mencatat setoran dan roling harian, menghitung Nilai Proses per Mid dan Semester, mengelola Ujian Hifdz Al-Qur'an, lalu menerbitkan Raport Ketahfidhan. Setiap angka dapat ditelusuri kembali ke catatan harian.</p>
+<section class="home-card">
+	<h3>Tentang aplikasi</h3>
+	<p class="about">Aplikasi Ketahfidhan membantu Ma'had mencatat setoran dan roling harian, menghitung Nilai Proses per Mid dan Semester, mengelola Ujian Hifdz Al-Qur'an, lalu menerbitkan Raport Ketahfidhan. Setiap angka dapat ditelusuri kembali ke catatan harian.</p>
 </section>
+
+<style>
+	.home-card { margin-bottom:14px; padding:16px; border:1px solid #dfe5e0; border-radius:10px; background:var(--color-paper); box-shadow:0 1px 2px rgba(20,35,27,.04); }
+	.greeting :global(h2) { font-size:20px; font-weight:650; }
+	.greeting :global(p) { font-size:12.5px; }
+	.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+	.stat { padding:12px 14px; border:1px solid #dfe5e0; border-radius:8px; background:var(--color-paper); }
+	.stat p { color:#68746d; font-size:9.5px; font-weight:650; text-transform:uppercase; letter-spacing:.06em; }
+	.stat strong { display:block; margin-top:3px; color:#1f5c48; font-size:22px; font-weight:650; }
+	h3 { margin:0 0 12px; font-size:14px; font-weight:650; }
+	.shortcuts { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:8px; }
+	.shortcut { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid #dfe5e0; border-radius:8px; color:var(--color-ink); }
+	.shortcut:hover { background:#f6f8f6; border-color:#ccd6cf; }
+	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:7px; background:#eaf2ed; color:#1f5c48; }
+	.shortcut strong { display:block; font-size:12.5px; font-weight:650; }
+	.shortcut small { display:block; color:#68746d; font-size:10.5px; }
+	.about { color:#68746d; font-size:12px; }
+	@media (max-width:767px) { .stats { grid-template-columns:repeat(2,1fr); gap:8px; } .home-card { padding:12px; } }
+</style>

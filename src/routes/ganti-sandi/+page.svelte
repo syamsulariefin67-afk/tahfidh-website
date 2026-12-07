@@ -11,6 +11,7 @@
 
 	async function simpan(event: SubmitEvent) {
 		event.preventDefault();
+		if (loading) return;
 		errorMessage = '';
 		if (next !== repeat) { errorMessage = 'Ulangan sandi baru belum sama.'; return; }
 		loading = true;
@@ -24,20 +25,39 @@
 </script>
 
 <svelte:head><title>Ganti sandi · Sistem Ketahfidhan</title></svelte:head>
-<main class="grid min-h-screen place-items-center bg-sand p-5">
-	<form onsubmit={simpan} class="w-full max-w-[440px] rounded-2xl border border-line bg-white p-7 shadow-md sm:p-9">
-		<div class="mb-7 flex items-center gap-3">
-			<img src="/logo-kufi.png" alt="Logo Ketahfidhan" class="h-10 w-10 bg-white object-cover" />
-			<div><strong class="block text-sm font-extrabold leading-tight text-ink">Sistem Ketahfidhan</strong><span class="text-[11px] text-muted">Ma'had Tahfidh Al-Qur'an</span></div>
+<main class="login-wrap">
+	<div class="login-kartu">
+		<div class="brand">
+			<img src="/logo-kufi.png" alt="Logo Ketahfidhan" />
+			<div><h1>Ganti Sandi</h1><p class="sub">Halo, {data.nama || data.username}</p></div>
 		</div>
-		<h1 class="text-2xl font-semibold tracking-[-.02em] text-ink">Buat sandi baru</h1>
-		<p class="mt-1.5 text-sm leading-6 text-muted">Halo {data.nama || data.username}. Sandi awal harus diganti sebelum melanjutkan.</p>
-		{#if errorMessage}<p role="alert" class="mt-5 rounded-lg bg-[#c02b451a] px-3 py-2.5 text-xs text-bahaya">{errorMessage}</p>{/if}
-		<label class="mt-6 block text-xs font-bold text-ink">Sandi saat ini<input type="password" bind:value={current} autocomplete="current-password" required class="mt-1.5 w-full rounded-lg border border-line px-3 py-3 text-[13px] outline-none transition focus:border-leaf focus:ring-[3px] focus:ring-leaf/10" /></label>
-		<label class="mt-4 block text-xs font-bold text-ink">Sandi baru<input type="password" bind:value={next} minlength="8" autocomplete="new-password" required class="mt-1.5 w-full rounded-lg border border-line px-3 py-3 text-[13px] outline-none transition focus:border-leaf focus:ring-[3px] focus:ring-leaf/10" /></label>
-		<p class="mt-1.5 text-[11px] text-muted">Minimal 8 karakter, bukan password123, bukan username.</p>
-		<label class="mt-4 block text-xs font-bold text-ink">Ulangi sandi baru<input type="password" bind:value={repeat} minlength="8" autocomplete="new-password" required class="mt-1.5 w-full rounded-lg border border-line px-3 py-3 text-[13px] outline-none transition focus:border-leaf focus:ring-[3px] focus:ring-leaf/10" /></label>
-		<button disabled={loading} class="mt-6 w-full rounded-lg bg-leaf px-4 py-3 text-sm font-extrabold text-white disabled:opacity-60">{loading ? 'Menyimpan…' : 'Simpan sandi baru'}</button>
-		<p class="mt-4 text-center text-[11px] text-muted">Sandi awal akun baru adalah password123.</p>
-	</form>
+		<div class="pesan info">Sandi awal wajib diganti sebelum membuka menu.</div>
+		{#if errorMessage}<div role="alert" class="pesan galat">{errorMessage}</div>{/if}
+		<form onsubmit={simpan}>
+			<div class="form-field"><label for="sandi-lama">Sandi lama</label><input id="sandi-lama" type="password" bind:value={current} autocomplete="current-password" required /></div>
+			<div class="form-field"><label for="sandi-baru">Sandi baru</label><input id="sandi-baru" type="password" bind:value={next} minlength="8" autocomplete="new-password" required /><p class="hint">Minimal 8 karakter, bukan password123, bukan username.</p></div>
+			<div class="form-field"><label for="ulangi-sandi">Ulangi sandi baru</label><input id="ulangi-sandi" type="password" bind:value={repeat} minlength="8" autocomplete="new-password" required /></div>
+			<button disabled={loading}>{loading ? 'Menyimpan…' : 'Simpan Sandi'}</button>
+		</form>
+	</div>
 </main>
+
+<style>
+	.login-wrap { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #f3f5f3; color: #18231d; font-size: 13.5px; }
+	.login-kartu { width: 100%; max-width: 420px; padding: 28px; border: 1px solid #dfe5e0; border-radius: 10px; background: #fff; box-shadow: 0 10px 30px rgba(20, 35, 27, .08); }
+	.brand { display: flex; align-items: center; gap: 11px; margin-bottom: 22px; }
+	.brand img { width: 30px; height: 30px; border-radius: 6px; object-fit: cover; background: #fff; }
+	h1 { margin: 0 0 4px; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
+	.sub { margin: 0; color: #68746d; font-size: 12.5px; }
+	.pesan { padding: 9px 12px; margin-bottom: 12px; border-radius: 6px; font-size: 12.5px; }
+	.info { background: #eaf2ed; color: #1f5c48; }
+	.galat { background: rgba(180, 35, 59, .1); color: #b4233b; }
+	.form-field + .form-field { margin-top: 12px; }
+	label { display: block; margin-bottom: 4px; color: #68746d; font-size: 11px; font-weight: 650; }
+	input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #ccd6cf; border-radius: 7px; outline: none; font-size: 12.5px; }
+	input:focus { border-color: #1f5c48; box-shadow: 0 0 0 3px rgba(31, 92, 72, .12); }
+	.hint { margin: 4px 0 0; color: #68746d; font-size: 12px; }
+	button { display: flex; justify-content: center; width: 100%; margin-top: 20px; padding: 7px 12px; border: 1px solid transparent; border-radius: 7px; background: #1f5c48; color: white; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+	button:hover { filter: brightness(1.05); }
+	button:disabled { opacity: .5; cursor: not-allowed; }
+</style>

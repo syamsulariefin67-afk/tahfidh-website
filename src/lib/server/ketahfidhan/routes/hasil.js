@@ -49,8 +49,10 @@ hasilRouter.post('/hitung', peran('admin', 'sekretaris', 'super_admin'), asyncHa
   transaksi(() => {
     for (const s of all("SELECT * FROM santri WHERE status = 'Aktif' ORDER BY nis")) {
       const ziyadah = (get('SELECT COALESCE(SUM(ziyadah),0) AS n FROM setoran_harian WHERE nis=? AND tanggal BETWEEN ? AND ?', [s.nis, dari, sampai])).n;
-      const targetRow = get('SELECT target FROM target_santri WHERE nis=? AND periode_id=?', [s.nis, p.id]);
-      const target = targetRow?.target ?? targetDefault[s.program] ?? 10;
+      const targetDefaultSantri = targetDefault[s.program] ?? 10;
+      const target = p.jenis === 'semester'
+        ? mids.reduce((jumlah, mid) => jumlah + (get('SELECT target FROM target_santri WHERE nis=? AND periode_id=?', [s.nis, mid.id])?.target ?? targetDefaultSantri), 0)
+        : (get('SELECT target FROM target_santri WHERE nis=? AND periode_id=?', [s.nis, p.id])?.target ?? targetDefaultSantri);
       const persen = target > 0 ? Math.round((ziyadah / target) * 10000) / 100 : null;
 
       // Kualitas: rata-rata roling aktif dalam rentang.
@@ -58,10 +60,16 @@ hasilRouter.post('/hitung', peran('admin', 'sekretaris', 'super_admin'), asyncHa
       const kualitas = roling.length ? Math.round((roling.reduce((a, r) => a + r.kualitas, 0) / roling.length) * 100) / 100 : null;
 
       // Konsistensi: sesi tercatat, alpha (A) saja yang dihitung.
-      const setoran = all('SELECT hadir_pagi, hadir_sore FROM setoran_harian WHERE nis=? AND tanggal BETWEEN ? AND ?', [s.nis, dari, sampai]);
+      const setoran = all(`SELECT sh.hadir_pagi, sh.hadir_sore, ke.sesi_pagi, ke.sesi_sore
+                             FROM setoran_harian sh LEFT JOIN kalender_efektif ke ON ke.tanggal=sh.tanggal
+                            WHERE sh.nis=? AND sh.tanggal BETWEEN ? AND ?`, [s.nis, dari, sampai]);
       let sesi = 0, alpha = 0;
       for (const x of setoran) {
-        for (const kode of [x.hadir_pagi, x.hadir_sore]) { sesi++; if (kode === 'A') alpha++; }
+        for (const [kode, aktif] of [[x.hadir_pagi, x.sesi_pagi], [x.hadir_sore, x.sesi_sore]]) {
+          if (Number(aktif) !== 1) continue;
+          sesi++;
+          if (kode === 'A') alpha++;
+        }
       }
       const konsistensi = skorKonsistensi({ jumlah: sesi, alpha });
 

@@ -101,6 +101,13 @@ periodeRouter.post('/', peran('admin', 'sekretaris', 'super_admin'), asyncHandle
   for (const k of ['id', 'nama', 'jenis', 'tahun_ajaran'])
     if (!b[k]) return gagal(res, 400, `${k} wajib diisi.`);
   if (!['mid', 'semester'].includes(b.jenis)) return gagal(res, 400, 'Jenis harus mid atau semester.');
+  if (b.jenis === 'semester') {
+    if (!Array.isArray(b.mids) || !b.mids.length) return gagal(res, 400, 'Pilih minimal satu Mid untuk Semester.');
+    const dipilih = b.mids.map((id) => get('SELECT id, jenis, tahun_id FROM periode WHERE id=?', [id]));
+    if (dipilih.some((mid) => !mid || mid.jenis !== 'mid' || String(mid.tahun_id) !== String(b.tahun_id)))
+      return gagal(res, 400, 'Semester hanya dapat mengambil Mid dari tahun ajaran yang sama.');
+    if (new Set(b.mids).size !== b.mids.length) return gagal(res, 400, 'Mid yang sama tidak boleh dipilih dua kali.');
+  }
   run(`INSERT INTO periode (id,jenis,nama,tahun_ajaran,tahun_id,urutan,tanggal_mulai,tanggal_selesai,mids,status,created_at,updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,'rencana',?,?)`,
     [b.id, b.jenis, b.nama, b.tahun_ajaran, b.tahun_id || null, Number(b.urutan || 0), b.tanggal_mulai || '', b.tanggal_selesai || '',

@@ -210,7 +210,8 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
   if (simpanFlag) {
     transaksi(() => {
       for (const item of valid) {
-        simpan({ ...item, tahun_id: tahun_id || null }, parseKelas(item.kelas));
+	        const lama = item.action === 'upd' ? get('SELECT * FROM santri WHERE nis=?', [item.nis]) : null;
+	        simpan({ ...lama, ...item, tahun_id: tahun_id || lama?.tahun_id || null }, parseKelas(item.kelas));
         if (item.action === 'new' && tahun_id) catatPenempatan(item.nis, tahun_id, null, null, 'Santri baru', req.user.nama);
         log({ tabel: 'santri', ref_id: item.nis, aksi: 'impor', detail: { mode }, oleh: req.user.username });
       }

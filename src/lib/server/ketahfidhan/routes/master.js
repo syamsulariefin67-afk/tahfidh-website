@@ -4,6 +4,8 @@ import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/cs
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { pasangPeran, pasangPengaturanAwal, pasangAdminAwal, pasangWilayahAwal } from '../db/fondasi.js';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 export const masterRouter = Router();
 
@@ -296,7 +298,7 @@ masterRouter.post('/kelompok/import', peran('admin', 'super_admin'), asyncHandle
   if (t.error) return gagal(res, 400, t.error);
   const kurang = kolomHilang(t, ['muhaffidh', 'mursyid']);
   if (kurang) return gagal(res, 400, kurang);
-  const ta = pastikanTahun();
+  const ta = simpan ? pastikanTahun() : tahunDipakai();
   const hasil = barisKeObjek(t).map((r) => {
     const item = { baris: r.no, jenis: normJenis(r.jenis) || "Tasmi'", kelas: r.kelas, program: r.program,
       muhaffidh: r.muhaffidh, mursyid: r.mursyid, wilayah: r.wilayah, errors: [], action: '' };
@@ -362,7 +364,7 @@ masterRouter.post('/penempatan/import', peran('admin', 'sekretaris', 'operator',
   if (t.error) return gagal(res, 400, t.error);
   const kurang = kolomHilang(t, ['nis', 'muhaffidh']);
   if (kurang) return gagal(res, 400, kurang);
-  const ta = pastikanTahun();
+  const ta = simpan ? pastikanTahun() : tahunDipakai();
   const hasil = barisKeObjek(t).map((r) => {
     const item = { baris: r.no, nis: r.nis, muhaffidh: r.muhaffidh, mursyid: r.mursyid, errors: [], action: '' };
     const s = get('SELECT * FROM santri WHERE nis=?', [item.nis]);
@@ -437,9 +439,38 @@ masterRouter.post('/kosongkan', peran('super_admin'), asyncHandler((req, res) =>
 }));
 
 masterRouter.get('/diagnosa', asyncHandler((req, res) => {
-  const tabel = ['orang','akun','santri','kelompok','tahun_ajaran','periode','setoran_harian','roling','hasil_periode','uhq','log_perubahan'];
+  const wajib = {
+    orang: ['id', 'nama'], akun: ['username', 'orang_id', 'password_hash'], santri: ['nis', 'nama', 'kelompok_id', 'posisi_awal_k', 'posisi_kini_k'],
+    kelompok: ['id', 'muhaffidh_id'], tahun_ajaran: ['id', 'nama'], periode: ['id', 'jenis', 'tanggal_mulai', 'tanggal_selesai', 'status'],
+    setoran_harian: ['tanggal', 'nis', 'hadir_pagi', 'hadir_sore', 'ziyadah'], roling: ['nis', 'tanggal', 'posisi_sampai'],
+    hasil_periode: ['nis', 'jenis', 'ref', 'nilai_proses', 'status_narasi'], uhq: ['id', 'periode_id', 'status'], uhq_kelompok: ['id', 'uhq_id', 'penguji_id'],
+    uhq_peserta: ['id', 'uhq_kelompok_id', 'nis'], uhq_setoran: ['peserta_id', 'sesi', 'halaman_sampai'], uhq_absen_sesi: ['uhq_kelompok_id', 'sesi', 'hadir'],
+    uhq_evaluasi: ['uhq_id', 'hari', 'catatan'], log_perubahan: ['id', 'tabel', 'aksi'],
+  };
+  const tabel = Object.entries(wajib).map(([nama, kolomWajib]) => {
+    try {
+      const tersedia = all('SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=?', [nama]).map((r) => r.COLUMN_NAME || r.column_name);
+      const hilang = kolomWajib.filter((kolom) => !tersedia.includes(kolom));
+      const jumlah = tersedia.length ? get(`SELECT COUNT(*) AS n FROM ${nama}`)?.n ?? null : null;
+      return { tabel: nama, jumlah, kolom: tersedia.length ? (hilang.length ? 'Tidak lengkap' : 'Sesuai') : 'Tidak ditemukan', kolom_hilang: hilang };
+    } catch (error) {
+      return { tabel: nama, jumlah: null, kolom: 'Gagal diperiksa', kolom_hilang: [], galat: error.message };
+    }
+  });
+  const berkas = [
+    ['Setoran UI', '../../../../../src/lib/components/pages/SetoranPage.svelte'],
+    ['API operasional', './operasional.js'], ['API UHQ', './uhq.js'], ['API raport', './hasil.js'],
+  ].map(([nama, lokasi]) => {
+    try { const isi = readFileSync(new URL(lokasi, import.meta.url)); return { nama, versi: createHash('sha256').update(isi).digest('hex').slice(0, 12) }; }
+    catch { return { nama, versi: 'Tidak tersedia' }; }
+  });
+  const posisi = get(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN posisi_kini_k BETWEEN 1 AND 600 THEN 1 ELSE 0 END) AS valid,
+      SUM(CASE WHEN posisi_kini_k IS NULL OR posisi_kini_k < 1 OR posisi_kini_k > 600 THEN 1 ELSE 0 END) AS anomali
+    FROM santri WHERE status='Aktif'`);
+  const database = get('SELECT VERSION() AS versi');
   return sukses(res, {
-    versi: '2.0.0', database: 'MySQL/MariaDB (XAMPP)',
-    tabel: tabel.map((n) => ({ tabel: n, jumlah: (get(`SELECT COUNT(*) n FROM ${n}`)).n })),
+    versi: '2.0.0', berkas, database: database?.versi || 'MySQL/MariaDB', tabel,
+    posisi: { total: Number(posisi?.total || 0), valid: Number(posisi?.valid || 0), anomali: Number(posisi?.anomali || 0) },
   });
 }));

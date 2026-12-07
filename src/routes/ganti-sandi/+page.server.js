@@ -9,6 +9,7 @@ export function load({ cookies }) {
 		migrasi();
 		const akun = akunDariToken(cookies.get(COOKIE_SESSI));
 		if (!akun) redirect(303, '/login');
+		if (!akun.must_change_password) redirect(303, '/app/beranda');
 		return { username: akun.username, nama: akun.nama };
 	});
 }

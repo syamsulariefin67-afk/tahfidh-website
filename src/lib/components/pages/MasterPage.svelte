@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
+	import ImportData from './ImportData.svelte';
 	let { module, user } = $props();
 	let rows = $state<any[]>([]);
 	let people = $state<any[]>([]);
@@ -10,15 +11,30 @@
 	let settings = $state<Record<string, any>>({});
 	let sesiConfig = $state<any>(null);
 	let peopleGroup = $state(module === 'staf' ? 'staf' : 'asatidz');
+	let peopleTab = $state('all');
+	let statusFilter = $state('');
+	let studentTab = $state('all');
+	let programFilter = $state('');
+	let studentHistory = $state<any>(null);
+	let importDialog = $state('');
+	let groupView = $state('kelompok');
+	let students = $state<any[]>([]);
+	let groupDialog = $state<any>(null);
+	let regionName = $state('');
+	let transfers = $state<any[]>([]);
+	let selectedMentor = $state('');
+	let groupSearch = $state('');
 	let profile = $state<any>({});
 	let search = $state('');
+	let santriPage = $state(1);
+	const santriPageSize = 10;
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
 	let formOpen = $state(false);
 	let form = $state<any>({ peran: [], status: 'Aktif' });
-	let importText = $state('');
-	let importPreview = $state<any>(null);
+	let credentials = $state<any[]>([]);
+	let exportData = $state<any>(null);
 	let selectedSetting = $state('');
 	let settingText = $state('');
 	let passwordForm = $state({ current: '', next: '', repeat: '' });
@@ -33,10 +49,43 @@
 	const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 	const titles: Record<string, string> = { asatidz: 'Asatidz', staf: 'Staf BMTK', santri: 'Santri', kelompok: "Kelompok Tasmi'", alihkan: 'Alihkan Kelompok', pengaturan: 'Pengaturan', akun: 'Akun Saya' };
 	const activeTitle = $derived(['asatidz', 'staf'].includes(module) ? (peopleGroup === 'staf' ? 'Staf BMTK' : 'Asatidz') : titles[module]);
-	const tanggalLokal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
-	const bulanIni = tanggalLokal.toISOString().slice(0, 7);
-	const filteredRows = $derived(rows.filter((row) => JSON.stringify(row).toLowerCase().includes(search.toLowerCase())));
-	const visibleRows = $derived(module === 'santri' ? [...filteredRows].sort((a, b) => Number(rolingBulanIni(a)) - Number(rolingBulanIni(b))) : filteredRows);
+	const filteredRows = $derived(rows.filter((row) => {
+		const roleMatches = peopleTab === 'all' || (peopleTab === 'mudir' ? row.peran?.some((role: string) => role.startsWith('mudir')) : row.peran?.includes(peopleTab));
+		return JSON.stringify(row).toLowerCase().includes(search.toLowerCase()) && (!statusFilter || row.status === statusFilter) && (!['asatidz', 'staf'].includes(module) || roleMatches) && (module !== 'santri' || ((!programFilter || row.program === programFilter) && (studentTab === 'all' || (studentTab === 'aktif' ? row.status === 'Aktif' : row.status !== 'Aktif'))));
+	}));
+	const peopleTabs = $derived(peopleGroup === 'asatidz' ? [['all', 'Semua'], ['muhaffidh', 'Muhaffidh'], ['mursyid', 'Mursyid'], ['mudir', 'Mudir']] : [['all', 'Semua'], ['admin', 'Admin'], ['sekretaris', 'Sekretaris'], ['operator', 'Operator']]);
+	const peopleStats = $derived([
+		[peopleGroup === 'asatidz' ? 'Total asatidz' : 'Total staf', rows.length],
+		['Aktif', rows.filter((row) => row.status === 'Aktif').length],
+		['Belum ganti sandi', rows.filter((row) => row.sandiAwal).length],
+		[peopleGroup === 'asatidz' ? 'Muhaffidh' : 'Admin', rows.filter((row) => row.peran?.includes(peopleGroup === 'asatidz' ? 'muhaffidh' : 'admin')).length],
+		[peopleGroup === 'asatidz' ? 'Mursyid' : 'Operator', rows.filter((row) => row.peran?.includes(peopleGroup === 'asatidz' ? 'mursyid' : 'operator')).length],
+		['Punya kontak', rows.filter((row) => row.email || row.telepon).length]
+	]);
+	const visibleRows = $derived.by(() => {
+		if (module === 'santri') return [...filteredRows].sort((a, b) =>
+			String(a.kelas || '').localeCompare(String(b.kelas || ''), 'id', { numeric: true, sensitivity: 'base' }) ||
+			String(a.nama || '').localeCompare(String(b.nama || ''), 'id', { sensitivity: 'base' })
+		);
+		if (module === 'kelompok') {
+			const urutanProgram = (program: string) => ({ Biasa: 0, Takhassus: 1, MAK: 2 }[program] ?? 3);
+			return [...filteredRows].sort((a, b) =>
+				String(a.tingkat || '').localeCompare(String(b.tingkat || ''), 'id', { numeric: true, sensitivity: 'base' }) ||
+				urutanProgram(a.program) - urutanProgram(b.program) ||
+				String(a.nama_muhaffidh || '').localeCompare(String(b.nama_muhaffidh || ''), 'id', { numeric: true, sensitivity: 'base' })
+			);
+		}
+		return filteredRows;
+	});
+	const santriPageCount = $derived(Math.max(1, Math.ceil(visibleRows.length / santriPageSize)));
+	const tableRows = $derived(visibleRows.slice((santriPage - 1) * santriPageSize, santriPage * santriPageSize));
+
+	const rollingThreshold = new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString().slice(0, 10);
+	const groupStudents = $derived.by(() => {
+		const query = groupSearch.trim().toLowerCase();
+		const result = students.filter((student) => student.kelompok_id && (!selectedMentor || groupView !== 'mursyid' || String(student.mursyid_id || rows.find((group) => group.id === student.kelompok_id)?.mursyid_id || '') === String(selectedMentor)) && JSON.stringify(student).toLowerCase().includes(query));
+		return groupView === 'mursyid' ? [...result].sort((a, b) => Number(!b.roling_tanggal || b.roling_tanggal < rollingThreshold) - Number(!a.roling_tanggal || a.roling_tanggal < rollingThreshold) || String(a.nama).localeCompare(String(b.nama), 'id')) : result;
+	});
 
 	onMount(() => { void muat(); });
 
@@ -49,7 +98,7 @@
 			} else if (module === 'santri') {
 				[rows, groups, years, people] = await Promise.all([api('/santri'), api('/master/kelompok'), api('/master/tahun'), api('/orang')]);
 			} else if (module === 'kelompok') {
-				[rows, years, people, regions] = await Promise.all([api('/master/kelompok'), api('/master/tahun'), api('/orang'), api('/master/wilayah')]);
+				[rows, years, people, regions, students, transfers] = await Promise.all([api('/master/kelompok'), api('/master/tahun'), api('/orang'), api('/master/wilayah'), api('/santri'), api('/master/alihan')]);
 			} else if (module === 'alihkan') {
 				[rows, groups] = await Promise.all([api('/master/alihan'), api('/master/kelompok')]);
 			} else if (module === 'pengaturan') {
@@ -66,9 +115,11 @@
 	}
 
 	function baru() {
-		form = { peran: [], status: 'Aktif', program: 'Biasa', kategori: 'Reguler', jenis: "Tasmi'", aktif: 1 };
+		form = { peran: [peopleGroup === 'staf' ? 'operator' : 'muhaffidh'], status: 'Aktif', program: 'Biasa', kategori: 'Reguler', jenis: "Tasmi'", aktif: 1, kelas: '3A', nis: '', nama: '', asal: '', kelompok_id: '', mursyid_id: '' };
+		if (module === 'kelompok') form = { nomor: rows.length + 1, jenis: "Tasmi'", tingkat: '', program: 'Biasa', muhaffidh_id: '', mursyid_id: '', wilayah: regions[0]?.nama || '', aktif: 1 };
 		formOpen = true;
 		notice = '';
+		errorMessage = '';
 	}
 
 	function edit(row: any) {
@@ -85,7 +136,8 @@
 		event.preventDefault(); errorMessage = ''; notice = '';
 		try {
 			if (module === 'asatidz' || module === 'staf') {
-				await api(form.id ? `/orang/${form.id}` : '/orang', { method: form.id ? 'PUT' : 'POST', body: form });
+				const result = await api(form.id ? `/orang/${form.id}` : '/orang', { method: form.id ? 'PUT' : 'POST', body: form });
+				if (result?.kredensial) credentials = [result.kredensial];
 			} else if (module === 'santri') {
 				await api(form._ada ? `/santri/${form.nis}` : '/santri', { method: form._ada ? 'PUT' : 'POST', body: form });
 			} else if (module === 'kelompok') {
@@ -96,6 +148,7 @@
 	}
 
 	async function ubahStatus(row: any) {
+		if (row.status === 'Aktif' && !confirm(`Nonaktifkan ${row.nama}? Akunnya langsung mati.`)) return;
 		try { await api(`/orang/${row.id}`, { method: 'PUT', body: { status: row.status === 'Aktif' ? 'Nonaktif' : 'Aktif' } }); await muat(); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Status belum dapat diubah.'; }
 	}
@@ -109,23 +162,46 @@
 	async function ekspor() {
 		try {
 			const result = module === 'santri' ? await api('/santri/ekspor/csv') : await api('/orang/ekspor/akun');
-			unduhCsv(result.nama || 'ekspor-ketahfidhan.csv', result.csv || '');
+			exportData = { ...result, judul: module === 'santri' ? 'Ekspor Santri' : 'Ekspor Akun' };
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Ekspor belum dapat dibuat.'; }
 	}
 
-	async function pratinjauImpor() {
-		try {
-			const endpoint = module === 'santri' ? '/santri/import' : module === 'kelompok' ? '/master/kelompok/import' : '/orang/import';
-			importPreview = await api(endpoint, { method: 'POST', body: { csv: importText, simpan: false } });
-		} catch (error) { errorMessage = error instanceof Error ? error.message : 'CSV belum dapat diperiksa.'; }
+	function bacaTandaTangan(event: Event) {
+		const file = (event.currentTarget as HTMLInputElement).files?.[0];
+		if (!file) return;
+		const reader = new FileReader();
+		reader.onload = () => { form = { ...form, tanda_tangan: String(reader.result) }; };
+		reader.onerror = () => { errorMessage = 'Tanda tangan belum dapat dibaca.'; };
+		reader.readAsDataURL(file);
 	}
 
-	async function simpanImpor() {
+	async function lihatRiwayat(row: any) {
+		try { studentHistory = { nis: row.nis, ...(await api(`/santri/${encodeURIComponent(row.nis)}/riwayat`)) }; }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Riwayat belum dapat dimuat.'; }
+	}
+
+	async function aksiKelompok(event: SubmitEvent) {
+		event.preventDefault();
 		try {
-			const endpoint = module === 'santri' ? '/santri/import' : module === 'kelompok' ? '/master/kelompok/import' : '/orang/import';
-			const result = await api(endpoint, { method: 'POST', body: { csv: importText, simpan: true } });
-			notice = `${result.disimpan ?? result.total ?? 0} baris diproses.`; importPreview = null; importText = ''; await muat();
-		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Impor belum dapat disimpan.'; }
+			if (groupDialog.type === 'pindah') await api('/santri/pindah', { method: 'POST', body: { nis: groupDialog.nis, kelompok_id: groupDialog.target, sesuaikan_mursyid: groupDialog.sesuaikan } });
+			if (groupDialog.type === 'bubar') await api(`/master/kelompok/bubarkan/${groupDialog.id}`, { method: 'POST', body: { alasan: groupDialog.alasan, pindahan: groupDialog.pindahan } });
+			if (groupDialog.type === 'alihkan') await api(`/master/kelompok/alihkan/${groupDialog.id}`, { method: 'POST', body: { target_kelompok_id: groupDialog.target, mulai: groupDialog.mulai, selesai: groupDialog.selesai, sesi: groupDialog.sesi, alasan: groupDialog.alasan } });
+			groupDialog = null;
+			notice = 'Perubahan kelompok berhasil disimpan.';
+			await muat();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Perubahan kelompok belum dapat disimpan.'; }
+	}
+
+	async function wilayah(hapus = false, nama = regionName) {
+		if (!nama.trim()) return;
+		try { await api(hapus ? '/master/wilayah/hapus' : '/master/wilayah', { method: 'POST', body: { nama } }); regionName = ''; await muat(); }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Wilayah belum dapat diubah.'; }
+	}
+
+	async function hapusKelompokTahun() {
+		if (!confirm('Semua kelompok tahun berjalan akan dihapus dan santri menjadi belum berkelompok. Lanjutkan?')) return;
+		try { await api('/master/kelompok/hapus-semua', { method: 'POST', body: {} }); notice = 'Kelompok tahun berjalan dihapus.'; await muat(); }
+		catch (error) { errorMessage = error instanceof Error ? error.message : 'Kelompok belum dapat dihapus.'; }
 	}
 
 	async function simpanPengaturan(event: SubmitEvent) {
@@ -137,29 +213,16 @@
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'JSON tidak valid atau pengaturan gagal disimpan.'; }
 	}
 
-	function ubahSesiKatalog(id: string, aktif: boolean) {
-		sesiConfig = { ...sesiConfig, katalog: sesiConfig.katalog.map((item: any) => item.id === id ? { ...item, aktif: aktif ? 1 : 0 } : item) };
-	}
-
-	function ubahNamaSesi(id: string, nama: string) {
-		sesiConfig = { ...sesiConfig, katalog: sesiConfig.katalog.map((item: any) => item.id === id ? { ...item, nama } : item) };
-	}
-
 	function ubahSesiHari(hari: number, id: string, aktif: boolean) {
 		const daftar = new Set(sesiConfig.per_hari?.[hari] || []);
 		if (aktif) daftar.add(id); else daftar.delete(id);
 		sesiConfig = { ...sesiConfig, per_hari: { ...sesiConfig.per_hari, [hari]: [...daftar] } };
 	}
 
-	function ubahSesiPenuh(id: string, aktif: boolean) {
-		const daftar = new Set(sesiConfig.full_sebelum_uhq?.sesi || []);
-		if (aktif) daftar.add(id); else daftar.delete(id);
-		sesiConfig = { ...sesiConfig, full_sebelum_uhq: { ...sesiConfig.full_sebelum_uhq, sesi: [...daftar] } };
-	}
-
 	async function simpanSesiTasmi() {
 		try {
-			sesiConfig = await api('/master/pengaturan/sesi_tasmi', { method: 'PUT', body: sesiConfig });
+			const configSimpan = { ...sesiConfig, katalog: (sesiConfig.katalog || []).map((item: any) => ({ ...item, aktif: 1 })) };
+			sesiConfig = await api('/master/pengaturan/sesi_tasmi', { method: 'PUT', body: configSimpan });
 			notice = "Pengaturan sesi tasmi' tersimpan.";
 			errorMessage = '';
 		} catch (error) { errorMessage = error instanceof Error ? error.message : "Pengaturan sesi tasmi' belum dapat disimpan."; }
@@ -167,6 +230,8 @@
 
 	async function pilihPeopleGroup(group: string) {
 		peopleGroup = group;
+		peopleTab = 'all';
+		statusFilter = '';
 		await muat();
 	}
 
@@ -195,9 +260,9 @@
 	}
 
 	function columns() {
-		if (module === 'asatidz' || module === 'staf') return [['id', 'ID'], ['nama', 'Nama'], ['akun.username', 'Username'], ['peran', 'Peran'], ['status', 'Status']];
-		if (module === 'santri') return [['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas'], ['program', 'Program'], ['nama_muhaffidh', 'Muhaffidh'], ['posisi_kini_k', 'Hafalan Akhir'], ['roling_posisi', 'Rolling Terakhir'], ['kategori', 'Kategori'], ['status', 'Status']];
-		if (module === 'kelompok') return [['kode', 'Kode'], ['nama', 'Kelompok'], ['jenis', 'Jenis'], ['tingkat', 'Kelas'], ['program', 'Program'], ['wilayah', 'Wilayah'], ['nama_muhaffidh', 'Muhaffidh'], ['nama_mursyid', 'Mursyid'], ['aktif', 'Status']];
+		if (module === 'asatidz' || module === 'staf') return [['id', 'ID'], ['nama', 'Nama'], ['peran', 'Peran'], ['status', 'Status'], ['email', 'Kontak'], ['akun.username', 'Akun']];
+		if (module === 'santri') return [['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas'], ['program', 'Program'], ['kategori', 'Kategori'], ['nomor_kelompok', 'Kelompok'], ['nama_mursyid', 'Mursyid'], ['status', 'Status']];
+		if (module === 'kelompok') return [['nomor', 'No'], ['tingkat', 'Kelas'], ['program', 'Program'], ['nama_muhaffidh', 'Muhaffidh'], ['nama_mursyid', 'Mursyid'], ['wilayah', 'Wilayah'], ['jumlah_santri', 'Santri'], ['aktif', 'Status']];
 		return [['id', 'ID'], ['nama_penerima', 'Penerima'], ['mulai', 'Mulai'], ['selesai', 'Selesai'], ['sesi', 'Sesi'], ['status', 'Status']];
 	}
 
@@ -219,25 +284,125 @@
 		return `${juz}.${String(halaman).padStart(2, '0')}`;
 	}
 
-	function rolingBulanIni(row: any) { return String(row.roling_terakhir_input_tanggal || '').startsWith(bulanIni); }
+	function keteranganKelas(value: unknown) {
+		const text = String(value || '').trim();
+		if (!text) return 'Tulis kelas apa adanya: 3A, 4 MA B, 6 IPS C, Takmili.';
+		if (/^takmili/i.test(text)) return `Terbaca: tingkat Takmili · jurusan — · rombel ${text.slice(7).trim() || '—'}`;
+		const match = text.match(/^([1-6])\s*([A-Za-z]+)?\s*([A-Za-z])?$/);
+		if (!match) return `Kelas "${text}" tidak dikenali. Contoh: 3A, 4 MA B, 6 IPS C, Takmili A.`;
+		const [, tingkat, tengah, akhir] = match;
+		const jurusan = tengah && (akhir || tengah.length > 1) ? tengah.toUpperCase() : '—';
+		const rombel = akhir?.toUpperCase() || (tengah?.length === 1 ? tengah.toUpperCase() : '—');
+		return `Terbaca: tingkat ${tingkat} · jurusan ${jurusan} · rombel ${rombel}`;
+	}
 </script>
 
 <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
 	<div><h2 class="text-xl font-semibold text-ink">{activeTitle}</h2><p class="mt-1 text-sm text-muted">Kelola data secara terpusat dan lihat perubahan terbaru.</p></div>
 	{#if ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
-		<div class="flex flex-wrap gap-2"><button onclick={ekspor} class="rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink hover:bg-sand">Ekspor CSV</button><button onclick={() => formOpen = !formOpen} class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white hover:bg-forest">{formOpen ? 'Tutup form' : 'Tambah data'}</button></div>
+
+		<div class="flex flex-wrap gap-2">
+			{#if module === 'santri'}<button onclick={() => importDialog = 'naik'} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold">⇩ Impor kenaikan</button><button onclick={() => importDialog = 'baru'} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold">⇩ Santri baru</button>
+			{:else if module === 'kelompok'}<button onclick={() => importDialog = 'kelompok'} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold">⇩ Impor kelompok</button><button onclick={() => importDialog = 'penempatan'} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold">⇩ Impor penempatan</button>{#if user.peran.some((role: string) => ['admin','super_admin'].includes(role))}<button type="button" onclick={hapusKelompokTahun} class="rounded-lg bg-rose-700 px-3 py-2 text-sm font-semibold text-white">Hapus semua</button>{/if}
+			{:else}<button onclick={() => importDialog = 'orang'} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold">⇩ Impor</button>{/if}
+			{#if module !== 'kelompok'}<button onclick={ekspor} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold">⇧ {module === 'santri' ? 'Ekspor' : 'Ekspor akun'}</button>{/if}
+			<button onclick={() => formOpen ? formOpen = false : baru()} class="rounded-lg bg-leaf px-3 py-2 text-sm font-semibold text-white">{formOpen ? 'Tutup form' : module === 'santri' ? '+ Santri' : module === 'kelompok' ? '+ Kelompok' : peopleGroup === 'staf' ? '+ Staf' : '+ Asatidz'}</button>
+		</div>
 	{/if}
 </div>
 
-{#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}<button class="float-right font-semibold" onclick={() => errorMessage = ''}>Tutup</button></div>{/if}
-{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
-
-{#if ['asatidz', 'staf'].includes(module)}
-	<div class="mb-4 flex flex-wrap gap-2 rounded-xl border border-line bg-white p-2" role="tablist" aria-label="Data pengabdi">
-		<button type="button" aria-selected={peopleGroup === 'asatidz'} onclick={() => pilihPeopleGroup('asatidz')} class={`rounded-lg px-4 py-2 text-sm font-semibold ${peopleGroup === 'asatidz' ? 'bg-leaf text-white' : 'text-ink hover:bg-cream'}`}>Asatidz</button>
-		<button type="button" aria-selected={peopleGroup === 'staf'} onclick={() => pilihPeopleGroup('staf')} class={`rounded-lg px-4 py-2 text-sm font-semibold ${peopleGroup === 'staf' ? 'bg-leaf text-white' : 'text-ink hover:bg-cream'}`}>Staf BMTK</button>
+{#if importDialog}<ImportData jenis={importDialog} {years} onclose={() => importDialog = ''} onsaved={(result) => { credentials = result.kredensial || []; notice = `${result.valid || 0} baris disimpan.`; void muat(); }} />{/if}
+{#if exportData}
+	<div class="fixed inset-0 z-[100] grid place-items-center bg-black/45 p-4" role="presentation" onmousedown={(event) => { if (event.target === event.currentTarget) exportData = null; }}>
+		<div role="dialog" aria-modal="true" aria-labelledby="export-title" class="w-full max-w-[880px] rounded-xl border border-line bg-white p-5 shadow-xl">
+			<h3 id="export-title" class="mb-4 text-[17px] font-semibold">{exportData.judul}</h3>
+			<pre class="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-3 text-[11px]">{exportData.csv.split(/\r?\n/).slice(0, 8).join('\n')}{exportData.csv.split(/\r?\n/).length > 8 ? '\n…' : ''}</pre>
+			<div class="mt-4 flex flex-wrap justify-end gap-2"><button type="button" onclick={() => exportData = null} class="rounded-lg border border-line px-3 py-2 text-sm">Tutup</button><button type="button" onclick={async () => { try { await navigator.clipboard.writeText(exportData.csv); notice = 'CSV disalin ke papan klip.'; } catch { errorMessage = 'Gagal menyalin CSV.'; } }} class="rounded-lg border border-line px-3 py-2 text-sm">Salin CSV</button><button type="button" onclick={() => unduhCsv(exportData.nama || 'ekspor-ketahfidhan.csv', exportData.csv)} class="rounded-lg bg-leaf px-3 py-2 text-sm text-white">Unduh .csv</button></div>
+		</div>
 	</div>
 {/if}
+
+{#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}<button class="float-right font-semibold" onclick={() => errorMessage = ''}>Tutup</button></div>{/if}
+{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
+{#if credentials.length}
+	<section class="mb-4 rounded-xl border border-line bg-white p-4" aria-label="Kredensial akun baru">
+		<div class="flex items-center justify-between"><h3 class="font-semibold">Kredensial akun baru</h3><button type="button" onclick={() => credentials = []}>Tutup</button></div>
+		<p class="mt-1 text-sm text-muted">Simpan dan sampaikan kredensial ini kepada pemilik akun.</p>
+		{#each credentials as account}<p class="mt-2 text-sm"><strong>{account.nama}</strong> · Username: {account.username} · Sandi: {account.sandi}</p>{/each}
+	</section>
+{/if}
+
+{#if ['asatidz', 'staf'].includes(module)}
+	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+		{#each peopleStats as [label, value]}<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>{/each}
+	</div>
+	<div class="mb-4 flex flex-wrap gap-2 rounded-xl border border-line bg-white p-2" role="tablist" aria-label="Data pengabdi">
+		<button type="button" role="tab" aria-selected={peopleGroup === 'asatidz'} onclick={() => pilihPeopleGroup('asatidz')} class={`rounded-lg px-4 py-2 text-sm font-semibold ${peopleGroup === 'asatidz' ? 'bg-leaf text-white' : 'text-ink hover:bg-cream'}`}>Asatidz</button>
+		<button type="button" role="tab" aria-selected={peopleGroup === 'staf'} onclick={() => pilihPeopleGroup('staf')} class={`rounded-lg px-4 py-2 text-sm font-semibold ${peopleGroup === 'staf' ? 'bg-leaf text-white' : 'text-ink hover:bg-cream'}`}>Staf BMTK</button>
+	</div>
+	<div class="mb-4 flex flex-wrap gap-2" aria-label="Filter peran">
+		{#each peopleTabs as [value, label]}<button type="button" aria-pressed={peopleTab === value} onclick={() => peopleTab = value} class={`rounded-lg border px-3 py-2 text-xs font-semibold ${peopleTab === value ? 'border-leaf text-leaf' : 'border-line'}`}>{label} <span class="text-muted">{value === 'all' ? rows.length : rows.filter((row) => value === 'mudir' ? row.peran?.some((role: string) => role.startsWith('mudir')) : row.peran?.includes(value)).length}</span></button>{/each}
+		<select aria-label="Filter status" bind:value={statusFilter} class="rounded-lg border border-line bg-white px-3 py-2 text-xs"><option value="">Semua status</option><option>Aktif</option><option>Nonaktif</option></select>
+	</div>
+{/if}
+
+{#if module === 'santri'}
+	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+		{#each [['Total santri', rows.length], ['Aktif', rows.filter((row) => row.status === 'Aktif').length], ['Belum berkelompok', rows.filter((row) => !row.kelompok_id).length], ...['Biasa', 'Takhassus', 'MAK'].map((program) => [program, rows.filter((row) => row.program === program).length])] as [label, value]}
+			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>
+		{/each}
+	</div>
+	<div class="mb-4 flex flex-wrap gap-2" aria-label="Filter santri">
+		{#each [['all', 'Semua'], ['aktif', 'Aktif'], ['arsip', 'Arsip']] as [value, label]}<button type="button" aria-pressed={studentTab === value} onclick={() => studentTab = value} class={`rounded-lg border px-3 py-2 text-xs font-semibold ${studentTab === value ? 'border-leaf text-leaf' : 'border-line'}`}>{label}</button>{/each}
+		<select aria-label="Filter program" bind:value={programFilter} class="rounded-lg border border-line bg-white px-3 py-2 text-xs"><option value="">Semua program</option><option>Biasa</option><option>Takhassus</option><option>MAK</option></select>
+	</div>
+{/if}
+
+{#if studentHistory}
+	<div role="dialog" aria-modal="true" aria-label={`Riwayat — ${studentHistory.nis}`} tabindex="-1" class="fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><section class="max-h-[90dvh] w-full max-w-4xl overflow-auto rounded-xl border border-line bg-white p-5">
+		<div class="flex items-center justify-between"><h3 class="font-semibold">Riwayat — {studentHistory.nis}</h3><button type="button" onclick={() => studentHistory = null}>Tutup</button></div>
+		<h4 class="mt-4 font-semibold">Riwayat penempatan</h4><div class="mt-2 overflow-x-auto"><table class="w-full min-w-[560px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="p-2">Tanggal</th><th class="p-2">Kelompok</th><th class="p-2">Mursyid</th><th class="p-2">Selesai</th><th class="p-2">Alasan</th></tr></thead><tbody>{#each studentHistory.penempatan as item}<tr class="border-b border-line"><td class="p-2">{item.mulai || '—'}</td><td class="p-2">{item.nomor || '—'}</td><td class="p-2">{item.nama_mursyid || '—'}</td><td class="p-2">{item.selesai || '—'}</td><td class="p-2">{item.alasan || '—'}</td></tr>{:else}<tr><td colspan="5" class="p-4 text-muted">Belum ada riwayat penempatan.</td></tr>{/each}</tbody></table></div>
+		<h4 class="mt-4 font-semibold">Roling terakhir</h4><div class="mt-2 overflow-x-auto"><table class="w-full min-w-[560px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="p-2">Tanggal</th><th class="p-2">Dari</th><th class="p-2">Ke</th><th class="p-2">Bentuk</th><th class="p-2">Kualitas</th></tr></thead><tbody>{#each studentHistory.roling as item}<tr class="border-b border-line"><td class="p-2">{item.tanggal || '—'}</td><td class="p-2">{item.posisi_dari || '—'}</td><td class="p-2">{item.posisi_sampai || '—'}</td><td class="p-2">{item.bentuk || '—'}</td><td class="p-2">{item.kualitas || '—'}</td></tr>{:else}<tr><td colspan="5" class="p-4 text-muted">Belum ada roling.</td></tr>{/each}</tbody></table></div>
+	</section></div>
+{/if}
+
+{#if module === 'kelompok'}
+	<div class="mb-4 flex flex-wrap gap-2"><button type="button" onclick={() => groupDialog = { type: 'wilayah' }} class="rounded-lg border border-line bg-white px-3 py-2 text-sm">Wilayah</button></div>
+	{#if transfers.some((item) => item.status === 'Aktif')}
+		<div class="mb-4 rounded-lg bg-amber-50 p-3 text-sm">Kelompok yang sedang dialihkan:
+			{#each transfers.filter((item) => item.status === 'Aktif') as item}<button type="button" class="ml-2 rounded border border-line px-2 py-1" onclick={async () => { if (confirm(`Akhiri alihan kelompok ${item.nomor}?`)) { await akhiri(item); } }}>Akhiri alihan {item.nomor}</button>{/each}
+		</div>
+	{/if}
+	{#if groupDialog}
+		<div role="dialog" aria-modal="true" aria-label="Pengaturan kelompok" tabindex="-1" class="fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><section class="max-h-[90dvh] w-full max-w-4xl overflow-auto rounded-xl border border-line bg-white p-5">
+			<div class="flex items-center justify-between"><h3 class="font-semibold">{({ wilayah: 'Wilayah', pindah: 'Pindahkan santri', bubar: 'Bubarkan kelompok', alihkan: 'Alihkan kelompok' } as Record<string, string>)[groupDialog.type]}</h3><button type="button" onclick={() => groupDialog = null}>Tutup</button></div>
+			{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{errorMessage}</p>{/if}
+			{#if groupDialog.type === 'wilayah'}
+				{#each regions as region}<div class="flex items-center justify-between border-b border-line py-2 text-sm"><span>{region.nama} · {region.jumlah} kelompok</span>{#if !region.jumlah}<button type="button" onclick={() => wilayah(true, region.nama)} class="rounded border border-line px-2 py-1">Hapus</button>{/if}</div>{/each}
+				<form onsubmit={(event) => { event.preventDefault(); void wilayah(); }} class="mt-3 flex gap-2"><input bind:value={regionName} placeholder="Nama wilayah baru" required class="rounded-lg border border-line px-3 py-2 text-sm" /><button class="rounded-lg bg-leaf px-3 py-2 text-sm text-white">Tambah</button></form>
+			{:else}
+				<form onsubmit={aksiKelompok} class="mt-4 space-y-3">
+					{#if groupDialog.type === 'pindah'}
+						<label class="block text-sm">Santri<select bind:value={groupDialog.nis} required class="mt-1 w-full rounded-lg border border-line px-3 py-2"><option value="">Pilih santri</option>{#each students as student}<option value={student.nis}>{student.nis} · {student.nama}</option>{/each}</select></label>
+						<label class="block text-sm">Kelompok tujuan<select bind:value={groupDialog.target} class="mt-1 w-full rounded-lg border border-line px-3 py-2"><option value="">Belum ditempatkan</option>{#each rows.filter((group) => group.aktif) as group}<option value={group.id}>{group.nama}</option>{/each}</select></label>
+						<label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={groupDialog.sesuaikan} /> Sesuaikan mursyid dengan kelompok baru</label>
+					{:else if groupDialog.type === 'bubar'}
+						<label class="block text-sm">Alasan<input bind:value={groupDialog.alasan} required class="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label>
+						{#each students.filter((student) => student.kelompok_id === groupDialog.id) as student}<label class="block text-sm">{student.nama}<select bind:value={groupDialog.pindahan[student.nis]} class="mt-1 w-full rounded-lg border border-line px-3 py-2"><option value="">Belum ditempatkan</option>{#each rows.filter((group) => group.aktif && group.id !== groupDialog.id) as group}<option value={group.id}>{group.nama}</option>{/each}</select></label>{/each}
+					{:else}
+						<label class="block text-sm">Kelompok tujuan<select bind:value={groupDialog.target} required class="mt-1 w-full rounded-lg border border-line px-3 py-2"><option value="">Pilih kelompok</option>{#each rows.filter((group) => group.aktif && group.id !== groupDialog.id) as group}<option value={group.id}>{group.nama} · {group.nama_muhaffidh}</option>{/each}</select></label>
+						<label class="block text-sm">Mulai<input type="date" bind:value={groupDialog.mulai} required class="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label><label class="block text-sm">Selesai<input type="date" bind:value={groupDialog.selesai} required class="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label><label class="block text-sm">Sesi<select bind:value={groupDialog.sesi} class="mt-1 w-full rounded-lg border border-line px-3 py-2"><option value="pagi,sore">Pagi dan sore</option><option value="pagi">Pagi</option><option value="sore">Sore</option></select></label><label class="block text-sm">Alasan<input bind:value={groupDialog.alasan} required class="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label>
+					{/if}
+					<button class="rounded-lg bg-leaf px-4 py-2 text-sm text-white">Simpan</button>
+				</form>
+			{/if}
+		</section></div>
+	{/if}
+	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+		{#each [['Total kelompok', rows.length], ['Aktif', rows.filter((row) => row.aktif).length], ["Tasmi'", rows.filter((row) => row.jenis === "Tasmi'").length], ['Khotimin', rows.filter((row) => row.jenis === 'Khotimin').length], ['Santri ditempatkan', students.filter((row) => row.kelompok_id).length], ['Belum berkelompok', students.filter((row) => !row.kelompok_id).length]] as [label, value]}
+			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>
+		{/each}
+	</div>{/if}
 
 {#if module === 'alihkan'}
 	<section class="mb-5 rounded-2xl border border-line bg-white p-5">
@@ -257,12 +422,8 @@
 {#if module === 'pengaturan'}
 	{#if sesiConfig}
 		<section class="mb-5 rounded-2xl border border-line bg-white p-5">
-			<div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-semibold text-ink">Sesi Tasmi'</h3><p class="mt-1 max-w-3xl text-sm text-muted">Atur katalog sesi, hari aktif, dan sesi penuh menjelang UHQ. Perubahan ini menjadi dasar kalender otomatis.</p></div><button type="button" onclick={simpanSesiTasmi} class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Simpan sesi</button></div>
-			<div class="mt-5 grid gap-5 xl:grid-cols-[.8fr_1.2fr]">
-				<div class="rounded-xl bg-cream p-4"><h4 class="text-sm font-semibold text-ink">Katalog sesi</h4><div class="mt-3 space-y-2">{#each sesiConfig.katalog || [] as item}<div class="flex items-center gap-3 rounded-lg bg-white px-3 py-2 text-sm"><input aria-label="Nama sesi" value={item.nama || item.id} oninput={(event) => ubahNamaSesi(item.id, event.currentTarget.value)} class="min-w-0 flex-1 rounded-lg border border-line px-2 py-1.5" /><label class="flex shrink-0 items-center gap-2"><span class="text-xs text-muted">Aktif</span><input type="checkbox" checked={Boolean(item.aktif)} onchange={(event) => ubahSesiKatalog(item.id, event.currentTarget.checked)} class="accent-leaf" /></label></div>{/each}</div></div>
-				<div class="rounded-xl bg-cream p-4"><h4 class="text-sm font-semibold text-ink">Aturan sesi per hari</h4><div class="mt-3 space-y-2">{#each dayNames as dayName, day}<div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-white px-3 py-2"><strong class="w-16 text-sm">{dayName}</strong>{#each sesiConfig.katalog || [] as item}<label class="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={(sesiConfig.per_hari?.[day] || []).includes(item.id)} onchange={(event) => ubahSesiHari(day, item.id, event.currentTarget.checked)} class="accent-leaf" />{item.nama || item.id}</label>{/each}</div>{/each}</div></div>
-			</div>
-			<div class="mt-5 rounded-xl bg-cream p-4"><div class="flex flex-wrap items-center gap-3"><label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={Boolean(sesiConfig.full_sebelum_uhq?.aktif)} onchange={(event) => sesiConfig = { ...sesiConfig, full_sebelum_uhq: { ...sesiConfig.full_sebelum_uhq, aktif: event.currentTarget.checked ? 1 : 0 } }} class="accent-leaf" />Aktifkan sesi penuh menjelang UHQ</label><label class="text-sm">Jumlah hari<input type="number" min="1" bind:value={sesiConfig.full_sebelum_uhq.hari} class="ml-2 w-20 rounded-lg border border-line bg-white px-2 py-1.5" /></label></div><div class="mt-3 flex flex-wrap gap-4">{#each sesiConfig.katalog || [] as item}<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={(sesiConfig.full_sebelum_uhq?.sesi || []).includes(item.id)} onchange={(event) => ubahSesiPenuh(item.id, event.currentTarget.checked)} class="accent-leaf" />{item.nama || item.id}</label>{/each}</div></div>
+			<div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-semibold text-ink">Sesi Tasmi'</h3><p class="mt-1 max-w-3xl text-sm text-muted">Atur sesi pagi, sore, dan malam untuk setiap hari. Kalender otomatis mengikuti jadwal mingguan ini.</p></div><button type="button" onclick={simpanSesiTasmi} class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Simpan sesi</button></div>
+			<div class="mt-4 overflow-x-auto"><table class="w-full min-w-[560px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Hari</th><th class="px-4 py-3 text-center">Pagi</th><th class="px-4 py-3 text-center">Sore</th><th class="px-4 py-3 text-center">Malam</th></tr></thead><tbody class="divide-y divide-line">{#each dayNames as dayName, day}<tr><td class="px-4 py-3 font-medium">{dayName}</td>{#each [['pagi','Pagi'],['sore','Sore'],['malam','Malam']] as [id,label]}<td class="px-4 py-3 text-center"><input aria-label={dayName + ' sesi ' + label} type="checkbox" checked={(sesiConfig.per_hari?.[day] || []).includes(id)} onchange={(event) => ubahSesiHari(day, id, event.currentTarget.checked)} class="accent-leaf" /></td>{/each}</tr>{/each}</tbody></table></div>
 		</section>
 	{/if}
 	<div class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.8fr)]">
@@ -280,7 +441,7 @@
 	<div class="grid gap-5 xl:grid-cols-2">
 		<form onsubmit={simpanProfil} class="rounded-2xl border border-line bg-white p-5">
 			<h3 class="text-lg font-semibold text-ink">Profil akun</h3><p class="mt-1 text-sm text-muted">ID, nama, dan peran mengikuti Data Induk.</p>
-			<div class="mt-5 grid gap-3 sm:grid-cols-2"><label class="text-sm font-medium">Nama<input disabled value={profile.nama || ''} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Username<input disabled value={profile.akun?.username || user.username} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Email<input type="email" bind:value={profile.email} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">No. telepon<input bind:value={profile.telepon} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div>
+			<div class="mt-5 grid gap-3 sm:grid-cols-2"><label class="text-sm font-medium">ID<input disabled value={profile.id || ''} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Peran<input disabled value={(profile.peran || []).join(', ')} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Status<input disabled value={`${profile.status || ''}${profile.sandiAwal ? ' - sandi awal' : ''}`} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Nama<input disabled value={profile.nama || ''} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Username<input disabled value={profile.akun?.username || user.username} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Email<input type="email" bind:value={profile.email} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">No. telepon<input bind:value={profile.telepon} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div>
 			<button class="mt-4 rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Simpan kontak</button>
 		</form>
 		<form onsubmit={gantiSandi} class="rounded-2xl border border-line bg-white p-5">
@@ -290,28 +451,31 @@
 {/if}
 
 {#if formOpen && ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
-	<form onsubmit={simpan} class="mb-5 rounded-2xl border border-leaf/20 bg-white p-5 shadow-sm">
+	<div role="dialog" aria-modal="true" aria-label={form.id || form._ada ? 'Ubah data' : 'Tambah data'} tabindex="-1" class="fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><form onsubmit={simpan} class="max-h-[90dvh] w-full max-w-4xl overflow-auto rounded-2xl border border-leaf/20 bg-white p-5 shadow-sm">
 		<div class="mb-4 flex items-center justify-between"><h3 class="font-semibold text-ink">{form.id || form._ada ? 'Ubah data' : 'Tambah data'} · {activeTitle}</h3><button type="button" onclick={() => formOpen = false} class="rounded-lg px-2 py-1 text-muted hover:bg-sand">✕</button></div>
 		{#if module === 'asatidz' || module === 'staf'}
 			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><label class="text-sm font-medium">Nama<input bind:value={form.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Email<input type="email" bind:value={form.email} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Telepon<input bind:value={form.telepon} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Status<select bind:value={form.status} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Aktif</option><option>Nonaktif</option></select></label></div>
 			<fieldset class="mt-4"><legend class="text-sm font-medium">Peran</legend><div class="mt-2 flex flex-wrap gap-2">{#each roleOptions as role}<label class="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm"><input type="checkbox" checked={form.peran.includes(role.value)} onchange={(event) => toggleRole(role.value, event.currentTarget.checked)} class="accent-leaf" />{role.label}</label>{/each}</div></fieldset>
+			{#if form.peran.some((role: string) => role.startsWith('mudir'))}<label class="mt-4 block text-sm">Tanda tangan<input type="file" accept="image/*" onchange={bacaTandaTangan} class="mt-1 block w-full text-sm" /></label>{#if form.tanda_tangan}<img src={form.tanda_tangan} alt="Tanda tangan" class="mt-2 max-h-12" />{/if}{/if}
 		{:else if module === 'santri'}
-			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">NIS<input bind:value={form.nis} disabled={form._ada} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 disabled:bg-sand" /></label><label class="text-sm font-medium">Nama<input bind:value={form.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Kelas<input bind:value={form.kelas} required placeholder="Contoh 3A atau 4 MA B" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Asal<input bind:value={form.asal} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option></select></label><label class="text-sm font-medium">Kategori<select bind:value={form.kategori} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Reguler</option><option>Akselerasi</option><option>Intensif</option></select></label><label class="text-sm font-medium">Status<select bind:value={form.status} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Aktif</option><option>Nonaktif</option><option>Lulus</option><option>Keluar</option></select></label><label class="text-sm font-medium">Kelompok<select bind:value={form.kelompok_id} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Belum ditempatkan</option>{#each groups as group}<option value={group.id}>{group.nama || group.kode}</option>{/each}</select></label><label class="text-sm font-medium">Tahun ajaran<select bind:value={form.tahun_id} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">—</option>{#each years as year}<option value={year.id}>{year.nama}</option>{/each}</select></label><label class="text-sm font-medium">Posisi hafalan<input type="number" min="0" step="0.01" bind:value={form.posisi_kini_k} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div>
+			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">NIS<input bind:value={form.nis} disabled={form._ada} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 disabled:bg-sand" /></label><label class="text-sm font-medium">Nama<input bind:value={form.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Kelas<input bind:value={form.kelas} required placeholder="Contoh 3A atau 4 MA B" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /><small class="mt-1 block text-xs font-normal text-muted">{keteranganKelas(form.kelas)}</small></label><label class="text-sm font-medium">Asal<input bind:value={form.asal} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option></select></label><label class="text-sm font-medium">Kategori<select bind:value={form.kategori} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Reguler</option><option>Akselerasi</option><option>Intensif</option></select></label><label class="text-sm font-medium">Status<select bind:value={form.status} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Aktif</option><option>Nonaktif</option><option>Lulus</option><option>Keluar</option></select></label><label class="text-sm font-medium">Kelompok<select bind:value={form.kelompok_id} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Belum ditempatkan</option>{#each groups as group}<option value={group.id}>{group.nama || group.kode}</option>{/each}</select></label><label class="text-sm font-medium">Mursyid (timpaan)<select bind:value={form.mursyid_id} disabled={!user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Ikut mursyid kelompok</option>{#each people.filter((person) => person.peran?.includes('mursyid')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label></div>
 		{:else}
-<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">Nama kelompok<input bind:value={form.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Kode<input bind:value={form.kode} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Tahun ajaran<select bind:value={form.tahun_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih tahun</option>{#each years as year}<option value={year.id}>{year.nama}</option>{/each}</select></label><label class="text-sm font-medium">Jenis<select bind:value={form.jenis} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="Tasmi'">Tasmi'</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Kelas / tingkat<input bind:value={form.tingkat} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Wilayah<select bind:value={form.wilayah} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih wilayah</option>{#each regions as region}<option value={region.nama}>{region.nama}</option>{/each}</select></label><label class="text-sm font-medium">Muhaffidh<select bind:value={form.muhaffidh_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih muhaffidh</option>{#each people.filter((person) => person.peran?.includes('muhaffidh')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm font-medium">Mursyid<select bind:value={form.mursyid_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih mursyid</option>{#each people.filter((person) => person.peran?.includes('mursyid')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label></div>
+<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">Nomor<input disabled value={form.nomor} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Jenis<select bind:value={form.jenis} onchange={() => { form.program = form.jenis === 'Khotimin' ? 'Khotimin' : 'Biasa'; if (form.jenis === 'Khotimin') form.tingkat = ''; }} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="Tasmi'">Tasmi'</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Kelas / tingkat<input bind:value={form.tingkat} disabled={form.jenis === 'Khotimin'} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} disabled={form.jenis === 'Khotimin'} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Muhaffidh<select bind:value={form.muhaffidh_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih muhaffidh</option>{#each people.filter((person) => person.status === 'Aktif' && person.peran?.includes('muhaffidh')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm font-medium">Mursyid<select bind:value={form.mursyid_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih mursyid</option>{#each people.filter((person) => person.status === 'Aktif' && person.peran?.includes('mursyid')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm font-medium">Wilayah<select bind:value={form.wilayah} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih wilayah</option>{#each regions as region}<option value={region.nama}>{region.nama}</option>{/each}</select></label><label class="text-sm font-medium">Status<select bind:value={form.aktif} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value={1}>Aktif</option><option value={0}>Nonaktif</option></select></label></div>
 		{/if}
-		<div class="mt-4 flex gap-2"><button class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Simpan</button><button type="button" onclick={() => formOpen = false} class="rounded-xl border border-line px-4 py-2.5 text-sm font-semibold text-ink">Batal</button></div>
-	</form>
+		{#if errorMessage}<p role="alert" class="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{errorMessage}</p>{/if}
+		<div class="mt-4 flex justify-end gap-2"><button type="button" onclick={() => formOpen = false} class="rounded-xl border border-line px-4 py-2.5 text-sm font-semibold text-ink">Batal</button><button class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white">Simpan</button></div>
+	</form></div>
 {/if}
 
 {#if ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
+	{#if module !== 'kelompok' || groupView === 'kelompok'}
 	<section class="rounded-2xl border border-line bg-white">
-		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"><div><h3 class="font-semibold text-ink">Daftar {activeTitle}</h3><p class="mt-1 text-xs text-muted">{filteredRows.length} data</p></div><input bind:value={search} placeholder="Cari nama, kode, atau kelas…" class="w-full max-w-sm rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-leaf" /></div>
-		<div class="overflow-x-auto"><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each visibleRows as row}<tr class={module === 'santri' && !rolingBulanIni(row) ? 'bg-rose-50' : 'hover:bg-cream/70'}>{#each columns() as column}<td class="max-w-64 px-4 py-3 text-ink">{cell(row, column[0])}</td>{/each}<td class="px-4 py-3"><div class="flex gap-2"><button onclick={() => { edit(row); if (module === 'santri') form._ada = true; }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Ubah</button>{#if module === 'asatidz' || module === 'staf'}<button onclick={() => ubahStatus(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</button><button onclick={() => resetSandi(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Reset sandi</button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="px-4 py-12 text-center text-sm text-muted">{loading ? 'Memuat data…' : 'Belum ada data untuk ditampilkan.'}</td></tr>{/each}</tbody></table></div>
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"><div><h3 class="font-semibold text-ink">Daftar {activeTitle}</h3><p class="mt-1 text-xs text-muted">{filteredRows.length} data</p></div><input bind:value={search} oninput={() => santriPage = 1} placeholder="Cari nama, kode, atau kelas…" class="w-full max-w-sm rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-leaf" /></div>
+		<div class="overflow-x-auto"><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each tableRows as row}<tr class="hover:bg-cream/70">{#each columns() as column}<td class="max-w-64 px-4 py-3 text-ink">{cell(row, column[0])}</td>{/each}<td class="px-4 py-3"><div class="flex gap-2">{#if module === 'santri'}<button onclick={() => lihatRiwayat(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Riwayat</button>{/if}<button onclick={() => { edit(row); if (module === 'santri') form._ada = true; }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Ubah</button>{#if module === 'kelompok'}<button onclick={() => groupDialog = { type: 'pindah', nis: students.find((student) => student.kelompok_id === row.id)?.nis || '', target: row.id, sesuaikan: false }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Buka</button><button onclick={() => groupDialog = { type: 'alihkan', id: row.id, target: '', mulai: '', selesai: '', sesi: 'pagi,sore', alasan: '' }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Alihkan</button><button onclick={() => groupDialog = { type: 'bubar', id: row.id, alasan: '', pindahan: {} }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Bubarkan</button>{/if}{#if module === 'asatidz' || module === 'staf'}<button onclick={() => ubahStatus(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</button><button onclick={() => resetSandi(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Reset sandi</button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="px-4 py-12 text-center text-sm text-muted">{loading ? 'Memuat data…' : 'Belum ada data untuk ditampilkan.'}</td></tr>{/each}</tbody></table></div>
+		<div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {visibleRows.length ? (santriPage - 1) * santriPageSize + 1 : 0} - {Math.min(santriPage * santriPageSize, visibleRows.length)} dari {visibleRows.length} data</span><div class="flex items-center gap-2"><button type="button" disabled={santriPage <= 1} onclick={() => santriPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {santriPage} / {santriPageCount}</span><button type="button" disabled={santriPage >= santriPageCount} onclick={() => santriPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
-	{#if ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
-		<section class="mt-5 rounded-2xl border border-line bg-white p-5"><h3 class="font-semibold text-ink">Impor CSV</h3><p class="mt-1 text-sm text-muted">Tempel isi CSV untuk memeriksa baris sebelum disimpan.</p><textarea bind:value={importText} rows="5" class="mt-3 w-full rounded-xl border border-line p-3 font-mono text-xs outline-none focus:border-leaf" placeholder="Header CSV;baris data…"></textarea><div class="mt-3 flex flex-wrap gap-2"><button onclick={pratinjauImpor} class="rounded-xl border border-line px-4 py-2 text-sm font-semibold">Pratinjau</button>{#if importPreview}<button onclick={simpanImpor} class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white">Simpan baris valid</button>{/if}</div>{#if importPreview}<div class="mt-4 rounded-xl bg-cream p-4 text-sm"><p><strong>{importPreview.valid ?? 0}</strong> valid · <strong>{importPreview.galat ?? 0}</strong> galat</p><div class="mt-3 max-h-56 overflow-auto">{#each importPreview.baris || [] as item}<p class="border-b border-line py-2 text-xs">Baris {item.baris}: {item.nama || item.nis || item.kode || '—'} · {item.errors?.join(' ') || item.action || 'Siap'}</p>{/each}</div></div>{/if}</section>
 	{/if}
+
 {/if}
 
 {#if module === 'alihkan'}

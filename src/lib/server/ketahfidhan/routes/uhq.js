@@ -19,6 +19,7 @@ function detailUhq(id) {
     k.peserta = all(`SELECT up.*, s.nama, s.program, h.nilai_uhq, h.nilai_proses, h.gabungan, h.status
                        FROM uhq_peserta up JOIN santri s ON s.nis=up.nis
                        LEFT JOIN uhq_hasil h ON h.peserta_id=up.id WHERE up.uhq_kelompok_id=? ORDER BY s.nama`, [k.id]);
+    k.absensi = all('SELECT sesi, hadir, keterangan FROM uhq_absen_sesi WHERE uhq_kelompok_id=? ORDER BY sesi', [k.id]);
   }
   return { ...u, kelompok, evaluasi: all('SELECT * FROM uhq_evaluasi WHERE uhq_id=? ORDER BY hari', [id]) };
 }
@@ -126,6 +127,11 @@ uhqRouter.post('/peserta/:id/setoran', peran('sekretaris', 'operator', 'penguji'
   if (!peserta) return gagal(res, 404, 'Peserta tidak ditemukan.');
   const a = b.a || b.nilai || 'A', bb = b.b || b.nilai || 'A', c = b.c || b.nilai || 'A';
   for (const n of [a, bb, c]) if (!NILAI_HURUF[n]) return gagal(res, 400, `Nilai "${n}" tidak dikenal. Pilih A, B, atau C.`);
+  const halamanDari = b.halaman_dari ? targetKeHalaman(String(b.halaman_dari)) : null;
+  const halamanSampai = b.halaman_sampai ? targetKeHalaman(String(b.halaman_sampai)) : null;
+  if (b.halaman_dari && halamanDari === null) return gagal(res, 400, 'Halaman dari harus berformat JJ.HH.');
+  if (b.halaman_sampai && halamanSampai === null) return gagal(res, 400, 'Halaman sampai harus berformat JJ.HH.');
+  if (halamanDari !== null && halamanSampai !== null && halamanSampai < halamanDari) return gagal(res, 400, 'Halaman sampai harus sama atau sesudah halaman dari.');
   let nilaiRt = hitungRt({ a: NILAI_HURUF[a], b: NILAI_HURUF[bb], c: NILAI_HURUF[c] });
   const biasa = peserta.program === 'Biasa';
   const akhir = targetKeHalaman(peserta.target_akhir);
@@ -137,7 +143,7 @@ uhqRouter.post('/peserta/:id/setoran', peran('sekretaris', 'operator', 'penguji'
   const urut = (get('SELECT COALESCE(MAX(urut),0)+1 AS n FROM uhq_setoran WHERE peserta_id=?', [req.params.id])).n;
   const id = (run(`INSERT INTO uhq_setoran (peserta_id, sesi, jenis, nilai, a, b, c, rt, halaman_dari, halaman_sampai, urut, catatan, created_at)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [req.params.id, b.sesi, b.jenis || 'Ujian', huruf, a, bb, c, nilaiRt, b.halaman_dari || null, b.halaman_sampai || null, urut, b.catatan || null, now()])).lastInsertRowid;
+    [req.params.id, b.sesi, b.jenis || 'Ujian', huruf, a, bb, c, nilaiRt, halamanDari, halamanSampai, urut, b.catatan || null, now()])).lastInsertRowid;
   return sukses(res, { id: Number(id), rt: nilaiRt, nilai: huruf }, 'Setoran ujian tersimpan.');
 }));
 
@@ -149,10 +155,23 @@ uhqRouter.get('/:id/setoran', asyncHandler((req, res) => {
 
 uhqRouter.post('/:id/evaluasi', peran('sekretaris', 'mursyid', 'admin', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
-  if (!b.hari || !b.catatan) return gagal(res, 400, 'hari dan catatan wajib diisi.');
+  if (![1, 2, 3].includes(Number(b.hari)) || !b.catatan?.trim()) return gagal(res, 400, 'Pilih hari evaluasi 1, 2, atau 3 dan isi catatan.');
+  if (get('SELECT id FROM uhq_evaluasi WHERE uhq_id=? AND hari=?', [req.params.id, Number(b.hari)])) return gagal(res, 400, `Evaluasi hari ke-${b.hari} sudah diisi.`);
   run('INSERT INTO uhq_evaluasi (uhq_id, hari, catatan, oleh, created_at) VALUES (?, ?, ?, ?, ?)',
     [req.params.id, Number(b.hari), b.catatan, req.user.nama, now()]);
   return sukses(res, null, 'Evaluasi harian tersimpan.');
+}));
+
+uhqRouter.put('/kelompok/:id/absensi/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+  const { hadir, keterangan } = body(req);
+  const sesi = String(req.params.sesi).toUpperCase();
+  if (!['P', 'S', 'M'].includes(sesi)) return gagal(res, 400, 'Sesi harus P, S, atau M.');
+  if (!get('SELECT id FROM uhq_kelompok WHERE id=?', [req.params.id])) return gagal(res, 404, 'Kelompok UHQ tidak ditemukan.');
+  if (![0, 1, false, true].includes(hadir)) return gagal(res, 400, 'Status hadir harus hadir atau tidak hadir.');
+  run(`INSERT INTO uhq_absen_sesi (uhq_kelompok_id, sesi, hadir, keterangan) VALUES (?, ?, ?, ?)
+       ON CONFLICT(uhq_kelompok_id, sesi) DO UPDATE SET hadir=excluded.hadir, keterangan=excluded.keterangan`,
+    [req.params.id, sesi, hadir ? 1 : 0, keterangan || null]);
+  return sukses(res, null, 'Absensi UHQ tersimpan.');
 }));
 
 /** Hitung hasil UHQ peserta. */
@@ -163,10 +182,11 @@ uhqRouter.post('/:id/hitung', peran('sekretaris', 'admin', 'super_admin'), async
   transaksi(() => {
     for (const peserta of all(`SELECT up.*, s.program FROM uhq_peserta up JOIN santri s ON s.nis=up.nis
                                 JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id WHERE uk.uhq_id=?`, [u.id])) {
-      const setoran = all("SELECT rt FROM uhq_setoran WHERE peserta_id=? AND jenis='Ujian'", [peserta.id]);
+      const setoran = all("SELECT rt, halaman_sampai FROM uhq_setoran WHERE peserta_id=? AND jenis='Ujian'", [peserta.id]);
       const rata = setoran.length ? Math.round((setoran.reduce((a, s) => a + s.rt, 0) / setoran.length) * 100) / 100 : null;
       const akhir = targetKeHalaman(peserta.target_akhir);
-      const capai = akhir !== null; // disempurnakan dengan posisi setoran bila tersedia
+      const posisiTerakhir = setoran.reduce((posisi, item) => Math.max(posisi, Number(item.halaman_sampai) || 0), 0);
+      const capai = akhir !== null && posisiTerakhir >= akhir;
       const proses = get('SELECT nilai_proses FROM hasil_periode WHERE ref=? AND nis=? ORDER BY id DESC LIMIT 1', [u.periode_id, peserta.nis])?.nilai_proses ?? null;
       run(`INSERT INTO uhq_hasil (peserta_id, nilai_uhq, nilai_proses, gabungan, status, keterangan, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -185,6 +205,9 @@ uhqRouter.post('/:id/finalkan', peran('sekretaris', 'admin', 'super_admin'), asy
   const u = get('SELECT * FROM uhq WHERE id=?', [req.params.id]);
   if (!u) return gagal(res, 404, 'UHQ tidak ditemukan.');
   if (u.status === 'final') return gagal(res, 400, 'UHQ sudah Final.');
+  const evaluasi = all('SELECT hari FROM uhq_evaluasi WHERE uhq_id=?', [u.id]);
+  if (new Set(evaluasi.map((item) => Number(item.hari))).size !== 3 || ![1, 2, 3].every((hari) => evaluasi.some((item) => Number(item.hari) === hari)))
+    return gagal(res, 400, 'Isi evaluasi hari 1, 2, dan 3 sebelum UHQ difinalkan.');
   transaksi(() => {
     for (const peserta of all(`SELECT up.*, s.program FROM uhq_peserta up JOIN santri s ON s.nis=up.nis
                                 JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id WHERE uk.uhq_id=?`, [u.id])) {
