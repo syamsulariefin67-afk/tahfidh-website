@@ -303,7 +303,7 @@
 	.halaman { width:100%; min-width:0; min-height:0; padding-right:var(--ds-page-gutter, 24px); overflow:auto; scrollbar-gutter:stable; }
 	/* Halaman kalender pendidikan tampil penuh: lebar mengikuti layar dan scroll di area utama, bukan di dalam kartu halaman. */
 	.utama:has(> .konten > .halaman[data-halaman='tahun']) { overflow-x:hidden; overflow-y:auto; padding-right:var(--ds-page-gutter, 24px); }
-	.utama:has(> .konten > .halaman[data-halaman='tahun']) > .konten { flex:0 0 auto; min-height:auto; overflow:visible; max-width:none !important; }
+	.utama:has(> .konten > .halaman[data-halaman='tahun']) > .konten { flex:0 0 auto; min-height:auto; overflow:visible; }
 	.halaman[data-halaman='tahun'] { overflow:visible; scrollbar-gutter:auto; padding-right:0 !important; }
 	.halaman:has(> :global(.people-page)) { overflow:hidden; }
 	.halaman:has(> :global(section > .overflow-x-auto > table)),

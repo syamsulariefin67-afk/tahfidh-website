@@ -3,7 +3,8 @@
  * Shared sizing, spacing, typography, and component rules for every app page.
  */
 :root {
-	--ds-content-max: 1500px;
+	/* Semua halaman memakai lebar penuh area utama (tanpa batas 1500px). */
+	--ds-content-max: none;
 	--ds-page-gutter: 24px;
 	--ds-page-gutter-mobile: 16px;
 	--ds-topbar-height: 64px;
