@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
 	import type { PageProps } from './$types';
 	let { data }: PageProps = $props();
@@ -8,6 +9,15 @@
 	let repeat = $state('');
 	let errorMessage = $state('');
 	let loading = $state(false);
+	let temaLogo = $state<'terang' | 'gelap'>('terang');
+
+	onMount(() => {
+		try {
+			temaLogo = localStorage.getItem('ktf-tema') === 'gelap' ? 'gelap' : 'terang';
+		} catch {
+			temaLogo = 'terang';
+		}
+	});
 
 	async function simpan(event: SubmitEvent) {
 		event.preventDefault();
@@ -28,7 +38,7 @@
 <main class="login-wrap">
 	<div class="login-kartu">
 		<div class="brand">
-			<img src="/logo-kufi.png" alt="Logo Ketahfidhan" />
+			<img src={temaLogo === 'gelap' ? '/logo-kufi-putih.png' : '/logo-kufi.png'} alt="Logo Ketahfidhan" />
 			<div><h1>Ganti Sandi</h1><p class="sub">Halo, {data.nama || data.username}</p></div>
 		</div>
 		<div class="pesan info">Sandi awal wajib diganti sebelum membuka menu.</div>

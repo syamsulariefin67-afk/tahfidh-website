@@ -1,0 +1,781 @@
+/*
+ * Ketahfidhan Design System
+ * Shared sizing, spacing, typography, and component rules for every app page.
+ */
+:root {
+	--ds-content-max: 1500px;
+	--ds-page-gutter: 24px;
+	--ds-page-gutter-mobile: 16px;
+	--ds-topbar-height: 64px;
+	--ds-topbar-height-mobile: 58px;
+	--ds-sidebar-width: 228px;
+
+	--ds-space-1: 4px;
+	--ds-space-2: 8px;
+	--ds-space-3: 12px;
+	--ds-space-4: 16px;
+	--ds-space-5: 20px;
+	--ds-space-6: 24px;
+	--ds-section-gap: 16px;
+
+	--ds-font-page-title: 22px;
+	--ds-font-h1: 28px;
+	--ds-font-h2: 22px;
+	--ds-font-h3: 17px;
+	--ds-font-h4: 15px;
+	--ds-font-h5: 14px;
+	--ds-font-body: 13px;
+	--ds-font-label: 12px;
+	--ds-font-caption: 11px;
+	--ds-font-table: 12px;
+	--ds-font-table-head: 10px;
+
+	--ds-line-height-tight: 1.25;
+	--ds-line-height-body: 1.5;
+	--ds-line-height-control: 1.2;
+
+	--ds-control-height: 38px;
+	--ds-control-height-sm: 32px;
+	--ds-control-padding-x: 12px;
+	--ds-button-height-sm: 32px;
+	--ds-button-height-md: 36px;
+	--ds-button-height-lg: 42px;
+	--ds-button-padding-x: 12px;
+
+	--ds-table-header-height: 44px;
+	--ds-table-row-height: 52px;
+	--ds-table-cell-x: 12px;
+	--ds-table-cell-y: 5px;
+
+	--ds-radius-card: 12px;
+	--ds-radius-control: 8px;
+	--ds-radius-badge: 999px;
+	--ds-border: 1px solid var(--color-line);
+	--ds-card-shadow: var(--shadow-sm);
+	--ds-focus-ring: 0 0 0 3px rgb(0 153 51 / 0.14);
+	--ds-accent: #009933;
+	--ds-surface: var(--color-paper);
+	--ds-surface-raised: var(--color-cream);
+	--ds-text: var(--color-ink);
+	--ds-text-muted: var(--color-muted);
+}
+
+@media (max-width: 767px) {
+	:root {
+		--ds-section-gap: 12px;
+	}
+}
+
+@media (max-width: 640px) {
+	.halaman .master-filter-select {
+		min-width: min(154px, 42vw);
+	}
+
+	.halaman .master-filter-bar {
+		flex-wrap: wrap;
+	}
+
+	.halaman .master-table-toolbar {
+		flex-wrap: wrap;
+	}
+
+	.halaman .people-page .filters > select {
+		min-width: 145px;
+		flex: 1 1 145px;
+	}
+}
+
+/* Page frame, page headings, and the shared spacing scale. */
+.konten {
+	max-width: var(--ds-content-max) !important;
+	padding: var(--ds-space-5) 0 var(--ds-space-6) var(--ds-page-gutter) !important;
+}
+
+.halaman {
+	padding-right: var(--ds-page-gutter) !important;
+}
+
+.halaman > div.mb-5,
+.halaman > .people-page > .heading {
+	min-height: 0 !important;
+	margin: 0 0 var(--ds-section-gap) !important;
+	gap: var(--ds-space-3) !important;
+}
+
+.halaman > div.mb-5 h2,
+.halaman > .people-page > .heading h2 {
+	margin: 0 !important;
+	font-size: var(--ds-font-page-title) !important;
+	font-weight: 700 !important;
+	line-height: var(--ds-line-height-tight) !important;
+	letter-spacing: -0.025em;
+}
+
+.halaman > div.mb-5 p,
+.halaman > .people-page > .heading p {
+	margin-top: var(--ds-space-1) !important;
+	font-size: var(--ds-font-body) !important;
+	line-height: var(--ds-line-height-body) !important;
+}
+
+.halaman h1,
+.halaman h2,
+.halaman h3,
+.halaman h4,
+.halaman h5 {
+	line-height: var(--ds-line-height-tight);
+}
+
+.halaman .text-xs { font-size: var(--ds-font-caption) !important; }
+.halaman .text-sm { font-size: var(--ds-font-body) !important; }
+.halaman .text-base { font-size: 14px !important; }
+.halaman .text-lg { font-size: var(--ds-font-h3) !important; }
+.halaman .text-xl { font-size: var(--ds-font-h2) !important; }
+.halaman .text-2xl { font-size: 26px !important; }
+
+.halaman h1 { font-size: var(--ds-font-h1) !important; }
+.halaman h2 { font-size: var(--ds-font-h2) !important; }
+.halaman h3 { font-size: var(--ds-font-h3) !important; }
+.halaman h4 { font-size: var(--ds-font-h4) !important; }
+.halaman h5 { font-size: var(--ds-font-h5) !important; }
+
+.halaman .mb-4 { margin-bottom: var(--ds-space-4) !important; }
+.halaman .mb-5 { margin-bottom: var(--ds-space-5) !important; }
+.halaman .mt-4 { margin-top: var(--ds-space-4) !important; }
+.halaman .mt-5 { margin-top: var(--ds-space-5) !important; }
+.halaman .gap-2 { gap: var(--ds-space-2) !important; }
+.halaman .gap-3 { gap: var(--ds-space-3) !important; }
+.halaman .gap-4,
+.halaman .gap-5 { gap: var(--ds-space-4) !important; }
+
+/* App cards and panels share a border, corner, and padding scale. */
+.halaman :is(section, article, form)[class*='rounded-'][class*='border'][class~='p-3'],
+.halaman :is(section, article, form)[class*='rounded-'][class*='border'][class~='p-4'],
+.halaman :is(section, article, form)[class*='rounded-'][class*='border'][class~='p-5'],
+.halaman :is(section, article, form)[class*='rounded-'][class*='border'][class~='p-6'],
+.halaman :is(section, article, form)[class*='rounded-'][class*='border'][class~='p-8'],
+.halaman .home-card,
+.halaman .people-page .stat {
+	padding: var(--ds-space-4) !important;
+	border-radius: var(--ds-radius-card) !important;
+}
+
+.halaman .home-card {
+	margin-bottom: var(--ds-section-gap) !important;
+}
+
+.halaman .home-card .shortcuts {
+	gap: var(--ds-space-2) !important;
+}
+
+.halaman .stats,
+.halaman .people-page .stats {
+	gap: var(--ds-space-3) !important;
+	margin-bottom: var(--ds-section-gap) !important;
+}
+
+.halaman .people-page .filters {
+	gap: var(--ds-space-3) !important;
+	margin: 0 !important;
+	padding: var(--ds-space-3) var(--ds-space-4) !important;
+	border: 0 !important;
+	border-bottom: var(--ds-border) !important;
+	border-radius: 0 !important;
+	background: transparent !important;
+}
+
+.halaman .people-page .filters .search-field {
+	margin-left: auto;
+}
+
+.halaman .people-page .filters > select {
+	width: auto !important;
+	min-width: 160px;
+	flex: 0 0 180px;
+}
+
+.halaman[data-halaman='santri'],
+.halaman[data-halaman='kelompok'] {
+	display: flex !important;
+	flex-direction: column !important;
+	overflow: hidden !important;
+}
+
+.halaman .master-table-toolbar {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: var(--ds-space-2) !important;
+	padding: var(--ds-space-2) var(--ds-space-4) !important;
+}
+
+.halaman .master-filter-bar {
+	display: flex;
+	width: 100%;
+	align-items: center;
+	justify-content: flex-start;
+	gap: var(--ds-space-2) !important;
+}
+
+.halaman .master-filter-select {
+	box-sizing: border-box;
+	width: auto !important;
+	min-width: 168px;
+	max-width: 100%;
+}
+
+.halaman .master-filter-bar .search-field {
+	margin-left: auto;
+}
+
+.halaman > section.master-data-table {
+	flex: 1 1 0 !important;
+	min-height: 180px !important;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.halaman > section.master-data-table > .master-table-toolbar {
+	flex: 0 0 auto;
+}
+
+.halaman > section.master-data-table > .overflow-x-auto {
+	flex: 1 1 auto !important;
+	min-height: 0 !important;
+	overflow: auto;
+}
+
+.halaman > section.master-data-table > [data-paginasi] {
+	flex: 0 0 auto;
+}
+
+.halaman :is(section, article, form)[class*='rounded-'][class*='border'],
+.halaman .table-card,
+.halaman .home-card,
+.halaman .people-page .stat {
+	border-color: var(--color-line) !important;
+	border-radius: var(--ds-radius-card) !important;
+	box-shadow: var(--ds-card-shadow);
+}
+
+.halaman [class*='border-b'][class*='px-'] {
+	padding-right: var(--ds-space-4) !important;
+	padding-left: var(--ds-space-4) !important;
+}
+
+/* Native controls and component fields use one height, type scale, and focus. */
+.halaman :is(
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+	select,
+	textarea,
+	.field
+) {
+	box-sizing: border-box;
+	height: var(--ds-control-height) !important;
+	min-height: var(--ds-control-height) !important;
+	padding: 8px var(--ds-control-padding-x) !important;
+	border: var(--ds-border) !important;
+	border-radius: var(--ds-radius-control) !important;
+	font: inherit !important;
+	font-size: var(--ds-font-body) !important;
+	line-height: var(--ds-line-height-control) !important;
+}
+
+.halaman textarea,
+.halaman textarea.field {
+	height: auto !important;
+	min-height: 104px !important;
+	padding: 10px var(--ds-control-padding-x) !important;
+	line-height: var(--ds-line-height-body) !important;
+}
+
+.halaman input.month-input {
+	width: 160px !important;
+	min-width: 160px;
+	padding-right: 10px !important;
+	padding-left: 10px !important;
+}
+
+.halaman input[type='checkbox'],
+.halaman input[type='radio'] {
+	width: 16px;
+	height: 16px;
+	accent-color: var(--color-leaf);
+}
+
+.halaman label:not(:has(input[type='checkbox'])):not(:has(input[type='radio'])) {
+	font-size: var(--ds-font-label);
+	line-height: var(--ds-line-height-body);
+}
+
+.halaman label > :is(input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea) {
+	display: block;
+	width: 100%;
+	margin-top: var(--ds-space-1) !important;
+}
+
+.halaman .search-field {
+	display: inline-flex;
+	min-width: 36px;
+	align-items: center;
+	gap: var(--ds-space-2);
+}
+
+.halaman .search-field-trigger {
+	display: inline-grid !important;
+	width: var(--ds-control-height) !important;
+	min-width: var(--ds-control-height) !important;
+	height: var(--ds-control-height) !important;
+	min-height: var(--ds-control-height) !important;
+	place-items: center;
+	padding: 0 !important;
+	border: var(--ds-border) !important;
+	background: var(--color-paper) !important;
+	color: var(--color-leaf) !important;
+}
+
+.halaman .search-field-trigger:hover {
+	border-color: var(--color-leaf) !important;
+	color: var(--color-leaf) !important;
+}
+
+.halaman .search-field-trigger svg {
+	width: 18px;
+	height: 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+}
+
+.halaman .search-field > input {
+	box-sizing: border-box;
+	width: clamp(150px, 22vw, 260px) !important;
+	min-width: 0;
+	margin: 0 !important;
+}
+
+/* Legacy search inputs collapse to a magnifier and expand on focus. */
+.halaman :is(input[placeholder*='cari' i], input[aria-label*='cari' i]) {
+	box-sizing: border-box;
+	width: var(--ds-control-height) !important;
+	min-width: var(--ds-control-height) !important;
+	height: 36px !important;
+	padding: 0 !important;
+	border-radius: 0 !important;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23009933' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.8' cy='10.8' r='6.8'/%3E%3Cpath d='m16 16 4.2 4.2'/%3E%3C/svg%3E") !important;
+	background-position: center !important;
+	background-repeat: no-repeat !important;
+	background-size: 18px !important;
+	color: transparent !important;
+	caret-color: transparent;
+	cursor: pointer;
+	transition: width 180ms ease, background-color 140ms ease;
+}
+
+.halaman :is(input[placeholder*='cari' i], input[aria-label*='cari' i]):focus,
+.halaman :is(input[placeholder*='cari' i], input[aria-label*='cari' i]):not(:placeholder-shown) {
+	width: min(280px, 42vw) !important;
+	min-width: 180px !important;
+	padding: 8px var(--ds-control-padding-x) !important;
+	background-image: none !important;
+	color: var(--color-ink) !important;
+	caret-color: var(--color-leaf);
+	cursor: text;
+}
+
+.halaman label:has(> :is(input[placeholder*='cari' i], input[aria-label*='cari' i])) {
+	font-size: 0 !important;
+}
+
+.halaman .search-field input[placeholder*='cari' i] {
+	width: clamp(150px, 22vw, 260px) !important;
+	min-width: 0 !important;
+	height: var(--ds-control-height) !important;
+	padding: 8px var(--ds-control-padding-x) !important;
+	background-image: none !important;
+	color: var(--color-ink) !important;
+	caret-color: var(--color-leaf);
+	cursor: text;
+}
+
+.halaman :is(input, select, textarea):focus-visible {
+	outline: none;
+	border-color: var(--color-leaf) !important;
+	box-shadow: var(--ds-focus-ring) !important;
+}
+
+.halaman :is(input, select, textarea):disabled {
+	cursor: not-allowed;
+}
+
+/* Authentication screens share the same type and form-control tokens. */
+.login-page :is(h1),
+.login-wrap :is(h1) {
+	font-size: var(--ds-font-h1) !important;
+	line-height: var(--ds-line-height-tight) !important;
+}
+
+.login-page .login-card,
+.login-wrap .login-kartu {
+	border-radius: var(--ds-radius-card) !important;
+}
+
+.login-page .login-field {
+	height: var(--ds-control-height) !important;
+	border-radius: var(--ds-radius-control) !important;
+	padding-right: var(--ds-control-padding-x) !important;
+	padding-left: var(--ds-control-padding-x) !important;
+}
+
+.login-page .login-field input {
+	height: 100% !important;
+	min-height: 0 !important;
+	padding: 0 !important;
+	border: 0 !important;
+	border-radius: 0 !important;
+	font-size: var(--ds-font-body) !important;
+}
+
+.login-page .login-submit,
+.login-wrap button {
+	box-sizing: border-box;
+	height: var(--ds-button-height-md) !important;
+	min-height: var(--ds-button-height-md) !important;
+	padding: 8px var(--ds-button-padding-x) !important;
+	border-radius: 0 !important;
+	font-size: var(--ds-font-label) !important;
+	line-height: var(--ds-line-height-control) !important;
+}
+
+.login-wrap label {
+	font-size: var(--ds-font-label) !important;
+}
+
+.login-wrap input:not([type='checkbox']):not([type='radio']) {
+	box-sizing: border-box;
+	height: var(--ds-control-height) !important;
+	min-height: var(--ds-control-height) !important;
+	padding: 8px var(--ds-control-padding-x) !important;
+	border-radius: var(--ds-radius-control) !important;
+	font-size: var(--ds-font-body) !important;
+}
+
+/* Solid/secondary buttons and native actions follow the same size tiers.
+   The square button frame is intentional and matches the established app UI. */
+:where(.halaman button:not(.dialog-x):not(.close-message):not(.tabs button):not(table th button):not(.calendar-day):not(.month-nav):not(.search-field-trigger)),
+:where(.halaman .ui-button:not(.justify-start)) {
+	box-sizing: border-box;
+	height: var(--ds-button-height-md) !important;
+	min-height: var(--ds-button-height-md) !important;
+	padding: 8px var(--ds-button-padding-x) !important;
+	border-radius: 0 !important;
+	font-size: var(--ds-font-label) !important;
+	font-weight: 650;
+	line-height: var(--ds-line-height-control) !important;
+	white-space: nowrap;
+}
+
+.halaman [data-paginasi] button:not(.dialog-x):not(.close-message):not(.tabs button):not(table th button) {
+	height: var(--ds-button-height-sm) !important;
+	min-height: var(--ds-button-height-sm) !important;
+	padding: 6px 10px !important;
+	font-size: var(--ds-font-caption) !important;
+}
+
+.halaman :is(.ui-button--sm, .ui-button--md, .ui-button--lg),
+.halaman button.small {
+	height: var(--ds-button-height-md) !important;
+	min-height: var(--ds-button-height-md) !important;
+	padding: 8px var(--ds-button-padding-x) !important;
+	font-size: var(--ds-font-label) !important;
+}
+
+.halaman .tabs button {
+	box-sizing: border-box;
+	height: var(--ds-button-height-md) !important;
+	min-height: var(--ds-button-height-md) !important;
+	padding: 8px var(--ds-button-padding-x) !important;
+	font-size: var(--ds-font-label) !important;
+	line-height: var(--ds-line-height-control) !important;
+	white-space: nowrap;
+}
+
+.halaman .ui-button.justify-start {
+	height: auto !important;
+	min-height: var(--ds-button-height-md) !important;
+	white-space: normal;
+}
+
+.halaman button:focus-visible,
+.halaman a:focus-visible {
+	outline: 2px solid var(--color-leaf);
+	outline-offset: 2px;
+}
+
+/* One shared table density, alignment, border, header, and column rhythm. */
+.halaman table {
+	width: 100%;
+	border-collapse: collapse;
+	border-spacing: 0;
+	font-size: var(--ds-font-table) !important;
+	line-height: var(--ds-line-height-body);
+}
+
+.halaman table th,
+.halaman table td {
+	box-sizing: border-box;
+	height: var(--ds-table-row-height);
+	min-width: 88px;
+	padding: var(--ds-table-cell-y) var(--ds-table-cell-x) !important;
+	border-bottom: var(--ds-border);
+	font-size: var(--ds-font-table) !important;
+	line-height: var(--ds-line-height-body);
+	text-align: center !important;
+	vertical-align: middle !important;
+}
+
+.halaman table td {
+	white-space: nowrap;
+}
+
+.halaman table th,
+.halaman table td {
+	line-height: 1.35;
+}
+
+.halaman table td :is(strong, small, span) {
+	line-height: 1.25;
+}
+
+.halaman table td:has(.badge) {
+	white-space: nowrap;
+}
+
+.halaman table td .actions {
+	width: max-content;
+	flex-wrap: nowrap !important;
+}
+
+.halaman table td .badge {
+	vertical-align: middle;
+}
+
+.halaman table td span.mt-1,
+.halaman table td span.mt-1\.5 {
+	margin-top: 0 !important;
+}
+
+.halaman table thead tr,
+.halaman table th {
+	height: var(--ds-table-header-height);
+}
+
+.halaman table th {
+	background: var(--color-cream);
+	color: var(--color-muted);
+	font-size: var(--ds-font-table-head) !important;
+	font-weight: 700;
+	letter-spacing: 0.045em;
+	text-transform: uppercase;
+	white-space: normal;
+}
+
+.halaman table td:nth-child(2) {
+	width: 160px;
+	min-width: 160px;
+	text-align: left !important;
+}
+
+.halaman table :is(th, td):first-child { min-width: 100px; }
+.halaman table :is(th, td):nth-child(n + 3) { min-width: 96px; }
+
+.halaman table td:has(> strong),
+.halaman table td:has(> small),
+.halaman table td:has(> span.block) {
+	text-align: left !important;
+}
+
+.halaman table :is(.text-xs, .text-sm, .text-base) {
+	font-size: var(--ds-font-table) !important;
+}
+
+.halaman table tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+.halaman table tbody tr {
+	height: var(--ds-table-row-height) !important;
+}
+
+.halaman .table-scroll > table.penuh {
+	height: auto !important;
+	min-height: 0 !important;
+}
+
+.halaman > section:has([data-paginasi]) {
+	flex: 0 0 auto !important;
+	min-height: 0 !important;
+}
+
+.halaman section:has([data-paginasi]) > .overflow-x-auto {
+	flex: 0 0 auto !important;
+	min-height: 0 !important;
+}
+
+.halaman > section.master-data-table {
+	flex: 1 1 0 !important;
+	min-height: 180px !important;
+}
+
+.halaman > section.master-data-table > .overflow-x-auto {
+	flex: 1 1 auto !important;
+	min-height: 0 !important;
+	overflow: auto;
+}
+
+.halaman table td.p-8 {
+	padding-top: var(--ds-table-cell-y) !important;
+	padding-bottom: var(--ds-table-cell-y) !important;
+}
+
+.halaman table th button {
+	min-height: 0 !important;
+	padding: 0 !important;
+	border: 0;
+	background: transparent;
+	font-size: inherit !important;
+}
+
+/* Pagination and badges use shared compact dimensions. */
+.halaman [data-paginasi] {
+	box-sizing: border-box;
+	min-height: 44px;
+	padding: var(--ds-space-2) var(--ds-space-3) !important;
+	gap: var(--ds-space-2);
+	border-top: var(--ds-border);
+	font-size: var(--ds-font-caption) !important;
+	line-height: var(--ds-line-height-body);
+}
+
+.halaman [data-paginasi] :is(span, .muted) {
+	font-size: var(--ds-font-caption) !important;
+	line-height: var(--ds-line-height-body);
+}
+
+.halaman [data-paginasi] > div > button + span {
+	display: inline-flex;
+	min-height: var(--ds-button-height-sm);
+	align-items: center;
+	justify-content: center;
+	padding: 6px 10px;
+	background: #009933;
+	color: #ffffff !important;
+	font-weight: 700;
+}
+
+.halaman[data-halaman='alihkan'] section.mb-4 [data-paginasi] > span:first-child {
+	display: inline-flex;
+	min-height: var(--ds-button-height-sm);
+	align-items: center;
+	padding: 6px 10px;
+	background: #009933;
+	color: #ffffff !important;
+	font-weight: 700;
+}
+
+.halaman span[class*='rounded-full'],
+.halaman .badge {
+	box-sizing: border-box;
+	min-height: 22px;
+	padding: 3px 8px !important;
+	border-radius: var(--ds-radius-badge) !important;
+	font-size: var(--ds-font-caption) !important;
+	line-height: 1.2;
+}
+
+/* Modal widths remain purpose-specific; their surfaces and inner controls match. */
+.halaman :is(.dialog-panel, .modal) {
+	box-sizing: border-box;
+	padding: var(--ds-space-6) !important;
+	border: var(--ds-border) !important;
+	border-radius: var(--ds-radius-card) !important;
+}
+
+.halaman :is(.dialog-panel, .modal) h3 {
+	margin-top: 0;
+	font-size: var(--ds-font-h3) !important;
+	line-height: var(--ds-line-height-tight);
+}
+
+.halaman .dialog-panel > :is(form, div) {
+	gap: var(--ds-space-3);
+}
+
+@media (max-width: 767px) {
+	.konten {
+		padding: 14px 0 16px var(--ds-page-gutter-mobile) !important;
+	}
+
+	.halaman {
+		padding-right: var(--ds-page-gutter-mobile) !important;
+	}
+
+	.halaman :is(.dialog-panel, .modal) {
+		max-height: calc(100dvh - 32px);
+		padding: var(--ds-space-4) !important;
+	}
+
+	.halaman > div.mb-5 h2,
+	.halaman > .people-page > .heading h2 {
+		font-size: 20px !important;
+	}
+
+	.halaman [data-paginasi] {
+		align-items: flex-start;
+		flex-wrap: wrap;
+	}
+
+	.halaman > section.master-data-table {
+		flex: 1 1 0 !important;
+		min-height: 0 !important;
+	}
+
+	.halaman[data-halaman='santri'],
+	.halaman[data-halaman='kelompok'] {
+		overflow: hidden;
+	}
+
+	.halaman .people-page {
+		min-height: 0;
+		overflow: hidden !important;
+	}
+
+	.halaman .people-page .table-card {
+		flex: 1 1 0 !important;
+		min-height: 0 !important;
+	}
+
+	.halaman .people-page .table-scroll {
+		flex: 1 1 0 !important;
+		min-height: 0 !important;
+		overflow: auto;
+	}
+}
+
+@media (max-width: 640px) {
+	.halaman input.month-input {
+		width: 140px !important;
+		min-width: 140px;
+	}
+
+	.halaman .search-field > input {
+		width: min(190px, calc(100vw - 108px)) !important;
+	}
+
+	.halaman .people-page .filters > select {
+		min-width: 145px;
+		flex: 1 1 145px;
+	}
+}

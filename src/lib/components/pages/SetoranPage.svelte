@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
-	import { paginasiDinamis } from '#lib/actions/paginasi.js';
+	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
+	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
+	import Button from '../ui/Button.svelte';
 	let { user }: { user: { orang_id: string; peran: string[] } } = $props();
 
 	const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -11,7 +13,7 @@
 
 	let rows = $state<any[]>([]);
 	let page = $state(1);
-	let pageSize = $state(10);
+	let pageSize = $state(BARIS_PER_HALAMAN);
 	const pageRows = $derived(rows.slice((page - 1) * pageSize, page * pageSize));
 	const pageCount = $derived(Math.max(1, Math.ceil(rows.length / pageSize)));
 	let groups = $state<any[]>([]);
@@ -25,6 +27,7 @@
 	let errorMessage = $state('');
 	let notice = $state('');
 	let transfers = $state<any[]>([]);
+	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 	const mayChooseGroup = $derived(user.peran.some((role) => ['super_admin', 'admin', 'sekretaris'].includes(role)));
 	const ownGroupOnly = $derived(user.peran.includes('muhaffidh') && !mayChooseGroup);
 	const activeTransfer = $derived(transfers.find((item) => String(item.kelompok_id) === String(groupId) && item.status === 'Aktif' && item.mulai <= date && item.selesai >= date));
@@ -38,6 +41,7 @@
 	async function init() {
 		loading = true; errorMessage = '';
 		try {
+			void batasTahunAktif().then((batas) => { batasTanggal = batas; });
 			[groups, transfers] = await Promise.all([api('/master/kelompok'), api('/master/alihan').catch(() => [])]);
 			if (ownGroupOnly) groupId = String(groups.find((group) => String(group.muhaffidh_id) === String(user.orang_id) && Number(group.aktif) !== 0)?.id || '');
 			if (groupId) await muatSetoran();
@@ -155,7 +159,7 @@
 {#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
 <section class="mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2">
-	<label class="text-sm font-medium">Tanggal<input type="date" bind:value={date} onchange={muatSetoran} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
+	<label class="text-sm font-medium">Tanggal<input type="date" bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={muatSetoran} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
 	<label class="text-sm font-medium">Kelompok{#if ownGroupOnly}<span class="mt-1.5 block w-full rounded-xl border border-line bg-white px-3 py-2.5">{groups.find((group) => String(group.id) === groupId)?.nama || 'Kelompok Anda belum ditemukan'}</span>{:else}<select bind:value={groupId} onchange={muatSetoran} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih kelompok</option>{#each groups as group}<option value={group.id}>{group.nama || group.kode} — {group.nama_muhaffidh || '—'}</option>{/each}</select>{/if}</label>
 </section>
 
@@ -166,7 +170,7 @@
 {:else if incompleteStudents.length}
 	<section class="rounded-2xl border border-amber-200 bg-amber-50 p-5">
 		<div class="mb-4"><h3 class="font-semibold text-amber-950">Lengkapi data awal santri</h3><p class="mt-1 text-sm text-amber-900">Hafalan akhir dan roling awal wajib tersedia untuk seluruh anggota kelompok sebelum setoran harian bisa diinput. {incompleteStudents.length} santri belum lengkap.</p></div>
-		<div class="space-y-3">{#each incompleteStudents as student}<article class="rounded-xl border border-amber-200 bg-white p-4"><div class="flex flex-wrap items-start justify-between gap-3"><div><h4 class="font-semibold text-ink">{student.nama}</h4><p class="mt-1 text-xs text-muted">{student.nis} · {student.kelas}</p></div><button type="button" onclick={() => simpanDataAwal(student)} disabled={saving === student.nis || !!activeTransfer} class="rounded-lg bg-leaf px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saving === student.nis ? 'Menyimpan…' : 'Simpan data awal'}</button></div>
+		<div class="space-y-3">{#each incompleteStudents as student}<article class="rounded-xl border border-amber-200 bg-white p-4"><div class="flex flex-wrap items-start justify-between gap-3"><div><h4 class="font-semibold text-ink">{student.nama}</h4><p class="mt-1 text-xs text-muted">{student.nis} · {student.kelas}</p></div><Button size="sm" onclick={() => simpanDataAwal(student)} disabled={saving === student.nis || !!activeTransfer}>{saving === student.nis ? 'Menyimpan…' : 'Simpan data awal'}</Button></div>
 			<div class="mt-4 grid gap-3 md:grid-cols-2">
 				<div class="rounded-lg bg-cream p-3"><p class="mb-2 text-xs font-semibold text-muted">Hafalan akhir {Number(student.posisi_kini_k) ? `· ${formatPosisi(student.posisi_kini_k)}` : ''}</p>{#if !Number(student.posisi_kini_k)}<div class="grid grid-cols-2 gap-2"><label class="text-xs">Juz<select value={initialValue(student.nis, 'posisi_juz')} onchange={(event) => ubahInitial(student.nis, 'posisi_juz', event.currentTarget.value)} class="mt-1 w-full rounded-lg border border-line bg-white px-2 py-2"><option value="">Pilih juz</option>{#each Array.from({ length: 30 }, (_, index) => index + 1) as juz}<option value={juz}>{juz}</option>{/each}</select></label><label class="text-xs">Halaman<select value={initialValue(student.nis, 'posisi_hal')} onchange={(event) => ubahInitial(student.nis, 'posisi_hal', event.currentTarget.value)} class="mt-1 w-full rounded-lg border border-line bg-white px-2 py-2">{#each Array.from({ length: 20 }, (_, index) => index + 1) as halaman}<option value={halaman}>{halaman}</option>{/each}</select></label></div>{:else}<p class="text-sm font-medium text-ink">{formatPosisi(student.posisi_kini_k)}</p>{/if}</div>
 				<div class="rounded-lg bg-cream p-3"><p class="mb-2 text-xs font-semibold text-muted">Roling awal {Number(student.roling_posisi) ? `· ${formatPosisi(student.roling_posisi)}` : ''}</p>{#if !Number(student.roling_posisi)}<div class="grid grid-cols-2 gap-2"><label class="text-xs">Juz<select value={initialValue(student.nis, 'rolling_juz')} onchange={(event) => ubahInitial(student.nis, 'rolling_juz', event.currentTarget.value)} class="mt-1 w-full rounded-lg border border-line bg-white px-2 py-2"><option value="">Pilih juz</option>{#each Array.from({ length: 30 }, (_, index) => index + 1) as juz}<option value={juz}>{juz}</option>{/each}</select></label><label class="text-xs">Halaman<select value={initialValue(student.nis, 'rolling_hal')} onchange={(event) => ubahInitial(student.nis, 'rolling_hal', event.currentTarget.value)} class="mt-1 w-full rounded-lg border border-line bg-white px-2 py-2">{#each [1, 5, 10, 15, 20] as halaman}<option value={halaman}>{halaman}</option>{/each}</select></label></div>{:else}<p class="text-sm font-medium text-ink">{formatPosisi(student.roling_posisi)}</p>{/if}</div>
@@ -181,8 +185,8 @@
 		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
 			<div><h3 class="font-semibold text-ink">Daftar santri · {rows.length}</h3><p class="mt-1 text-xs text-muted">Sesi aktif: {availableSessions.map((s: any) => namaSesi(s.id)).join(', ')}. Satu tombol menyimpan seluruh sesi aktif.</p></div>
 			<div class="flex flex-wrap gap-2">
-				<button type="button" onclick={isiSemuaHadir} disabled={!!activeTransfer || !rows.length} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50">Semua hadir</button>
-				<button type="button" onclick={simpanHari} disabled={saving === 'hari' || !!activeTransfer || !rows.length || missingAttendance.length > 0} class="rounded-lg bg-leaf px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving === 'hari' ? 'Menyimpan…' : 'Simpan seluruh kelompok'}</button>
+				<Button type="button" variant="secondary" onclick={isiSemuaHadir} disabled={!!activeTransfer || !rows.length}>Semua hadir</Button>
+				<Button type="button" onclick={simpanHari} disabled={saving === 'hari' || !!activeTransfer || !rows.length || missingAttendance.length > 0}>{saving === 'hari' ? 'Menyimpan…' : 'Simpan seluruh kelompok'}</Button>
 			</div>
 		</div>
 		<div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: rows.length }}>
@@ -211,6 +215,6 @@
 				</tbody>
 			</table>
 		</div>
-		<div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Menampilkan {rows.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, rows.length)} dari {rows.length}</span><div class="flex items-center gap-2"><button type="button" disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {page}/{pageCount}</span><button type="button" disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
+		<div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Menampilkan {rows.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, rows.length)} dari {rows.length}</span><div class="flex items-center gap-2"><button type="button" disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {page}/{pageCount}</span><button type="button" disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
 {/if}

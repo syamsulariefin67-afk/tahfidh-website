@@ -208,6 +208,7 @@ CREATE TABLE IF NOT EXISTS sesi (
 CREATE TABLE IF NOT EXISTS setoran_harian (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   tanggal       VARCHAR(16) NOT NULL,
+  periode_id    VARCHAR(32) NULL,
   nis           VARCHAR(32) NOT NULL,
   kelompok_id   VARCHAR(32) NOT NULL,
   hadir_pagi    VARCHAR(4) NOT NULL DEFAULT 'H',
@@ -229,6 +230,7 @@ CREATE TABLE IF NOT EXISTS setoran_harian (
 CREATE TABLE IF NOT EXISTS roling (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   tanggal       VARCHAR(16) NOT NULL,
+  periode_id    VARCHAR(32) NULL,
   nis           VARCHAR(32) NOT NULL,
   mursyid_id    VARCHAR(16) NOT NULL,
   posisi_dari   INT NOT NULL,
@@ -282,6 +284,7 @@ CREATE TABLE IF NOT EXISTS penutupan_kelompok (
 
 CREATE TABLE IF NOT EXISTS koreksi_posisi (
   id            INT AUTO_INCREMENT PRIMARY KEY,
+  periode_id    VARCHAR(32) NULL,
   nis           VARCHAR(32) NOT NULL,
   posisi_lama   INT NOT NULL,
   posisi_baru   INT NOT NULL,

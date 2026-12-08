@@ -163,9 +163,17 @@ html {
 	padding: 8px 10px;
 	font-size: 9.5px;
 	line-height: 1.55;
+	text-align: center;
+	vertical-align: middle;
 }
 .halaman table td {
 	font-size: 11.5px;
+	text-align: center;
+	vertical-align: middle;
+}
+/* Kolom nama tetap rata kiri agar mudah dibaca. */
+.halaman table tbody td:nth-child(2) {
+	text-align: left;
 }
 
 /* Header halaman dan footer pagination seragam mengikuti menu Pengguna. */
@@ -203,6 +211,10 @@ html {
 	border-radius: 7px;
 	font-size: 11.5px;
 	line-height: 1.2;
+}
+.halaman button,
+.dialog-panel button {
+	border-radius: 0 !important;
 }
 
 /* Dialog: latar lembut, panel melayang, dan tombol silang seragam. */
@@ -263,6 +275,22 @@ html {
 	outline: 2px solid var(--color-leaf);
 	outline-offset: 2px;
 }
+.ui-button.filter-inactive,
+.santri-filter-program {
+	border-color: var(--color-leaf);
+	background: #009933;
+	color: #ffffff;
+}
+.ui-button.filter-active {
+	border-color: #007a29;
+	background: #007a29;
+	color: #ffffff;
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / .26);
+}
+.santri-filter-program option {
+	background: var(--color-paper);
+	color: var(--color-ink);
+}
 .dialog-x {
 	position: absolute !important;
 	top: 12px !important;
@@ -274,7 +302,7 @@ html {
 	height: 32px !important;
 	padding: 0 !important;
 	border: 1px solid var(--color-line) !important;
-	border-radius: 9px !important;
+	border-radius: 0 !important;
 	background: var(--color-paper) !important;
 	color: var(--color-muted) !important;
 	font-size: 18px !important;

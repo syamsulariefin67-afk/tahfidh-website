@@ -6,10 +6,39 @@ import { parseCsv, keCsv } from '../lib/data-induk.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
+import { midTerbuka } from './periode.js';
+import { galatTanggalTahunAjaran } from '../lib/tahun.js';
 
 export const uhqRouter = Router();
 const NILAI_HURUF = { A: 9, B: 7.5, C: 6 };
 const SESI_KE_ID = { P: 'pagi', S: 'sore', M: 'malam' };
+
+function periodeIdDariUhqRequest(req) {
+  if (req.path === '/') return body(req).periode_id;
+  let uhqId = req.params.id;
+  if (req.path.startsWith('/kelompok/')) {
+    uhqId = get('SELECT uhq_id FROM uhq_kelompok WHERE id=?', [req.params.id])?.uhq_id;
+  } else if (req.path.startsWith('/peserta/')) {
+    const peserta = get('SELECT uhq_kelompok_id FROM uhq_peserta WHERE id=?', [req.params.id]);
+    uhqId = peserta
+      ? get('SELECT uhq_id FROM uhq_kelompok WHERE id=?', [peserta.uhq_kelompok_id])?.uhq_id
+      : null;
+  } else if (req.path.startsWith('/hasil/')) {
+    const hasil = get('SELECT peserta_id FROM uhq_hasil WHERE id=?', [req.params.id]);
+    const peserta = hasil ? get('SELECT uhq_kelompok_id FROM uhq_peserta WHERE id=?', [hasil.peserta_id]) : null;
+    uhqId = peserta
+      ? get('SELECT uhq_id FROM uhq_kelompok WHERE id=?', [peserta.uhq_kelompok_id])?.uhq_id
+      : null;
+  }
+  return uhqId ? get('SELECT periode_id FROM uhq WHERE id=?', [uhqId])?.periode_id : null;
+}
+
+function wajibMidUhq(req, res, next) {
+  const periodeId = periodeIdDariUhqRequest(req);
+  if (!midTerbuka(periodeId))
+    return gagal(res, 409, 'Mid belum dibuka. Sesi dan kegiatan UHQ belum dapat dicatat.');
+  next();
+}
 
 function sesiUHQ(uhqId, tanggal) {
   const uhq = get('SELECT tanggal_mulai, tanggal_selesai FROM uhq WHERE id=?', [uhqId]);
@@ -77,16 +106,22 @@ uhqRouter.get('/:id/laporan', asyncHandler((req, res) => {
   return sukses(res, { tanggal, sesi_aktif: jadwal.sesi, kelompok, setoran });
 }));
 
-uhqRouter.post('/', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/', peran('sekretaris', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const b = body(req);
   if (!b.id || !b.periode_id || !b.nama) return gagal(res, 400, 'id, periode_id, dan nama wajib diisi.');
   if (get('SELECT id FROM uhq WHERE id = ?', [b.id])) return gagal(res, 400, 'ID UHQ sudah dipakai.');
+  const periode = get('SELECT tahun_id FROM periode WHERE id=?', [b.periode_id]);
+  const tahun = periode?.tahun_id ? get('SELECT * FROM tahun_ajaran WHERE id=?', [periode.tahun_id]) : null;
+  for (const tanggal of [b.tanggal_mulai, b.tanggal_selesai]) {
+    const galatTanggal = galatTanggalTahunAjaran(tahun, tanggal);
+    if (galatTanggal) return gagal(res, 400, galatTanggal);
+  }
   run('INSERT INTO uhq (id, periode_id, nama, tanggal_mulai, tanggal_selesai, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [b.id, b.periode_id, b.nama, b.tanggal_mulai || null, b.tanggal_selesai || null, 'persiapan', now(), now()]);
   return sukses(res, detailUhq(b.id), 'UHQ dibuat.');
 }));
 
-uhqRouter.post('/:id/kelompok', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/:id/kelompok', peran('sekretaris', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const b = body(req);
   if (!b.id || !b.kode) return gagal(res, 400, 'id dan kode wajib diisi.');
   if (!get('SELECT id FROM uhq WHERE id=?', [req.params.id])) return gagal(res, 404, 'UHQ tidak ditemukan.');
@@ -118,7 +153,7 @@ function tambahPeserta(kelompokId, item) {
     [kelompokId, item.nis, targetAwal, targetAkhir, pra, item.udzur ? 1 : 0]);
 }
 
-uhqRouter.post('/kelompok/:id/peserta', peran('sekretaris', 'operator', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/kelompok/:id/peserta', peran('sekretaris', 'operator', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const { nis } = body(req);
   if (!nis) return gagal(res, 400, 'nis wajib diisi.');
   transaksi(() => tambahPeserta(req.params.id, body(req)));
@@ -126,7 +161,7 @@ uhqRouter.post('/kelompok/:id/peserta', peran('sekretaris', 'operator', 'admin',
 }));
 
 /** Impor peserta dari CSV/Excel: `NIS;TargetAwal;TargetAkhir;PraUHQ;Udzur`. */
-uhqRouter.post('/kelompok/:id/peserta/import', peran('sekretaris', 'operator', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/kelompok/:id/peserta/import', peran('sekretaris', 'operator', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const { csv } = body(req);
   const baris = parseCsv(csv);
   if (baris.length < 2) return gagal(res, 400, 'CSV kosong.');
@@ -155,7 +190,7 @@ uhqRouter.post('/kelompok/:id/peserta/import', peran('sekretaris', 'operator', '
   });
 }));
 
-uhqRouter.put('/peserta/:id', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.put('/peserta/:id', peran('sekretaris', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const b = body(req);
   run('UPDATE uhq_peserta SET target_awal=?, target_akhir=?, pra_uhq=?, udzur=? WHERE id=?',
     [b.target_awal ?? null, b.target_akhir ?? null, b.pra_uhq ?? null, b.udzur ? 1 : 0, req.params.id]);
@@ -163,7 +198,7 @@ uhqRouter.put('/peserta/:id', peran('sekretaris', 'admin', 'super_admin'), async
 }));
 
 /** Setoran ujian P/S/M dengan tiga nilai A/B/C → Rt langsung. */
-uhqRouter.post('/peserta/:id/setoran', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/peserta/:id/setoran', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const b = body(req);
   if (!['P','S','M'].includes(b.sesi)) return gagal(res, 400, 'Sesi harus P, S, atau M.');
   const peserta = get('SELECT up.*, s.program FROM uhq_peserta up JOIN santri s ON s.nis=up.nis WHERE up.id=?', [req.params.id]);
@@ -201,7 +236,7 @@ uhqRouter.get('/:id/setoran', asyncHandler((req, res) => {
                             JOIN uhq_kelompok uk ON uk.id=up.uhq_kelompok_id WHERE uk.uhq_id=? ORDER BY s.nama, us.urut`, [req.params.id]));
 }));
 
-uhqRouter.post('/:id/evaluasi', peran('sekretaris', 'mursyid', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/:id/evaluasi', peran('sekretaris', 'mursyid', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const b = body(req);
   if (![1, 2, 3].includes(Number(b.hari)) || !b.catatan?.trim()) return gagal(res, 400, 'Pilih hari evaluasi 1, 2, atau 3 dan isi catatan.');
   if (get('SELECT id FROM uhq_evaluasi WHERE uhq_id=? AND hari=?', [req.params.id, Number(b.hari)])) return gagal(res, 400, `Evaluasi hari ke-${b.hari} sudah diisi.`);
@@ -226,12 +261,12 @@ function simpanAbsensi(req, res, tanggal, sesiParam) {
   return sukses(res, null, 'Absensi UHQ tersimpan.');
 }
 
-uhqRouter.put('/kelompok/:id/absensi/:tanggal/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.put('/kelompok/:id/absensi/:tanggal/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   return simpanAbsensi(req, res, req.params.tanggal, req.params.sesi);
 }));
 
 // Kompatibilitas dengan klien lama: catat absensi pada hari pertama UHQ.
-uhqRouter.put('/kelompok/:id/absensi/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.put('/kelompok/:id/absensi/:sesi', peran('sekretaris', 'operator', 'penguji', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const kelompok = get('SELECT uhq_id FROM uhq_kelompok WHERE id=?', [req.params.id]);
   if (!kelompok) return gagal(res, 404, 'Kelompok UHQ tidak ditemukan.');
   const uhq = get('SELECT tanggal_mulai FROM uhq WHERE id=?', [kelompok.uhq_id]);
@@ -239,7 +274,7 @@ uhqRouter.put('/kelompok/:id/absensi/:sesi', peran('sekretaris', 'operator', 'pe
 }));
 
 /** Hitung hasil UHQ peserta. */
-uhqRouter.post('/:id/hitung', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/:id/hitung', peran('sekretaris', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const u = get('SELECT * FROM uhq WHERE id=?', [req.params.id]);
   if (!u) return gagal(res, 404, 'UHQ tidak ditemukan.');
   let n = 0;
@@ -265,7 +300,7 @@ uhqRouter.post('/:id/hitung', peran('sekretaris', 'admin', 'super_admin'), async
 }));
 
 /** Finalkan: yang belum target → Tidak Lulus dengan nilai tetap; udzur → Ditunda. */
-uhqRouter.post('/:id/finalkan', peran('sekretaris', 'admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/:id/finalkan', peran('sekretaris', 'admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const u = get('SELECT * FROM uhq WHERE id=?', [req.params.id]);
   if (!u) return gagal(res, 404, 'UHQ tidak ditemukan.');
   if (u.status === 'final') return gagal(res, 400, 'UHQ sudah Final.');
@@ -290,7 +325,7 @@ uhqRouter.post('/:id/finalkan', peran('sekretaris', 'admin', 'super_admin'), asy
   return sukses(res, null, 'UHQ Final.');
 }));
 
-uhqRouter.post('/:id/buka-final', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.post('/:id/buka-final', peran('admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const alasan = body(req).alasan;
   if (!alasan?.trim()) return gagal(res, 400, 'Buka Final wajib beralasan.');
   run("UPDATE uhq SET status='persiapan', updated_at=? WHERE id=?", [now(), req.params.id]);
@@ -298,7 +333,7 @@ uhqRouter.post('/:id/buka-final', peran('admin', 'super_admin'), asyncHandler((r
   return sukses(res, null, 'Final dibuka.');
 }));
 
-uhqRouter.put('/hasil/:id', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+uhqRouter.put('/hasil/:id', peran('admin', 'super_admin'), wajibMidUhq, asyncHandler((req, res) => {
   const h = get('SELECT * FROM uhq_hasil WHERE id=?', [req.params.id]);
   if (!h) return gagal(res, 404, 'Hasil tidak ditemukan.');
   const alasan = body(req).alasan;

@@ -1,5 +1,6 @@
 ﻿<script lang="ts">
 	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
 	import './login.css';
 	let username = $state('');
@@ -9,6 +10,15 @@
 	let info = $state('');
 	let err = $state('');
 	let loading = $state(false);
+	let temaLogo = $state<'terang' | 'gelap'>('terang');
+
+	onMount(() => {
+		try {
+			temaLogo = localStorage.getItem('ktf-tema') === 'gelap' ? 'gelap' : 'terang';
+		} catch {
+			temaLogo = 'terang';
+		}
+	});
 
 	async function masuk(event: SubmitEvent) {
 		event.preventDefault();
@@ -28,6 +38,7 @@
 		}
 	}
 </script>
+
 <svelte:head><title>Masuk · Tahfidh App</title></svelte:head>
 
 <main class="login-page">
@@ -38,10 +49,10 @@
 	<section class="login-content" aria-labelledby="login-title">
 		<div class="login-card">
 			<div class="login-logo">
-				<img src="/logo-kufi.png" alt="Logo Ma'had Tahfidh Al-Qur'an Al-Amien" />
+				<img src={temaLogo === 'gelap' ? '/logo-kufi-putih.png' : '/logo-kufi.png'} alt="Logo Ma'had Tahfidh Al-Qur'an Al-Amien" />
 			</div>
 			<div class="login-heading">
-				<p class="login-kicker">PONDOK PESANTREN AL-AMIEN PRENDUAN</p>
+				<p class="login-kicker">MA'HAD TAHFIDH AL-QUR'AN</p>
 				<h1 id="login-title">Selamat datang</h1>
 				<p>Masuk ke akun Tahfidh App</p>
 			</div>
@@ -52,26 +63,69 @@
 			<form onsubmit={masuk}>
 				<label class="sr-only" for="login-username">Username</label>
 				<div class="login-field">
-					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" /></svg>
-					<input id="login-username" bind:value={username} placeholder="Username" autocomplete="username" required />
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" />
+					</svg>
+					<input
+						id="login-username"
+						bind:value={username}
+						placeholder="Username"
+						autocomplete="username"
+						required
+					/>
 				</div>
 
 				<label class="sr-only" for="login-password">Kata sandi</label>
 				<div class="login-field">
-					<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg>
-					<input id="login-password" type={lihat ? 'text' : 'password'} bind:value={password} placeholder="Kata sandi" autocomplete="current-password" required />
-					<button class="password-toggle" type="button" aria-label={lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} aria-pressed={lihat} onclick={() => (lihat = !lihat)}>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<rect x="4" y="10" width="16" height="11" rx="2" /><path
+							d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"
+						/>
+					</svg>
+					<input
+						id="login-password"
+						type={lihat ? 'text' : 'password'}
+						bind:value={password}
+						placeholder="Kata sandi"
+						autocomplete="current-password"
+						required
+					/>
+					<button
+						class="password-toggle"
+						type="button"
+						aria-label={lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+						aria-pressed={lihat}
+						onclick={() => (lihat = !lihat)}
+					>
 						{#if lihat}
-							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 10.7a2 2 0 0 0 2.7 2.7" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.9M6.2 6.3C3.5 8.2 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.8-.5" /></svg>
+							<svg viewBox="0 0 24 24" aria-hidden="true">
+								<path d="M3 3l18 18" /><path d="M10.6 10.7a2 2 0 0 0 2.7 2.7" /><path
+									d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.9M6.2 6.3C3.5 8.2 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.8-.5"
+								/>
+							</svg>
 						{:else}
-							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+							<svg viewBox="0 0 24 24" aria-hidden="true">
+								<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle
+									cx="12"
+									cy="12"
+									r="3"
+								/>
+							</svg>
 						{/if}
 					</button>
 				</div>
 
 				<div class="login-options">
-					<label class="remember-option"><input type="checkbox" bind:checked={ingat} /><span>Ingat saya</span></label>
-					<button type="button" class="text-action" onclick={() => (info = 'Hubungi Admin BMTK untuk bantuan akun atau reset kata sandi.')}>Lupa kata sandi?</button>
+					<label class="remember-option">
+						<input type="checkbox" bind:checked={ingat} /><span>Ingat saya</span>
+					</label>
+					<button
+						type="button"
+						class="text-action"
+						onclick={() => (info = 'Hubungi Admin BMTK untuk bantuan akun atau reset kata sandi.')}
+					>
+						Lupa kata sandi?
+					</button>
 				</div>
 
 				<button class="login-submit" disabled={loading}>{loading ? 'Memeriksa…' : 'Masuk'}</button>
@@ -79,14 +133,21 @@
 
 			<div class="login-help">
 				<span>Butuh bantuan?</span>
-				<button type="button" class="text-action" onclick={() => (info = 'Gunakan username dan kata sandi yang diberikan oleh pengelola Tahfidh App.')}>Panduan akses</button>
+				<button
+					type="button"
+					class="text-action"
+					onclick={() =>
+						(info = 'Gunakan username dan kata sandi yang diberikan oleh pengelola Tahfidh App.')}
+				>
+					Panduan akses
+				</button>
 			</div>
 		</div>
 
 		<footer class="login-footer">
-			<strong>Tahfidh App</strong><span>·</span><span>v0.0.1</span><span>·</span><span>Pondok Pesantren Al-Amien Prenduan</span>
+			<strong>Tahfidh App</strong><span>·</span><span>v0.0.1</span><span>·</span><span>
+				Pondok Pesantren Al-Amien Prenduan
+			</span>
 		</footer>
 	</section>
 </main>
-
-

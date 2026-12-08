@@ -10,6 +10,7 @@
 	let accountOpen = $state(false);
 	let errorMessage = $state('');
 	let tema = $state<'terang' | 'gelap'>('terang');
+	let mobileLayout = $state(false);
 	let openGroups = $state<string[]>(['Utama']);
 	let previousPath = $state('');
 
@@ -68,6 +69,7 @@
 	const can = (roles: string[]) => !roles.length || roles.some((role) => user.peran.includes(role) || (role === 'mudir' && user.peran.some((item) => item.startsWith('mudir'))));
 	const visibleGroups = $derived(groups.map((group) => ({ ...group, items: group.items.filter((item) => can(item.roles)) })).filter((group) => group.items.length));
 	const initials = $derived((user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
+	const sidebarExpanded = $derived(mobileLayout ? sidebarOpen : !sidebarCollapsed);
 
 	$effect(() => {
 		const pathname = page.url.pathname;
@@ -85,6 +87,15 @@
 			// Continue with the default theme if browser storage is unavailable.
 		}
 		applyTheme(tema);
+
+		const media = window.matchMedia('(max-width: 767px)');
+		const updateLayout = () => {
+			mobileLayout = media.matches;
+			if (!mobileLayout) sidebarOpen = false;
+		};
+		updateLayout();
+		media.addEventListener('change', updateLayout);
+		return () => media.removeEventListener('change', updateLayout);
 	});
 
 	function applyTheme(value: 'terang' | 'gelap') {
@@ -106,7 +117,7 @@
 	}
 
 	function toggleSidebar() {
-		if (window.matchMedia('(max-width: 767px)').matches) sidebarOpen = !sidebarOpen;
+		if (mobileLayout) sidebarOpen = !sidebarOpen;
 		else sidebarCollapsed = !sidebarCollapsed;
 	}
 
@@ -137,9 +148,11 @@
 <div class="shell">
 	<header class="topbar">
 		<div class="brand-area">
-			<button type="button" aria-label="Tampilkan atau sembunyikan navigasi" onclick={toggleSidebar} class="sidebar-toggle">☰</button>
+			<button type="button" aria-label="Tampilkan atau sembunyikan navigasi" aria-expanded={sidebarExpanded} onclick={toggleSidebar} class="sidebar-toggle" class:aktif={sidebarExpanded}>
+				<span class="garis"></span><span class="garis"></span><span class="garis"></span>
+			</button>
 			<a href="/app/beranda" class="brand-link">
-				<span class="brand-logo"><img src="/logo-kufi-putih.png" alt="" /></span>
+				<span class="brand-logo"><img src={tema === 'gelap' ? '/logo-kufi-putih.png' : '/logo-kufi.png'} alt="" /></span>
 				<span class="brand-copy"><strong>Sistem Ketahfidhan</strong><small>Ma'had Tahfidh Al-Qur'an</small></span>
 			</a>
 		</div>
@@ -241,38 +254,42 @@
 		.shell::before, .shell::after { animation:none; }
 		.shell::before { background-position:50% 50%; }
 	}
-	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:64px; padding:0 22px; background:#009933; border-bottom:1px solid rgb(0 76 25 / .25); box-shadow:0 2px 8px rgb(0 72 24 / .12); }
+	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:var(--ds-topbar-height, 64px); padding:0 22px; background:#ffffff; border-bottom:1px solid var(--color-line); box-shadow:0 2px 10px rgb(16 58 36 / .08); }
 	.brand-area,.brand-link { display:flex; align-items:center; }
 	.brand-area { gap:14px; min-width:0; }
-	.brand-link { gap:10px; text-decoration:none; color:#fff; }
+	.brand-link { gap:10px; text-decoration:none; color:#0b6b34; }
 	.brand-logo { display:grid; place-items:center; width:36px; height:36px; flex-shrink:0; overflow:hidden; background:transparent; }
 	.brand-logo img { width:34px; height:34px; object-fit:contain; }
 	.brand-copy strong,.brand-copy small { display:block; white-space:nowrap; }
-	.brand-copy strong { font-size:12.5px; font-weight:750; line-height:1.2; color:#fff; }
-	.brand-copy small { margin-top:2px; color:rgb(255 255 255 / .78); font-size:9.5px; }
-	.sidebar-toggle { display:grid; place-items:center; width:34px; height:34px; border:1px solid rgb(255 255 255 / .65); border-radius:8px; background:#fff; color:#087a35; font-size:16px; cursor:pointer; transition:background .15s,color .15s,transform .15s; }
-	.sidebar-toggle:hover { background:#effaf2; color:#005d26; transform:translateY(-1px); }
+	.brand-copy strong { font-size:12.5px; font-weight:750; line-height:1.2; color:#0a5c2e; }
+	.brand-copy small { margin-top:2px; color:#648072; font-size:9.5px; }
+	.sidebar-toggle { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; width:34px; height:34px; padding:0; border:0; border-radius:0; background:transparent; cursor:pointer; }
+ 	.sidebar-toggle .garis { display:block; width:19px; height:2px; background:var(--color-leaf); transition:transform .24s ease, opacity .18s ease, background .15s ease; }
+ 	.sidebar-toggle:hover .garis { background:var(--color-ember); }
+	.sidebar-toggle.aktif .garis:nth-child(1) { transform:translateY(6px) rotate(45deg); }
+	.sidebar-toggle.aktif .garis:nth-child(2) { opacity:0; transform:scaleX(.4); }
+	.sidebar-toggle.aktif .garis:nth-child(3) { transform:translateY(-6px) rotate(-45deg); }
 	.account-area { position:relative; }
-	.account-trigger { display:flex; align-items:center; gap:9px; padding:4px 7px 4px 4px; border:1px solid transparent; border-radius:10px; background:transparent; text-align:left; cursor:pointer; }
-	.account-trigger:hover,.account-trigger[aria-expanded='true'] { border-color:rgb(255 255 255 / .38); background:rgb(255 255 255 / .13); }
+	.account-trigger { display:flex; align-items:center; gap:9px; padding:4px 7px 4px 4px; border:1px solid transparent; border-radius:0; background:transparent; text-align:left; cursor:pointer; transition:background .15s,border-color .15s; }
+	.account-trigger:hover,.account-trigger[aria-expanded='true'] { border-color:#bfe3cb; background:#effaf2; }
 	.avatar { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:50%; background:var(--color-leaf); color:#fff; font-size:11px; font-weight:750; }
-	.account-trigger .avatar { border:2px solid rgb(255 255 255 / .85); background:#fff; color:#087a35; box-shadow:0 2px 7px rgb(0 66 23 / .2); }
+	.account-trigger .avatar { border:2px solid #ffffff; background:var(--color-leaf); color:#ffffff; box-shadow:0 2px 7px rgb(0 102 41 / .22); }
 	.account-copy strong,.account-copy small { display:block; max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-	.account-trigger .account-copy strong { color:#fff; font-size:11px; font-weight:650; }
-	.account-trigger .account-copy small { margin-top:1px; color:rgb(255 255 255 / .78); font-size:9.5px; }
-	.account-chevron { margin-left:3px; color:rgb(255 255 255 / .8); font-size:11px; }
+	.account-trigger .account-copy strong { color:#123c29; font-size:11px; font-weight:650; }
+	.account-trigger .account-copy small { margin-top:1px; color:#648072; font-size:9.5px; }
+	.account-chevron { margin-left:3px; color:#517566; font-size:11px; }
 	.account-menu { position:absolute; top:calc(100% + 9px); right:0; z-index:80; width:230px; padding:8px; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); box-shadow:0 12px 32px rgb(23 40 30 / .13); }
 	.account-menu-heading { display:flex; align-items:center; gap:9px; padding:7px; }
 	.account-menu-heading strong,.account-menu-heading small { display:block; max-width:155px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 	.account-menu-heading strong { color:var(--color-ink); font-size:11px; font-weight:650; }
 	.account-menu-heading small { margin-top:2px; color:var(--color-muted); font-size:10px; }
 	.menu-divider { height:1px; margin:5px 0; background:var(--color-line); }
-	.account-menu > button,.account-menu > a { display:flex; align-items:center; gap:9px; width:100%; padding:9px; border:0; border-radius:8px; background:transparent; color:var(--color-ink); text-align:left; text-decoration:none; font-size:11.5px; cursor:pointer; }
+	.account-menu > button,.account-menu > a { display:flex; align-items:center; gap:9px; width:100%; padding:9px; border:0; border-radius:0; background:transparent; color:var(--color-ink); text-align:left; text-decoration:none; font-size:11.5px; cursor:pointer; }
 	.account-menu > button:hover,.account-menu > a:hover { background:var(--color-cream); }
 	.account-menu > .logout-item { color:#c24459; }
 	.workspace { position:relative; z-index:1; display:flex; flex:1; min-height:0; overflow:hidden; }
 	.workspace-overlay { display:none; }
-	.sidebar { width:228px; flex:0 0 228px; display:flex; flex-direction:column; height:100%; overflow-x:hidden; overflow-y:auto; padding:8px 12px 14px; background:var(--color-paper); border-right:1px solid var(--color-line); color:var(--color-ink); z-index:50; transition:width .2s ease,flex-basis .2s ease,padding .2s ease,border .2s ease; }
+	.sidebar { width:var(--ds-sidebar-width, 228px); flex:0 0 var(--ds-sidebar-width, 228px); display:flex; flex-direction:column; height:100%; overflow-x:hidden; overflow-y:auto; padding:8px 12px 14px; background:var(--color-paper); border-right:1px solid var(--color-line); color:var(--color-ink); z-index:50; transition:width .2s ease,flex-basis .2s ease,padding .2s ease,border .2s ease; }
 	.sidebar.tersembunyi { width:0; flex-basis:0; padding-left:0; padding-right:0; border-right:0; }
 	.nav-group-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; padding:9px 9px 6px; border:0; background:transparent; color:var(--color-muted); text-align:left; font-size:9.5px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; cursor:pointer; }
 	.nav-group-toggle:hover { color:var(--color-leaf); }
@@ -282,8 +299,8 @@
 	.nav-icon { display:grid; place-items:center; width:20px; flex-shrink:0; color:var(--color-muted); font-size:14px; }
 	.nav-item.aktif .nav-icon { color:var(--color-leaf); }
 	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:transparent; }
-	.konten { width:100%; max-width:1500px; margin:0 auto; padding:20px 24px 24px; flex:1; min-height:0; display:flex; overflow:hidden; }
-	.halaman { width:100%; min-width:0; min-height:0; overflow:auto; }
+	.konten { width:100%; max-width:var(--ds-content-max, 1500px); margin:0 auto; padding:20px 0 24px var(--ds-page-gutter, 24px); flex:1; min-height:0; display:flex; overflow:hidden; }
+	.halaman { width:100%; min-width:0; min-height:0; padding-right:var(--ds-page-gutter, 24px); overflow:auto; scrollbar-gutter:stable; }
 	.halaman:has(> :global(.people-page)) { overflow:hidden; }
 	.halaman:has(> :global(section > .overflow-x-auto > table)),
 	.halaman:has(> :global(section.overflow-x-auto > table)) { display:flex; flex-direction:column; }
@@ -314,16 +331,30 @@
 			radial-gradient(ellipse 118% 100% at 100% 0%, rgb(49 175 97 / .39), transparent 76%);
 		background-size:160% 160%, 160% 160%;
 	}
-	:global(html[data-tema='gelap']) .topbar { background:#009933; }
+	:global(html[data-tema='gelap']) .topbar { background:#0e1d16; border-bottom-color:#1d392b; box-shadow:0 2px 10px rgb(0 0 0 / .3); }
+	:global(html[data-tema='gelap']) .brand-copy strong { color:#e8f7ed; }
+	:global(html[data-tema='gelap']) .brand-copy small { color:#9cb9a9; }
+ 	:global(html[data-tema='gelap']) .sidebar-toggle .garis { background:var(--color-leaf); }
+	:global(html[data-tema='gelap']) .account-trigger .account-copy strong { color:#eefaf2; }
+	:global(html[data-tema='gelap']) .account-trigger .account-copy small { color:#9cb9a9; }
+	:global(html[data-tema='gelap']) .account-chevron { color:#9cb9a9; }
+	:global(html[data-tema='gelap']) .account-trigger:hover,
+	:global(html[data-tema='gelap']) .account-trigger[aria-expanded='true'] { border-color:#2b5540; background:#16302430; }
+	:global(html[data-tema='gelap']) .nav-item.aktif { background:#0b1a11; color:#009933; }
+	:global(html[data-tema='gelap']) .nav-item.aktif .nav-icon { color:#009933; }
+	:global(html[data-tema='gelap']) .account-menu { border-color:var(--color-line); background:var(--color-paper); }
+	:global(html[data-tema='gelap']) .account-menu > button:hover,
+	:global(html[data-tema='gelap']) .account-menu > a:hover { background:var(--color-cream); }
 	@media (max-width:767px) {
-		.topbar { height:58px; padding:0 12px; }
+		.topbar { height:var(--ds-topbar-height-mobile, 58px); padding:0 12px; }
 		.brand-area { gap:8px; }
 		.brand-copy small { display:none; }
 		.account-copy { display:none; }
-		.sidebar { position:fixed; top:58px; bottom:0; left:0; width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; transform:translateX(-105%); transition:transform .2s ease; box-shadow:8px 0 28px rgb(20 35 27 / .08); }
+		.sidebar { position:fixed; top:var(--ds-topbar-height-mobile, 58px); bottom:0; left:0; width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; transform:translateX(-105%); transition:transform .2s ease; box-shadow:8px 0 28px rgb(20 35 27 / .08); }
 		.sidebar.tersembunyi { width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; border-right:1px solid var(--color-line); }
 		.sidebar.buka { transform:translateX(0); }
-		.workspace-overlay { position:fixed; inset:58px 0 0; z-index:45; display:block; border:0; background:rgb(10 25 17 / .25); }
-		.konten { padding:14px 16px; }
+		.workspace-overlay { position:fixed; inset:var(--ds-topbar-height-mobile, 58px) 0 0; z-index:45; display:block; border:0; background:rgb(10 25 17 / .25); }
+		.konten { padding:14px 0 16px var(--ds-page-gutter-mobile, 16px); }
+		.halaman { padding-right:var(--ds-page-gutter-mobile, 16px); }
 	}
 </style>

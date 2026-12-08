@@ -1,7 +1,8 @@
 import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log, getPengaturan } from '../db/index.js';
 import { kualitasRoling } from '../lib/grading.js';
-import { periodeTerkunci, periodeUntukTanggal } from './periode.js';
+import { midTerbuka, midTerbukaUntukTanggal, midUntukTanggal, periodeTerkunci, periodeUntukTanggal } from './periode.js';
+import { galatTanggalTahunAjaran } from '../lib/tahun.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
@@ -14,6 +15,26 @@ function bolehEditTanggalLama(tanggal, user) {
   if (user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return true;
   const periode = periodeUntukTanggal(tanggal);
   return periode?.jenis === 'mid' && periode?.status === 'terbuka';
+}
+
+function pesanMidBelumDibuka(tanggal) {
+  const midAktif = midTerbukaUntukTanggal(tanggal);
+  if (midAktif) {
+    const tahunAktif = get('SELECT * FROM tahun_ajaran WHERE id=?', [midAktif.tahun_id]);
+    return galatTanggalTahunAjaran(tahunAktif, tanggal);
+  }
+  const mid = midUntukTanggal(tanggal);
+  if (mid) {
+    const tahun = get('SELECT * FROM tahun_ajaran WHERE id=?', [mid.tahun_id]);
+    const galatTahun = galatTanggalTahunAjaran(tahun, tanggal);
+    if (galatTahun) return galatTahun;
+    if (mid.status === 'disetujui')
+      return `${mid.nama} sudah disetujui dan hanya dapat dilihat. Tidak ada input atau edit kegiatan.`;
+    if (mid.status === 'terkunci')
+      return `${mid.nama} sudah ditutup. Minta Admin/Super Admin membuka kunci dengan alasan untuk mengedit data.`;
+    return `${mid.nama} belum dibuka. Kegiatan belum dapat dicatat.`;
+  }
+  return `Tanggal ${tanggal} tidak berada di Mid mana pun. Selama tidak ada Mid yang dibuka, kegiatan tidak dapat dicatat.`;
 }
 
 function santriBelumDataAwal(kelompokId) {
@@ -72,6 +93,8 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
   const b = body(req);
   const { tanggal, kelompok_id, entries } = b;
   if (!tanggal || !kelompok_id || !Array.isArray(entries)) return gagal(res, 400, 'Tanggal, kelompok, dan daftar setoran wajib diisi.');
+  const pesanMid = pesanMidBelumDibuka(tanggal);
+  if (pesanMid) return gagal(res, 409, pesanMid);
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
   if (belumDataAwal.length) return gagal(res, 409, `Lengkapi hafalan akhir dan roling awal untuk semua santri kelompok terlebih dahulu. Belum lengkap: ${belumDataAwal.slice(0, 5).map((s) => s.nis).join(', ')}.`);
   const kunci = periodeTerkunci(tanggal);
@@ -102,13 +125,14 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
       return gagal(res, 400, `Format murajaah tidak valid untuk NIS ${e.nis}. Gunakan format Juz.Hal - Juz.Hal, contoh 1.01 - 1.05.`);
   }
   const atasNama = req.user.peran.includes('muhaffidh') ? req.user.nama : (b.dicatat_oleh || req.user.nama);
+  const periodeId = midTerbukaUntukTanggal(tanggal)?.id || null;
   transaksi(() => {
     for (const e of entries) {
-      run(`INSERT INTO setoran_harian (tanggal, nis, kelompok_id, hadir_pagi, hadir_sore, ziyadah, murajaah, dicatat_oleh, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(tanggal, nis) DO UPDATE SET hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore,
+      run(`INSERT INTO setoran_harian (tanggal, periode_id, nis, kelompok_id, hadir_pagi, hadir_sore, ziyadah, murajaah, dicatat_oleh, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(tanggal, nis) DO UPDATE SET periode_id=excluded.periode_id, hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore,
              ziyadah=excluded.ziyadah, murajaah=excluded.murajaah, dicatat_oleh=excluded.dicatat_oleh, updated_at=excluded.updated_at`,
-        [tanggal, e.nis, kelompok_id, e.hadir_pagi || 'H', e.hadir_sore || 'H', Number(e.ziyadah || 0),
+        [tanggal, periodeId, e.nis, kelompok_id, e.hadir_pagi || 'H', e.hadir_sore || 'H', Number(e.ziyadah || 0),
          e.murajaah || null, atasNama, now(), now()]);
     }
     log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${kelompok_id}`, aksi: 'simpan', detail: { jumlah: entries.length, oleh: atasNama }, oleh: req.user.username });
@@ -122,6 +146,8 @@ operasionalRouter.post('/setoran/satu', peran('muhaffidh', 'operator', 'sekretar
   const { tanggal, nis, kelompok_id, sesi, hadir, ziyadah, murajaah } = b;
   if (!tanggal || !nis || !kelompok_id || !['pagi', 'sore', 'malam'].includes(sesi))
     return gagal(res, 400, 'Tanggal, NIS, kelompok, dan sesi (pagi/sore/malam) wajib diisi.');
+  const pesanMid = pesanMidBelumDibuka(tanggal);
+  if (pesanMid) return gagal(res, 409, pesanMid);
   if (!get("SELECT nis FROM santri WHERE nis=? AND kelompok_id=? AND status='Aktif'", [nis, kelompok_id]))
     return gagal(res, 400, 'Santri aktif tidak ditemukan di kelompok yang dipilih.');
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
@@ -160,15 +186,16 @@ operasionalRouter.post('/setoran/satu', peran('muhaffidh', 'operator', 'sekretar
   const absenSore = sesi === 'sore' ? 1 : Number(ada?.absen_sore || 0);
   const absenMalam = sesi === 'malam' ? 1 : Number(ada?.absen_malam || 0);
   const oleh = req.user.nama;
+  const periodeId = midTerbukaUntukTanggal(tanggal)?.id || null;
   transaksi(() => {
-    run(`INSERT INTO setoran_harian (tanggal,nis,kelompok_id,hadir_pagi,hadir_sore,hadir_malam,ziyadah,ziyadah_pagi,ziyadah_sore,ziyadah_malam,murajaah,murajaah_pagi,murajaah_sore,murajaah_malam,absen_pagi,absen_sore,absen_malam,dicatat_oleh,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-         ON CONFLICT(tanggal, nis) DO UPDATE SET hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore, hadir_malam=excluded.hadir_malam,
+    run(`INSERT INTO setoran_harian (tanggal,periode_id,nis,kelompok_id,hadir_pagi,hadir_sore,hadir_malam,ziyadah,ziyadah_pagi,ziyadah_sore,ziyadah_malam,murajaah,murajaah_pagi,murajaah_sore,murajaah_malam,absen_pagi,absen_sore,absen_malam,dicatat_oleh,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(tanggal, nis) DO UPDATE SET periode_id=excluded.periode_id, hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore, hadir_malam=excluded.hadir_malam,
            ziyadah=excluded.ziyadah, ziyadah_pagi=excluded.ziyadah_pagi, ziyadah_sore=excluded.ziyadah_sore, ziyadah_malam=excluded.ziyadah_malam,
            murajaah=excluded.murajaah, murajaah_pagi=excluded.murajaah_pagi, murajaah_sore=excluded.murajaah_sore, murajaah_malam=excluded.murajaah_malam,
            absen_pagi=excluded.absen_pagi, absen_sore=excluded.absen_sore, absen_malam=excluded.absen_malam,
            dicatat_oleh=excluded.dicatat_oleh, updated_at=excluded.updated_at`,
-      [tanggal, nis, kelompok_id, pagi, sore, malam, ziTotal, ziPagi, ziSore, ziMalam, mur || null, murPagi, murSore, murMalam, absenPagi, absenSore, absenMalam, oleh, now(), now()]);
+      [tanggal, periodeId, nis, kelompok_id, pagi, sore, malam, ziTotal, ziPagi, ziSore, ziMalam, mur || null, murPagi, murSore, murMalam, absenPagi, absenSore, absenMalam, oleh, now(), now()]);
     // akumulasi ziyadah ke posisi hafalan santri
     if (delta !== 0) {
       run('UPDATE santri SET posisi_kini_k = GREATEST(0, COALESCE(posisi_kini_k,0) + ?), updated_at=? WHERE nis=?', [delta, now(), nis]);
@@ -184,6 +211,8 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
   const { tanggal, kelompok_id, entries } = b;
   if (!tanggal || !kelompok_id || !Array.isArray(entries) || !entries.length)
     return gagal(res, 400, 'Tanggal, kelompok, dan data seluruh santri wajib diisi.');
+  const pesanMid = pesanMidBelumDibuka(tanggal);
+  if (pesanMid) return gagal(res, 409, pesanMid);
   if (tanggal > new Date().toISOString().slice(0, 10)) return gagal(res, 400, 'Tanggal belum sampai.');
   const kunci = periodeTerkunci(tanggal);
   if (kunci) return gagal(res, 409, `Tanggal ${tanggal} berada di periode ${kunci.nama || kunci.id} yang ${kunci.status}. Entri ditolak.`);
@@ -222,6 +251,7 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
   }
 
   const oleh = req.user.peran.includes('muhaffidh') ? req.user.nama : (b.dicatat_oleh || req.user.nama);
+  const periodeId = midTerbukaUntukTanggal(tanggal)?.id || null;
   transaksi(() => {
     for (const entry of entries) {
       const ada = get('SELECT * FROM setoran_harian WHERE tanggal=? AND nis=?', [tanggal, entry.nis]);
@@ -231,14 +261,14 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
       const absen = Object.fromEntries(['pagi', 'sore', 'malam'].map((sesi) => [sesi, sesiAktif.includes(sesi) ? 1 : Number(ada?.[`absen_${sesi}`] || 0)]));
       const total = ziyadah.pagi + ziyadah.sore + ziyadah.malam;
       const delta = sesiAktif.reduce((sum, sesi) => sum + (ziyadah[sesi] - Number(ada?.[`ziyadah_${sesi}`] || 0)), 0);
-      run(`INSERT INTO setoran_harian (tanggal,nis,kelompok_id,hadir_pagi,hadir_sore,hadir_malam,ziyadah,ziyadah_pagi,ziyadah_sore,ziyadah_malam,murajaah,murajaah_pagi,murajaah_sore,murajaah_malam,absen_pagi,absen_sore,absen_malam,dicatat_oleh,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-           ON CONFLICT(tanggal,nis) DO UPDATE SET hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore, hadir_malam=excluded.hadir_malam,
+      run(`INSERT INTO setoran_harian (tanggal,periode_id,nis,kelompok_id,hadir_pagi,hadir_sore,hadir_malam,ziyadah,ziyadah_pagi,ziyadah_sore,ziyadah_malam,murajaah,murajaah_pagi,murajaah_sore,murajaah_malam,absen_pagi,absen_sore,absen_malam,dicatat_oleh,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(tanggal,nis) DO UPDATE SET periode_id=excluded.periode_id, hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore, hadir_malam=excluded.hadir_malam,
              ziyadah=excluded.ziyadah, ziyadah_pagi=excluded.ziyadah_pagi, ziyadah_sore=excluded.ziyadah_sore, ziyadah_malam=excluded.ziyadah_malam,
              murajaah=excluded.murajaah, murajaah_pagi=excluded.murajaah_pagi, murajaah_sore=excluded.murajaah_sore, murajaah_malam=excluded.murajaah_malam,
              absen_pagi=excluded.absen_pagi, absen_sore=excluded.absen_sore, absen_malam=excluded.absen_malam,
              dicatat_oleh=excluded.dicatat_oleh, updated_at=excluded.updated_at`,
-        [tanggal, entry.nis, kelompok_id, hadir.pagi, hadir.sore, hadir.malam, total, ziyadah.pagi, ziyadah.sore, ziyadah.malam,
+        [tanggal, periodeId, entry.nis, kelompok_id, hadir.pagi, hadir.sore, hadir.malam, total, ziyadah.pagi, ziyadah.sore, ziyadah.malam,
           murajaah.pagi || murajaah.sore || murajaah.malam, murajaah.pagi, murajaah.sore, murajaah.malam, absen.pagi, absen.sore, absen.malam, oleh, now(), now()]);
       if (delta) run('UPDATE santri SET posisi_kini_k=GREATEST(0,COALESCE(posisi_kini_k,0)+?), updated_at=? WHERE nis=?', [delta, now(), entry.nis]);
     }
@@ -253,6 +283,8 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
   const { tanggal, kelompok_id, sesi, entries } = b;
   if (!tanggal || !kelompok_id || !['pagi', 'sore', 'malam'].includes(sesi) || !Array.isArray(entries) || !entries.length)
     return gagal(res, 400, 'Tanggal, kelompok, sesi, dan data seluruh santri wajib diisi.');
+  const pesanMid = pesanMidBelumDibuka(tanggal);
+  if (pesanMid) return gagal(res, 409, pesanMid);
   const jadwal = get('SELECT * FROM kalender_efektif WHERE tanggal=?', [tanggal]);
   const sesiAktif = jadwal
     ? Number(jadwal.efektif) === 1 && Number(jadwal[`sesi_${sesi}`]) === 1
@@ -284,6 +316,7 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
     if (mur && !/^\d{1,2}\.\d{2}\s*-\s*\d{1,2}\.\d{2}$/.test(mur)) return gagal(res, 400, `Format murajaah tidak valid untuk NIS ${entry.nis}.`);
   }
   const oleh = req.user.peran.includes('muhaffidh') ? req.user.nama : (b.dicatat_oleh || req.user.nama);
+  const periodeId = midTerbukaUntukTanggal(tanggal)?.id || null;
   transaksi(() => {
     for (const entry of entries) {
       const ada = get('SELECT * FROM setoran_harian WHERE tanggal=? AND nis=?', [tanggal, entry.nis]);
@@ -293,14 +326,14 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
       const absen = Object.fromEntries(['pagi', 'sore', 'malam'].map((id) => [id, id === sesi ? 1 : Number(ada?.[`absen_${id}`] || 0)]));
       const total = ziyadah.pagi + ziyadah.sore + ziyadah.malam;
       const delta = ziyadah[sesi] - Number(ada?.[`ziyadah_${sesi}`] || 0);
-      run(`INSERT INTO setoran_harian (tanggal,nis,kelompok_id,hadir_pagi,hadir_sore,hadir_malam,ziyadah,ziyadah_pagi,ziyadah_sore,ziyadah_malam,murajaah,murajaah_pagi,murajaah_sore,murajaah_malam,absen_pagi,absen_sore,absen_malam,dicatat_oleh,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-           ON CONFLICT(tanggal,nis) DO UPDATE SET hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore, hadir_malam=excluded.hadir_malam,
+      run(`INSERT INTO setoran_harian (tanggal,periode_id,nis,kelompok_id,hadir_pagi,hadir_sore,hadir_malam,ziyadah,ziyadah_pagi,ziyadah_sore,ziyadah_malam,murajaah,murajaah_pagi,murajaah_sore,murajaah_malam,absen_pagi,absen_sore,absen_malam,dicatat_oleh,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(tanggal,nis) DO UPDATE SET periode_id=excluded.periode_id, hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore, hadir_malam=excluded.hadir_malam,
              ziyadah=excluded.ziyadah, ziyadah_pagi=excluded.ziyadah_pagi, ziyadah_sore=excluded.ziyadah_sore, ziyadah_malam=excluded.ziyadah_malam,
              murajaah=excluded.murajaah, murajaah_pagi=excluded.murajaah_pagi, murajaah_sore=excluded.murajaah_sore, murajaah_malam=excluded.murajaah_malam,
              absen_pagi=excluded.absen_pagi, absen_sore=excluded.absen_sore, absen_malam=excluded.absen_malam,
              dicatat_oleh=excluded.dicatat_oleh, updated_at=excluded.updated_at`,
-        [tanggal, entry.nis, kelompok_id, hadir.pagi, hadir.sore, hadir.malam, total, ziyadah.pagi, ziyadah.sore, ziyadah.malam,
+        [tanggal, periodeId, entry.nis, kelompok_id, hadir.pagi, hadir.sore, hadir.malam, total, ziyadah.pagi, ziyadah.sore, ziyadah.malam,
           murajaah[sesi], murajaah.pagi, murajaah.sore, murajaah.malam, absen.pagi, absen.sore, absen.malam, oleh, now(), now()]);
       if (delta) run('UPDATE santri SET posisi_kini_k=GREATEST(0,COALESCE(posisi_kini_k,0)+?), updated_at=? WHERE nis=?', [delta, now(), entry.nis]);
     }
@@ -336,14 +369,18 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
   const b = body(req);
   for (const k of ['nis','tanggal','posisi_dari','posisi_sampai','kelancaran','fashohah','tajwid'])
     if (b[k] === undefined || b[k] === '') return gagal(res, 400, `${k} wajib diisi.`);
+  const pesanMid = pesanMidBelumDibuka(b.tanggal);
+  if (pesanMid) return gagal(res, 409, pesanMid);
+  if (b.tanggal > new Date().toISOString().slice(0, 10)) return gagal(res, 400, 'Tanggal belum sampai.');
   const kunci = periodeTerkunci(b.tanggal);
   if (kunci) return gagal(res, 409, `Tanggal ${b.tanggal} berada di periode ${kunci.id} yang ${kunci.status}. Entri ditolak.`);
   const kualitas = kualitasRoling(b);
   if (kualitas === null) return gagal(res, 400, 'Nilai Kelancaran/Fashohah/Tajwid harus salah satu: Baik Sekali (9.9), Baik (8), Cukup (6), Kurang (4), Kurang Sekali (2).');
   const mursyidId = req.user.peran.includes('mursyid') ? req.user.orang_id : (b.mursyid_id || req.user.orang_id);
-  const id = (run(`INSERT INTO roling (tanggal, nis, mursyid_id, posisi_dari, posisi_sampai, bentuk, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, created_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [b.tanggal, b.nis, mursyidId, Number(b.posisi_dari), Number(b.posisi_sampai), b.bentuk || 'Maju',
+  const periodeId = midTerbukaUntukTanggal(b.tanggal)?.id || null;
+  const id = (run(`INSERT INTO roling (tanggal, periode_id, nis, mursyid_id, posisi_dari, posisi_sampai, bentuk, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [b.tanggal, periodeId, b.nis, mursyidId, Number(b.posisi_dari), Number(b.posisi_sampai), b.bentuk || 'Maju',
      b.hasil || null, b.kelancaran, b.fashohah, b.tajwid, kualitas, b.catatan || null, now()])).lastInsertRowid;
   // Posisi kini mengikuti roling terakhir (koreksi posisi masih terpisah).
   run('UPDATE santri SET updated_at = ? WHERE nis = ?', [now(), b.nis]);
@@ -401,6 +438,7 @@ operasionalRouter.get('/penilaian', asyncHandler((req, res) => {
 operasionalRouter.put('/penilaian', peran('muhaffidh', 'admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const { nis, periode_id, responsivitas, afektif } = body(req);
   if (!nis || !periode_id) return gagal(res, 400, 'nis dan periode_id wajib diisi.');
+  if (!midTerbuka(periode_id)) return gagal(res, 409, 'Mid belum dibuka. Penilaian belum dapat dicatat.');
   const rubrik = getPengaturan('rubrik', { responsivitas: [], afektif: [] });
   const Lengkap = (c, butir) => butir.length > 0 && butir.every((x) => c?.[x]);
   const lengkap = Lengkap(responsivitas, rubrik.responsivitas || []) && Lengkap(afektif, rubrik.afektif || []) ? 1 : 0;
@@ -423,6 +461,7 @@ operasionalRouter.get('/penutupan', asyncHandler((req, res) => {
 operasionalRouter.post('/penutupan/tutup', peran('muhaffidh', 'admin', 'super_admin'), asyncHandler((req, res) => {
   const { kelompok_id, periode_id } = body(req);
   if (!kelompok_id || !periode_id) return gagal(res, 400, 'kelompok_id dan periode_id wajib diisi.');
+  if (!midTerbuka(periode_id)) return gagal(res, 409, 'Mid belum dibuka. Penutupan kelompok belum dapat dicatat.');
   run(`INSERT INTO penutupan_kelompok (kelompok_id, periode_id, ditutup_oleh, ditutup_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(kelompok_id, periode_id) DO UPDATE SET ditutup_oleh=excluded.ditutup_oleh, ditutup_at=excluded.ditutup_at,
          dibuka_oleh=NULL, dibuka_at=NULL, alasan=NULL`, [kelompok_id, periode_id, req.user.nama, now()]);
@@ -433,6 +472,7 @@ operasionalRouter.post('/penutupan/tutup', peran('muhaffidh', 'admin', 'super_ad
 operasionalRouter.post('/penutupan/buka', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const { kelompok_id, periode_id, alasan } = body(req);
   if (!alasan?.trim()) return gagal(res, 400, 'Buka penutupan wajib beralasan.');
+  if (!midTerbuka(periode_id)) return gagal(res, 409, 'Mid belum dibuka. Penutupan kelompok belum dapat diubah.');
   run('UPDATE penutupan_kelompok SET dibuka_oleh=?, dibuka_at=?, alasan=? WHERE kelompok_id=? AND periode_id=?',
     [req.user.nama, now(), alasan, kelompok_id, periode_id]);
   log({ tabel: 'penutupan_kelompok', ref_id: `${kelompok_id}/${periode_id}`, aksi: 'buka', alasan, oleh: req.user.username });
@@ -447,17 +487,23 @@ operasionalRouter.get('/koreksi', asyncHandler((req, res) => {
 operasionalRouter.post('/koreksi', peran('admin', 'mursyid', 'muhaffidh', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const { nis, posisi_baru, alasan } = body(req);
   if (!nis || !posisi_baru || !alasan?.trim()) return gagal(res, 400, 'nis, posisi_baru, dan alasan wajib diisi.');
+  const hariIni = new Date().toISOString().slice(0, 10);
+  const pesanMid = pesanMidBelumDibuka(hariIni);
+  if (pesanMid) return gagal(res, 409, pesanMid);
   const s = get('SELECT nis FROM santri WHERE nis = ?', [nis]);
   if (!s) return gagal(res, 404, 'Santri tidak ditemukan.');
   const posisiLama = get('SELECT posisi_sampai FROM roling WHERE nis = ? ORDER BY tanggal DESC, id DESC LIMIT 1', [nis])?.posisi_sampai || 0;
-  const id = (run(`INSERT INTO koreksi_posisi (nis, posisi_lama, posisi_baru, alasan, diajukan_oleh, status, created_at)
-                  VALUES (?, ?, ?, ?, ?, 'diajukan', ?)`, [nis, posisiLama, Number(posisi_baru), alasan, req.user.nama, now()])).lastInsertRowid;
+  const periodeId = midTerbukaUntukTanggal(hariIni)?.id || null;
+  const id = (run(`INSERT INTO koreksi_posisi (periode_id, nis, posisi_lama, posisi_baru, alasan, diajukan_oleh, status, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, 'diajukan', ?)`, [periodeId, nis, posisiLama, Number(posisi_baru), alasan, req.user.nama, now()])).lastInsertRowid;
   return sukses(res, { id: Number(id) }, 'Koreksi diajukan; menunggu persetujuan orang lain.');
 }));
 
 operasionalRouter.post('/koreksi/:id/setujui', peran('admin', 'mursyid', 'muhaffidh', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const k = get('SELECT * FROM koreksi_posisi WHERE id = ?', [req.params.id]);
   if (!k) return gagal(res, 404, 'Koreksi tidak ditemukan.');
+  const pesanMid = pesanMidBelumDibuka(new Date().toISOString().slice(0, 10));
+  if (pesanMid) return gagal(res, 409, pesanMid);
   if (k.status !== 'diajukan') return gagal(res, 400, 'Koreksi sudah diproses.');
   if (k.diajukan_oleh === req.user.nama) return gagal(res, 403, 'Persetujuan harus oleh orang lain (empat mata).');
   transaksi(() => {

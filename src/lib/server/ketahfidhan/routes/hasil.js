@@ -9,6 +9,19 @@ import { peran } from '../middleware/auth.js';
 
 export const hasilRouter = Router();
 
+/**
+ * Filter aktivitas berdasarkan periode_id agar data Mid tidak tercampur.
+ * Baris lama yang belum memiliki periode_id tetap dicocokkan lewat rentang tanggal.
+ */
+function filterPeriode(alias, periodeIds, dari, sampai) {
+  if (!periodeIds?.length) return { sql: `${alias}.tanggal BETWEEN ? AND ?`, params: [dari, sampai] };
+  const slot = periodeIds.map(() => '?').join(',');
+  return {
+    sql: `(${alias}.periode_id IN (${slot}) OR (${alias}.periode_id IS NULL AND ${alias}.tanggal BETWEEN ? AND ?))`,
+    params: [...periodeIds, dari, sampai],
+  };
+}
+
 function rentangPeriode(p) {
   if (p.mids) {
     const refs = JSON.parse(p.mids);
@@ -44,11 +57,16 @@ hasilRouter.post('/hitung', peran('admin', 'sekretaris', 'super_admin'), asyncHa
   const targetDefault = aturan.target_default || { Biasa: 10, Takhassus: 20, MAK: 20 };
   const beef = { bobot, batas: aturan.batas, rubrik, target_default: targetDefault,
     mids: mids.map((m) => m.id), rentang: [dari, sampai] };
+  const refMid = mids.map((m) => m.id);
+  const filterSetoran = filterPeriode('setoran_harian', refMid, dari, sampai);
+  const filterRoling = filterPeriode('roling', refMid, dari, sampai);
+  const filterSh = filterPeriode('sh', refMid, dari, sampai);
   let dihitung = 0;
 
   transaksi(() => {
     for (const s of all("SELECT * FROM santri WHERE status = 'Aktif' ORDER BY nis")) {
-      const ziyadah = (get('SELECT COALESCE(SUM(ziyadah),0) AS n FROM setoran_harian WHERE nis=? AND tanggal BETWEEN ? AND ?', [s.nis, dari, sampai])).n;
+      const ziyadah = (get(`SELECT COALESCE(SUM(ziyadah),0) AS n FROM setoran_harian WHERE nis=? AND ${filterSetoran.sql}`,
+        [s.nis, ...filterSetoran.params])).n;
       const targetDefaultSantri = targetDefault[s.program] ?? 10;
       const target = p.jenis === 'semester'
         ? mids.reduce((jumlah, mid) => jumlah + (get('SELECT target FROM target_santri WHERE nis=? AND periode_id=?', [s.nis, mid.id])?.target ?? targetDefaultSantri), 0)
@@ -56,13 +74,13 @@ hasilRouter.post('/hitung', peran('admin', 'sekretaris', 'super_admin'), asyncHa
       const persen = target > 0 ? Math.round((ziyadah / target) * 10000) / 100 : null;
 
       // Kualitas: rata-rata roling aktif dalam rentang.
-      const roling = all('SELECT kualitas FROM roling WHERE nis=? AND tanggal BETWEEN ? AND ?', [s.nis, dari, sampai]);
+      const roling = all(`SELECT kualitas FROM roling WHERE nis=? AND ${filterRoling.sql}`, [s.nis, ...filterRoling.params]);
       const kualitas = roling.length ? Math.round((roling.reduce((a, r) => a + r.kualitas, 0) / roling.length) * 100) / 100 : null;
 
       // Konsistensi: sesi tercatat, alpha (A) saja yang dihitung.
       const setoran = all(`SELECT sh.hadir_pagi, sh.hadir_sore, ke.sesi_pagi, ke.sesi_sore
                              FROM setoran_harian sh LEFT JOIN kalender_efektif ke ON ke.tanggal=sh.tanggal
-                            WHERE sh.nis=? AND sh.tanggal BETWEEN ? AND ?`, [s.nis, dari, sampai]);
+                            WHERE sh.nis=? AND ${filterSh.sql}`, [s.nis, ...filterSh.params]);
       let sesi = 0, alpha = 0;
       for (const x of setoran) {
         for (const [kode, aktif] of [[x.hadir_pagi, x.sesi_pagi], [x.hadir_sore, x.sesi_sore]]) {
@@ -250,12 +268,12 @@ hasilRouter.get('/evaluasi', asyncHandler((req, res) => {
   const { nis, periode_id } = req.query;
   if (!nis) return gagal(res, 400, 'nis wajib diisi.');
   const p = periode_id ? get('SELECT * FROM periode WHERE id=?', [periode_id]) : null;
-  const dari = p?.tanggal_mulai || '2000-01-01';
-  const sampai = p?.tanggal_selesai || '2100-01-01';
+  const rentang = p ? rentangPeriode(p) : { dari: '2000-01-01', sampai: '2100-01-01', mids: [] };
+  const filterSetoran = filterPeriode('setoran_harian', rentang.mids.map((m) => m.id), rentang.dari, rentang.sampai);
   const tren = all(`SELECT substr(tanggal,1,7) AS bulan, SUM(ziyadah) AS ziyadah
-                      FROM setoran_harian WHERE nis=? AND tanggal BETWEEN ? AND ? GROUP BY bulan ORDER BY bulan`, [nis, dari, sampai]);
+                      FROM setoran_harian WHERE nis=? AND ${filterSetoran.sql} GROUP BY bulan ORDER BY bulan`, [nis, ...filterSetoran.params]);
   const dimensi = get('SELECT * FROM hasil_periode WHERE nis=? AND ref=?', [nis, periode_id || '']);
-  const kehadiran = all('SELECT tanggal, hadir_pagi, hadir_sore FROM setoran_harian WHERE nis=? AND tanggal BETWEEN ? AND ? ORDER BY tanggal', [nis, dari, sampai]);
+  const kehadiran = all(`SELECT tanggal, hadir_pagi, hadir_sore FROM setoran_harian WHERE nis=? AND ${filterSetoran.sql} ORDER BY tanggal`, [nis, ...filterSetoran.params]);
   const predikat = all('SELECT predikat, COUNT(*) AS n FROM hasil_periode WHERE ref=? GROUP BY predikat', [periode_id || '']);
   return sukses(res, {
     tren, kehadiran, predikat,

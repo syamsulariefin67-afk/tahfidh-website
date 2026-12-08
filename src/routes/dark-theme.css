@@ -1,0 +1,436 @@
+/*
+ * Global dark theme overrides for classes and component-local surfaces that
+ * cannot inherit the shared color tokens directly.
+ */
+html[data-tema='gelap'] {
+	color-scheme: dark;
+	--color-leaf: #009933;
+	--color-ember: #007a29;
+	--color-paper: #101c16;
+	--color-cream: #17241c;
+	--color-sand: #0a1410;
+	--color-ink: #e9f1ec;
+	--color-muted: #a4b2a8;
+	--color-line: #2a3d31;
+	--shadow-sm: 0 1px 2px rgb(0 0 0 / 0.22);
+	--shadow-md: 0 2px 6px rgb(0 0 0 / 0.28), 0 10px 28px rgb(0 0 0 / 0.16);
+}
+
+html[data-tema='gelap'] body {
+	background: var(--color-sand);
+	color: var(--color-ink);
+}
+
+html[data-tema='gelap'] :is(.halaman, .login-wrap) {
+	color-scheme: dark;
+	color: var(--color-ink);
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-white, [class~='bg-white']) {
+	background-color: var(--color-paper) !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-cream, [class~='bg-cream'], .bg-sand, [class~='bg-sand']) {
+	background-color: var(--color-cream) !important;
+}
+
+html[data-tema='gelap'] .halaman [class~='bg-[#e5f5e9]'],
+html[data-tema='gelap'] .halaman [class~='bg-[#f2faf5]'],
+html[data-tema='gelap'] .halaman :is(.stat-icon, .shortcut-icon, .upload-icon) {
+	background-color: #163624 !important;
+	color: #8de5aa !important;
+}
+
+html[data-tema='gelap'] .halaman [class~='border-[#cce8d8]'] {
+	border-color: #315d43 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(
+	.bg-emerald-50, [class~='bg-emerald-50'], .bg-emerald-100, [class~='bg-emerald-100'],
+	.bg-lime-50, [class~='bg-lime-50']
+) {
+	background-color: #143021 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.text-emerald-700, [class~='text-emerald-700'], .text-emerald-800, [class~='text-emerald-800'], .text-leaf, [class~='text-leaf']) {
+	color: #91e3aa !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.border-emerald-200, [class~='border-emerald-200']) {
+	border-color: #2b5940 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-rose-50, [class~='bg-rose-50']) {
+	background-color: #2b191d !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-rose-100, [class~='bg-rose-100']) {
+	background-color: #3a2026 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-rose-500, [class~='bg-rose-500']) {
+	background-color: #a33b4c !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.border-rose-200, [class~='border-rose-200']) {
+	border-color: #60303a !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.text-rose-700, [class~='text-rose-700'], .text-rose-800, [class~='text-rose-800']) {
+	color: #ffb8c2 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-amber-50, [class~='bg-amber-50']) {
+	background-color: #302713 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-amber-100, [class~='bg-amber-100']) {
+	background-color: #3a2e16 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-amber-400, [class~='bg-amber-400']) {
+	background-color: #bd851e !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-amber-600, [class~='bg-amber-600']) {
+	background-color: #8a5a08 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.border-amber-200, [class~='border-amber-200']) {
+	border-color: #5a4722 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(
+	.text-amber-700, [class~='text-amber-700'], .text-amber-800, [class~='text-amber-800'],
+	.text-amber-900, [class~='text-amber-900'], .text-amber-950, [class~='text-amber-950']
+) {
+	color: #f0d48f !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.bg-sky-100, [class~='bg-sky-100']) {
+	background-color: #173144 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.text-sky-800, [class~='text-sky-800']) {
+	color: #a5d9fa !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.border-line, [class~='border-line'], .border-b, .border-t) {
+	border-color: var(--color-line) !important;
+}
+
+html[data-tema='gelap'] .halaman :is(input, select, textarea, .field) {
+	background-color: #101c16 !important;
+	color: var(--color-ink) !important;
+	border-color: #34493b !important;
+}
+
+html[data-tema='gelap'] .halaman :is(input, select, textarea)::placeholder {
+	color: #8d9f93 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(input, select, textarea):disabled {
+	background-color: #18251d !important;
+	color: #9aa99f !important;
+}
+
+html[data-tema='gelap'] .halaman .search-field .search-field-trigger {
+	background-color: #101c16 !important;
+	border: 1px solid #34493b !important;
+	color: #009933 !important;
+	box-shadow: none !important;
+}
+
+html[data-tema='gelap'] .halaman .search-field .search-field-trigger:hover {
+	background-color: #17271e !important;
+	border-color: #009933 !important;
+	color: #009933 !important;
+}
+
+html[data-tema='gelap'] .halaman table thead th {
+	background-color: #17251d !important;
+	color: #b7c4ba !important;
+}
+
+html[data-tema='gelap'] .halaman table tbody tr:hover {
+	background-color: #15271c !important;
+}
+
+html[data-tema='gelap'] .halaman .pagination-active,
+html[data-tema='gelap'] .halaman [data-paginasi] .pagination-active {
+	background: #009933 !important;
+	color: #ffffff !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.badge.green, .badge.blue, .badge.yellow, .badge.red) {
+	border-color: transparent !important;
+}
+
+html[data-tema='gelap'] .halaman .badge.green {
+	background: #163624 !important;
+	color: #9de7b4 !important;
+}
+
+html[data-tema='gelap'] .halaman .badge.blue {
+	background: #173144 !important;
+	color: #a5d9fa !important;
+}
+
+html[data-tema='gelap'] .halaman .badge.yellow {
+	background: #3a2e16 !important;
+	color: #f0d48f !important;
+}
+
+html[data-tema='gelap'] .halaman .badge.red {
+	background: #3a2026 !important;
+	color: #ffb8c2 !important;
+}
+
+html[data-tema='gelap'] .halaman .calendar-editor {
+	background: #101c16 !important;
+	border-color: var(--color-line) !important;
+}
+
+html[data-tema='gelap'] .halaman .calendar-day.effective {
+	background: #142a1d !important;
+	color: var(--color-ink) !important;
+}
+
+html[data-tema='gelap'] .halaman .calendar-day.manual {
+	background: #302713 !important;
+	color: #f0d48f !important;
+}
+
+html[data-tema='gelap'] .halaman .calendar-day:hover {
+	background: #1b3526 !important;
+	border-color: #3a664b !important;
+}
+
+html[data-tema='gelap'] .halaman .calendar-day-sessions i {
+	background: #244b33 !important;
+	color: #b8efca !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.calendar-day-holiday, .holiday-dot) {
+	color: #a4b2a8 !important;
+}
+
+html[data-tema='gelap'] .halaman .active-status {
+	background: #173a25 !important;
+	color: #a8e8bd !important;
+}
+
+html[data-tema='gelap'] .halaman .manual-status {
+	background: #3a2e16 !important;
+	color: #f0d48f !important;
+}
+
+html[data-tema='gelap'] .halaman .neutral-status {
+	background: var(--color-cream) !important;
+	color: var(--color-muted) !important;
+}
+
+html[data-tema='gelap'] .halaman .session-choice {
+	background: var(--color-paper) !important;
+	color: var(--color-ink) !important;
+	border-color: var(--color-line) !important;
+}
+
+html[data-tema='gelap'] .halaman .calendar-day.selected {
+	border-color: #009933 !important;
+	box-shadow: 0 0 0 1px #009933 !important;
+}
+
+/* CSS-local content on the people and import screens also uses theme tokens. */
+html[data-tema='gelap'] .halaman .people-page :is(.heading p, .muted, .stat-label, .akun-sel span) {
+	color: var(--color-muted) !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page :is(.filters, .tabs, .table-card, .stat, .chip, .credential-row, pre) {
+	border-color: var(--color-line) !important;
+	background-color: var(--color-paper) !important;
+	color: var(--color-ink) !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .tabs button:not(.active) {
+	color: var(--color-muted) !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .tabs button.active {
+	color: #70dc94 !important;
+	border-bottom-color: #009933 !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .badge.green {
+	background: #163624 !important;
+	color: #9de7b4 !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .badge.blue {
+	background: #173144 !important;
+	color: #a5d9fa !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .badge.yellow {
+	background: #3a2e16 !important;
+	color: #f0d48f !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .badge.red {
+	background: #3a2026 !important;
+	color: #ffb8c2 !important;
+}
+
+html[data-tema='gelap'] .halaman .dialog-panel,
+html[data-tema='gelap'] .halaman .modal {
+	background: #101c16 !important;
+	color: var(--color-ink) !important;
+	border-color: var(--color-line) !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.dialog-panel, .modal) .info {
+	background: #143021 !important;
+	color: #a5e8bc !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.dialog-panel, .modal) .error {
+	background: #321c20 !important;
+	color: #ffb8c2 !important;
+}
+
+html[data-tema='gelap'] .halaman :is(.format-box, .steps span) {
+	background: #17251d !important;
+	color: var(--color-muted) !important;
+	border-color: var(--color-line) !important;
+}
+
+html[data-tema='gelap'] .halaman .steps span.active {
+	background: #173a25 !important;
+	color: #a8e8bd !important;
+}
+
+html[data-tema='gelap'] .halaman .upload {
+	background: #14231b !important;
+	border-color: #34493b !important;
+	color: var(--color-ink) !important;
+}
+
+html[data-tema='gelap'] .halaman .upload:hover {
+	background: #173024 !important;
+	border-color: #009933 !important;
+}
+
+html[data-tema='gelap'] .halaman .stats > div {
+	background: #16241c !important;
+	border-color: var(--color-line) !important;
+}
+
+html[data-tema='gelap'] .halaman .stats > div span {
+	color: var(--color-muted) !important;
+}
+
+html[data-tema='gelap'] .halaman .home-card .shortcut:hover {
+	background: #17271e !important;
+	border-color: #34493b !important;
+}
+
+html[data-tema='gelap'] .halaman .home-card :is(.stat p, .shortcut small, .about) {
+	color: var(--color-muted) !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .message.info {
+	background: #143021 !important;
+	color: #a5e8bc !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .message.error {
+	background: #321c20 !important;
+	color: #ffb8c2 !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .chip {
+	background: #17251d !important;
+	color: var(--color-ink) !important;
+	border-color: var(--color-line) !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .chip.selected {
+	border-color: #009933 !important;
+}
+
+html[data-tema='gelap'] .halaman .people-page .filters input,
+html[data-tema='gelap'] .halaman .people-page .filters select,
+html[data-tema='gelap'] .halaman .people-page .form-grid input,
+html[data-tema='gelap'] .halaman .people-page .form-grid select {
+	background: #101c16 !important;
+	color: var(--color-ink) !important;
+	border-color: #34493b !important;
+}
+
+html[data-tema='gelap'] .halaman .format-head span,
+html[data-tema='gelap'] .halaman .hint,
+html[data-tema='gelap'] .halaman .muted {
+	color: var(--color-muted) !important;
+}
+
+html[data-tema='gelap'] .login-wrap {
+	background: #0a1410 !important;
+	color: var(--color-ink) !important;
+}
+
+html[data-tema='gelap'] .login-wrap .login-kartu {
+	background: #101c16 !important;
+	border-color: var(--color-line) !important;
+	color: var(--color-ink) !important;
+	box-shadow: 0 18px 48px rgb(0 0 0 / 0.3) !important;
+}
+
+html[data-tema='gelap'] .login-wrap :is(h1, label, .sub, .hint) {
+	color: var(--color-ink) !important;
+}
+
+html[data-tema='gelap'] .login-wrap .pesan.info {
+	background: #143021 !important;
+	color: #a5e8bc !important;
+}
+
+html[data-tema='gelap'] .login-wrap .pesan.galat {
+	background: #321c20 !important;
+	color: #ffb8c2 !important;
+}
+
+html[data-tema='gelap'] .login-page {
+	background: linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%) !important;
+}
+
+html[data-tema='gelap'] .login-card {
+	background: rgb(8 20 14 / 0.62) !important;
+	border-color: rgb(255 255 255 / 0.14) !important;
+	box-shadow: 0 24px 70px rgb(0 0 0 / 0.38) !important;
+}
+
+html[data-tema='gelap'] .login-logo {
+	background: #0f1f16 !important;
+	border-color: rgb(255 255 255 / 0.22) !important;
+}
+
+html[data-tema='gelap'] .login-field {
+	background: rgb(5 18 13 / 0.55) !important;
+	border-color: rgb(153 190 166 / 0.3) !important;
+}
+
+html[data-tema='gelap'] .login-field:focus-within {
+	background: rgb(6 28 18 / 0.75) !important;
+	border-color: #009933 !important;
+	box-shadow: 0 0 0 3px rgb(0 153 51 / 0.24) !important;
+}
+
+html[data-tema='gelap'] .login-submit {
+	background: #009933 !important;
+	border-color: #009933 !important;
+	color: #ffffff !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.halaman table tbody tr:hover { transition: none; }
+}

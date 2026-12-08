@@ -120,6 +120,25 @@ export function migrasi() {
 		pastikanKolom('setoran_harian', 'ziyadah_malam', 'INT NOT NULL DEFAULT 0');
 		pastikanKolom('setoran_harian', 'murajaah_malam', 'TEXT NULL');
 		pastikanKolom('setoran_harian', 'absen_malam', 'TINYINT NOT NULL DEFAULT 0');
+		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
+		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
+		pastikanKolom('koreksi_posisi', 'periode_id', 'VARCHAR(32) NULL');
+		// Lengkapi periode_id data lama berdasarkan rentang tanggal Mid yang memuatnya.
+		run(`UPDATE setoran_harian sh SET sh.periode_id = (
+			SELECT p.id FROM periode p WHERE p.jenis='mid' AND p.tanggal_mulai<>''
+				AND p.tanggal_mulai<=sh.tanggal AND (p.tanggal_selesai='' OR p.tanggal_selesai>=sh.tanggal)
+			ORDER BY p.urutan DESC LIMIT 1)
+			WHERE sh.periode_id IS NULL`);
+		run(`UPDATE roling r SET r.periode_id = (
+			SELECT p.id FROM periode p WHERE p.jenis='mid' AND p.tanggal_mulai<>''
+				AND p.tanggal_mulai<=r.tanggal AND (p.tanggal_selesai='' OR p.tanggal_selesai>=r.tanggal)
+			ORDER BY p.urutan DESC LIMIT 1)
+			WHERE r.periode_id IS NULL`);
+		run(`UPDATE koreksi_posisi k SET k.periode_id = (
+			SELECT p.id FROM periode p WHERE p.jenis='mid' AND p.tanggal_mulai<>''
+				AND p.tanggal_mulai<=LEFT(k.created_at,10) AND (p.tanggal_selesai='' OR p.tanggal_selesai>=LEFT(k.created_at,10))
+			ORDER BY p.urutan DESC LIMIT 1)
+			WHERE k.periode_id IS NULL`);
 		pastikanKolom('uhq_setoran', 'tanggal', "VARCHAR(10) NOT NULL DEFAULT ''");
 		pastikanKolom('uhq_absen_sesi', 'tanggal', "VARCHAR(10) NOT NULL DEFAULT ''");
 		run("UPDATE uhq_setoran SET tanggal=LEFT(created_at,10) WHERE tanggal=''");

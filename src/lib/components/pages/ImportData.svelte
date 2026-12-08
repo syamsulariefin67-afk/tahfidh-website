@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { api, unduhCsv } from '#lib/api.js';
+	import { BARIS_PER_HALAMAN } from '#lib/actions/paginasi.js';
+	import Button from '../ui/Button.svelte';
 	let { jenis, years, onclose, onsaved }: { jenis: string; years: any[]; onclose: () => void; onsaved: (result: any) => void } = $props();
 	let csv = $state('');
 	let tahun = $state(years.find((item) => item.status === 'Aktif')?.id || '');
 	let preview = $state<any>(null);
+	let previewPage = $state(1);
 	let previewKey = $state('');
 	let langkah = $state(1);
 	let busy = $state(false);
@@ -18,6 +21,8 @@
 	const info = orang ? 'Wajib ada NIA. NIA berasal dari data induk dan tidak dibuat sistem. NIA yang sudah ada akan memperbarui data; NIA baru akan membuat akun dengan sandi awal password123.' : otomatis ? 'Satu berkas Excel/CSV untuk semua. NIS baru ditambahkan sebagai santri baru; NIS yang sudah ada disinkronkan. Kelas boleh ditulis bebas tanpa mengikuti format tertentu. Baris tanpa kelompok ditandai belum dapat kelompok dan harus dimasukkan ke kelompok.' : jenis === 'baru' ? 'Untuk NIS yang belum pernah ada. NIS yang sudah terdaftar ditolak; status otomatis Aktif. Kelas bebas.' : jenis === 'naik' ? 'Untuk NIS yang sudah ada. Kelas/Program/Kategori boleh kosong untuk memakai data lama; NIS asing ditolak.' : jenis === 'kelompok' ? 'Kolom: Jenis;Kelas;Program;Muhaffidh;Mursyid;Wilayah. Muhaffidh/Mursyid dicocokkan berdasarkan nama.' : 'Kolom: NIS;Muhaffidh;Mursyid. Muhaffidh dicocokkan ke kelompok yang diasuhnya.';
 	const namaContoh = jenis === 'kelompok' ? 'contoh-impor-kelompok.csv' : jenis === 'penempatan' ? 'contoh-impor-penempatan.csv' : jenis === 'naik' ? 'contoh-impor-kenaikan.csv' : 'contoh-impor-santri.csv';
 	const columns = orang ? [['baris', 'Baris'], ['id', 'NIA'], ['nama', 'Nama'], ['peran', 'Peran'], ['status', 'Status']] : otomatis ? [['baris', 'Baris'], ['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas'], ['kelompok_nama', 'Kelompok']] : santri ? [['baris', 'Baris'], ['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas']] : jenis === 'kelompok' ? [['baris', 'Baris'], ['jenis', 'Jenis'], ['kelas', 'Kelas'], ['program', 'Program'], ['muhaffidh', 'Muhaffidh'], ['mursyid', 'Mursyid'], ['wilayah', 'Wilayah']] : [['baris', 'Baris'], ['nis', 'NIS'], ['muhaffidh', 'Muhaffidh'], ['mursyid', 'Mursyid']];
+	const previewRows = $derived((preview?.baris || []).slice((previewPage - 1) * BARIS_PER_HALAMAN, previewPage * BARIS_PER_HALAMAN));
+	const previewPageCount = $derived(Math.max(1, Math.ceil((preview?.baris?.length || 0) / BARIS_PER_HALAMAN)));
 	async function fileChange(event: Event) {
 		const file = (event.currentTarget as HTMLInputElement).files?.[0];
 		if (!file) return;
@@ -27,16 +32,17 @@
 				const XLSX = await import('xlsx');
 				const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
 				const sheet = workbook.Sheets[workbook.SheetNames[0]];
-				csv = XLSX.utils.sheet_to_csv(sheet, { FS: ';', blankrows: false });
+			csv = XLSX.utils.sheet_to_csv(sheet, { FS: ';', blankrows: false });
 			} else {
 				csv = await file.text();
 			}
 			preview = null;
+			previewPage = 1;
 		} catch (e) { error = e instanceof Error ? e.message : 'Berkas Excel belum dapat dibaca.'; }
 	}
 	async function copyTemplate() { try { await navigator.clipboard.writeText(template); } catch { error = 'Gagal menyalin template.'; } }
 	async function periksa() {
-		error = ''; busy = true;
+		error = ''; busy = true; previewPage = 1;
 		try { preview = await api(endpoint, { method: 'POST', body: { csv, simpan: false, mode: modeImpor, tahun_id: tahun } }); previewKey = JSON.stringify([csv, tahun]); if (orang) langkah = 2; }
 		catch (e) { error = e instanceof Error ? e.message : 'CSV belum dapat diperiksa.'; }
 		finally { busy = false; }
@@ -47,15 +53,14 @@
 		error = ''; busy = true;
 		try {
 			const result = await api(endpoint, { method: 'POST', body: { csv, simpan: true, mode: modeImpor, tahun_id: tahun } });
-			preview = result; previewKey = ''; onsaved(result);
+			preview = result; previewPage = 1; previewKey = ''; onsaved(result);
 			if (orang) langkah = 3; else if (!santri) onclose();
 		} catch (e) { error = e instanceof Error ? e.message : 'Impor belum dapat disimpan.'; }
 		finally { busy = false; }
 	}
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape') onclose(); }} />
-<div class="backdrop dialog-latar" role="presentation" onmousedown={(event) => { if (event.target === event.currentTarget) onclose(); }}>
+<div class="backdrop dialog-latar" role="presentation">
 	<div class="modal dialog-panel" role="dialog" aria-modal="true" aria-labelledby="import-title">
 		<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={onclose}>×</button>
 		<div class="dialog-head">
@@ -73,8 +78,8 @@
 					<div class="format-head">
 						<div><strong>Contoh format CSV</strong><span>Kelas boleh bebas — tidak harus mengikuti format aplikasi.</span></div>
 						<div class="actions">
-							<button type="button" class="secondary" onclick={copyTemplate}>Salin contoh</button>
-							<button type="button" class="secondary" onclick={() => unduhCsv(namaContoh, '\uFEFF' + template)}>⇩ Unduh contoh CSV</button>
+							<Button type="button" variant="secondary" size="sm" onclick={copyTemplate}>Salin contoh</Button>
+							<Button type="button" variant="secondary" size="sm" onclick={() => unduhCsv(namaContoh, '\uFEFF' + template)}>⇩ Unduh contoh CSV</Button>
 						</div>
 					</div>
 					<pre>{template}</pre>
@@ -86,16 +91,26 @@
 				<span><strong>Pilih berkas {santri ? 'Excel/CSV' : 'CSV'}</strong><small>{santri ? '.xlsx, .xls, atau .csv' : '.csv'}</small></span>
 				<input type="file" accept={santri ? '.xlsx,.xls,.csv,text/csv' : '.csv,text/csv'} aria-label="Pilih berkas Excel atau CSV" onchange={fileChange} />
 			</label>
-			<textarea bind:value={csv} aria-label="Isi CSV" class="field text" placeholder="Atau tempel isi CSV di sini…" oninput={() => preview = null}></textarea>
+			<textarea bind:value={csv} aria-label="Isi CSV" class="field text" placeholder="Atau tempel isi CSV di sini…" oninput={() => { preview = null; previewPage = 1; }}></textarea>
 		{/if}
 		{#if orang && langkah === 3}<div class="empty"><h3>{preview?.valid} baris disimpan</h3><p>{preview?.kredensial?.length || 0} akun baru dibuat dengan sandi awal password123.</p></div>{/if}
-		{#if !orang}<div class="footer"><button type="button" class="secondary" onclick={onclose}>Tutup</button><button type="button" onclick={periksa} disabled={busy}>Periksa</button>{#if preview}<button type="button" onclick={simpan} disabled={!preview.valid || busy || !previewKey}>{busy ? 'Menyimpan…' : `Simpan ${preview.valid} baris`}</button>{/if}{#if preview?.errorCsv}<button type="button" class="secondary" onclick={() => unduhCsv('galat-impor-santri.csv', preview.errorCsv)}>Unduh galat CSV</button>{/if}</div>{/if}
+		{#if !orang}<div class="footer"><Button type="button" onclick={periksa} disabled={busy}>Periksa</Button>{#if preview}<Button type="button" onclick={simpan} disabled={!preview.valid || busy || !previewKey}>{busy ? 'Menyimpan…' : `Simpan ${preview.valid} baris`}</Button>{/if}{#if preview?.errorCsv}<Button type="button" variant="secondary" onclick={() => unduhCsv('galat-impor-santri.csv', preview.errorCsv)}>Unduh galat CSV</Button>{/if}</div>{/if}
 		{#if preview && (!orang || langkah === 2)}
 			<div class="stats">{#each (otomatis ? [['Baris sah', preview.valid], ['Santri baru', preview.baru || 0], ['Disinkronkan', preview.diperbarui || 0], ['Belum dapat kelompok', preview.belumKelompok || 0], ['Bergalat', preview.galat]] : [[orang || santri ? 'Baris sah' : 'Valid', preview.valid], [orang ? 'Orang baru' : 'Baru', preview.baru || 0], ['Diperbarui', preview.diperbarui || 0], [orang || santri ? 'Bergalat' : 'Galat', preview.galat]]) as [label, value]}<div><span>{label}</span><strong>{value}</strong></div>{/each}</div>
-			<div class="table-wrap"><table><thead><tr>{#each columns as [, label]}<th>{label}</th>{/each}<th>Hasil</th></tr></thead><tbody>{#each preview.baris || [] as row}<tr>{#each columns as [key]}<td class:warning={key === 'kelompok_nama' && row.belum_kelompok}>{Array.isArray(row[key]) ? row[key].join(', ') : row[key] || (key === 'kelompok_nama' ? 'Belum dapat kelompok' : '—')}</td>{/each}<td class:invalid={row.errors?.length}>{row.errors?.length ? row.errors.join(' ') : row.action === 'new' ? 'Baru' : row.action === 'upd' ? (otomatis ? 'Disinkronkan' : 'Diperbarui') : row.action || 'Baru'}</td></tr>{/each}</tbody></table></div>
+			<div class="table-wrap"><table><thead><tr>{#each columns as [, label]}<th>{label}</th>{/each}<th>Hasil</th></tr></thead><tbody>{#each previewRows as row}<tr>{#each columns as [key]}<td class:warning={key === 'kelompok_nama' && row.belum_kelompok}>{Array.isArray(row[key]) ? row[key].join(', ') : row[key] || (key === 'kelompok_nama' ? 'Belum dapat kelompok' : '—')}</td>{/each}<td class:invalid={row.errors?.length}>{row.errors?.length ? row.errors.join(' ') : row.action === 'new' ? 'Baru' : row.action === 'upd' ? (otomatis ? 'Disinkronkan' : 'Diperbarui') : row.action || 'Baru'}</td></tr>{/each}</tbody></table></div>
+			{#if (preview.baris?.length || 0) > BARIS_PER_HALAMAN}
+				<div data-paginasi class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2">
+					<span>Menampilkan {(previewPage - 1) * BARIS_PER_HALAMAN + 1}–{Math.min(previewPage * BARIS_PER_HALAMAN, preview.baris.length)} dari {preview.baris.length} baris</span>
+					<div class="flex items-center gap-2">
+						<button type="button" disabled={previewPage <= 1} onclick={() => previewPage--}>Sebelumnya</button>
+						<span class="pagination-active" aria-current="page">Halaman {previewPage} / {previewPageCount}</span>
+						<button type="button" disabled={previewPage >= previewPageCount} onclick={() => previewPage++}>Berikutnya</button>
+					</div>
+				</div>
+			{/if}
 			{#if orang}<p class="muted">Baris bergalat tidak disimpan.</p>{/if}
 		{/if}
-		{#if orang}<div class="footer"><button type="button" class="secondary" onclick={onclose}>Tutup</button>{#if langkah === 2}<button type="button" class="secondary" onclick={() => langkah = 1}>‹ Kembali</button>{/if}{#if langkah === 1}<button type="button" onclick={periksa} disabled={busy}>Periksa</button>{:else if langkah === 2}<button type="button" onclick={simpan} disabled={!preview?.valid || busy}>{busy ? 'Menyimpan…' : `Simpan ${preview?.valid || 0} baris`}</button>{:else}<button type="button" onclick={onclose}>Selesai</button>{/if}</div>{/if}
+		{#if orang}<div class="footer">{#if langkah === 2}<Button type="button" variant="secondary" onclick={() => langkah = 1}>‹ Kembali</Button>{/if}{#if langkah === 1}<Button type="button" onclick={periksa} disabled={busy}>Periksa</Button>{:else if langkah === 2}<Button type="button" onclick={simpan} disabled={!preview?.valid || busy}>{busy ? 'Menyimpan…' : `Simpan ${preview?.valid || 0} baris`}</Button>{:else}<span class="muted">Impor selesai</span>{/if}</div>{/if}
 	</div>
 </div>
 

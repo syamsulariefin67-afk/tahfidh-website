@@ -3,7 +3,7 @@ import { all, get, run, now, transaksi, log } from '../db/index.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { getSesiConfig, sesiUntukTanggal, idSesiAktif, NAMA_HARI } from '../lib/sesi.js';
-import { tahunAktif } from '../lib/tahun.js';
+import { galatTanggalTahunAjaran, tahunAktif } from '../lib/tahun.js';
 
 export const periodeRouter = Router();
 const bisaTulis = (u) => u.peran.some((p) => ['admin', 'sekretaris', 'super_admin'].includes(p));
@@ -125,6 +125,11 @@ function bangkitSesi(p) {
   return n;
 }
 
+function validasiTahunAktifPeriode(p) {
+  const tahun = p?.tahun_id ? get('SELECT status,nama FROM tahun_ajaran WHERE id=?', [p.tahun_id]) : null;
+  return tahun?.status === 'Aktif' ? null : `Tahun ajaran ${tahun?.nama || ''} belum aktif. Tidak ada sesi atau kegiatan yang dapat dijalankan.`;
+}
+
 periodeRouter.get('/', asyncHandler((req, res) => {
   let sql = 'SELECT p.*, t.nama AS nama_tahun FROM periode p LEFT JOIN tahun_ajaran t ON t.id=p.tahun_id WHERE 1=1';
   const p = [];
@@ -160,11 +165,28 @@ periodeRouter.get('/:id', asyncHandler((req, res) => {
   return sukses(res, { ...p, aturan_beku: p.aturan_beku ? JSON.parse(p.aturan_beku) : null, mids: p.mids ? JSON.parse(p.mids) : null });
 }));
 
+function tahunDariPeriode(p) {
+  if (p?.tahun_id) return get('SELECT * FROM tahun_ajaran WHERE id=?', [p.tahun_id]);
+  if (p?.tahun_ajaran) return get('SELECT * FROM tahun_ajaran WHERE nama=?', [p.tahun_ajaran]);
+  return null;
+}
+
+function galatTanggalPeriode(p, ...daftarTanggal) {
+  const tahun = tahunDariPeriode(p);
+  for (const tanggal of daftarTanggal) {
+    const galat = galatTanggalTahunAjaran(tahun, tanggal);
+    if (galat) return galat;
+  }
+  return null;
+}
+
 periodeRouter.post('/', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
   for (const k of ['id', 'nama', 'jenis', 'tahun_ajaran'])
     if (!b[k]) return gagal(res, 400, `${k} wajib diisi.`);
   if (!['mid', 'semester'].includes(b.jenis)) return gagal(res, 400, 'Jenis harus mid atau semester.');
+  const galatTanggalBaru = galatTanggalPeriode({ tahun_id: b.tahun_id, tahun_ajaran: b.tahun_ajaran }, b.tanggal_mulai, b.tanggal_selesai);
+  if (galatTanggalBaru) return gagal(res, 400, galatTanggalBaru);
   if (b.jenis === 'semester') {
     if (!Array.isArray(b.mids) || !b.mids.length) return gagal(res, 400, 'Pilih minimal satu Mid untuk Semester.');
     const dipilih = b.mids.map((id) => get('SELECT id, jenis, tahun_id FROM periode WHERE id=?', [id]));
@@ -186,6 +208,8 @@ periodeRouter.put('/:id', peran('admin', 'sekretaris', 'super_admin'), asyncHand
   const b = { ...p, ...body(req) };
   if (!b.tanggal_mulai) return gagal(res, 400, 'Tanggal mulai wajib diisi.');
   if (b.tanggal_selesai && b.tanggal_mulai > b.tanggal_selesai) return gagal(res, 400, 'Tanggal selesai harus setelah tanggal mulai.');
+  const galatTanggal = galatTanggalPeriode(p, b.tanggal_mulai, b.tanggal_selesai);
+  if (galatTanggal) return gagal(res, 400, galatTanggal);
   const batasAkhir = b.tanggal_selesai || '9999-12-31';
   const tabrakan = get(`SELECT id,nama FROM periode WHERE tahun_id = ? AND id<>? AND jenis='mid' AND tanggal_mulai<>''
       AND ? <= IF(tanggal_selesai='', '9999-12-31', tanggal_selesai) AND tanggal_mulai <= ? LIMIT 1`,
@@ -201,8 +225,18 @@ periodeRouter.put('/:id', peran('admin', 'sekretaris', 'super_admin'), asyncHand
 periodeRouter.post('/:id/buka', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
+  const tahunError = validasiTahunAktifPeriode(p);
+  if (tahunError) return gagal(res, 409, tahunError);
   if (p.status !== 'rencana') return gagal(res, 400, `Status ${p.status}, bukan Rencana.`);
   if (!p.tanggal_mulai) return gagal(res, 400, 'Isi tanggal mulai Mid terlebih dahulu.');
+  const galatTanggal = galatTanggalPeriode(p, p.tanggal_mulai, p.tanggal_selesai);
+  if (galatTanggal) return gagal(res, 400, galatTanggal);
+  if (p.jenis === 'mid') {
+    const sebelumnya = get(`SELECT id,nama,status FROM periode
+        WHERE tahun_id=? AND jenis='mid' AND urutan<? ORDER BY urutan DESC LIMIT 1`, [p.tahun_id, p.urutan]);
+    if (sebelumnya && sebelumnya.status !== 'disetujui')
+      return gagal(res, 409, `${sebelumnya.nama} belum ditutup dan disetujui. Tutup lalu setujui ${sebelumnya.nama} terlebih dahulu sebelum membuka ${p.nama}.`);
+  }
   const lain = p.jenis === 'mid'
     ? get("SELECT id, nama FROM periode WHERE tahun_id=? AND jenis='mid' AND status='terbuka' AND id<>?", [p.tahun_id, p.id])
     : null;
@@ -225,18 +259,33 @@ periodeRouter.post('/:id/buka', peran('admin', 'sekretaris', 'super_admin'), asy
 function tutupPeriode(req, res) {
   const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
+  const tahunError = validasiTahunAktifPeriode(p);
+  if (tahunError) return gagal(res, 409, tahunError);
   if (p.status !== 'terbuka') return gagal(res, 400, 'Mid harus aktif sebelum ditutup.');
   const b = body(req);
   const selesai = String(b.tanggal_selesai || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(selesai)) return gagal(res, 400, 'Tanggal selesai wajib diisi untuk menutup Mid.');
   if (!p.tanggal_mulai) return gagal(res, 400, 'Mid belum memiliki tanggal mulai.');
   if (selesai < p.tanggal_mulai) return gagal(res, 400, 'Tanggal selesai tidak boleh sebelum tanggal mulai.');
+  const galatTanggal = galatTanggalPeriode(p, selesai);
+  if (galatTanggal) return gagal(res, 400, galatTanggal);
+  const aktivitasTerakhir = get(`SELECT MAX(tanggal) AS tanggal FROM (
+      SELECT tanggal FROM setoran_harian WHERE periode_id=? OR (periode_id IS NULL AND tanggal>=?)
+      UNION ALL SELECT tanggal FROM roling WHERE periode_id=? OR (periode_id IS NULL AND tanggal>=?)
+    ) aktivitas`, [p.id, p.tanggal_mulai, p.id, p.tanggal_mulai])?.tanggal;
+  if (aktivitasTerakhir && selesai < aktivitasTerakhir)
+    return gagal(res, 409, `Tanggal selesai tidak boleh sebelum data kegiatan terakhir (${aktivitasTerakhir}). Semua kegiatan harus tercakup dalam Mid ini.`);
   const alasan = b.alasan || null;
   let n = 0;
   transaksi(() => {
     bangkitKalender(p.tanggal_mulai, selesai, [], { pertahankanManual: true });
     n = bangkitSesi({ ...p, tanggal_selesai: selesai });
     const efektif = (get('SELECT COUNT(*) n FROM kalender_efektif WHERE tanggal BETWEEN ? AND ? AND efektif=1', [p.tanggal_mulai, selesai])).n;
+    // Pastikan seluruh kegiatan dalam rentang Mid ini terhubung ke Mid tersebut.
+    run('UPDATE setoran_harian SET periode_id=? WHERE periode_id IS NULL AND tanggal BETWEEN ? AND ?', [p.id, p.tanggal_mulai, selesai]);
+    run('UPDATE roling SET periode_id=? WHERE periode_id IS NULL AND tanggal BETWEEN ? AND ?', [p.id, p.tanggal_mulai, selesai]);
+    run(`UPDATE koreksi_posisi SET periode_id=? WHERE periode_id IS NULL
+         AND LEFT(created_at,10) BETWEEN ? AND ?`, [p.id, p.tanggal_mulai, selesai]);
     run(`UPDATE periode SET tanggal_selesai=?, status='terkunci', sesi_acuan=?, dikunci_oleh=?, dikunci_pada=?, catatan=?, updated_at=? WHERE id=?`,
       [selesai, efektif, req.user.nama, now().slice(0, 10), alasan, now(), p.id]);
     selaraskanSemester(p.tahun_id);
@@ -251,7 +300,14 @@ periodeRouter.post('/:id/kunci', peran('admin', 'super_admin'), asyncHandler(tut
 periodeRouter.post('/:id/buka-kunci', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
+  const tahunError = validasiTahunAktifPeriode(p);
+  if (tahunError) return gagal(res, 409, tahunError);
   if (p.status !== 'terkunci') return gagal(res, 400, 'Mid bukan Terkunci.');
+  if (p.jenis === 'mid') {
+    const sesudah = get(`SELECT id,nama FROM periode
+        WHERE tahun_id=? AND jenis='mid' AND urutan>? AND status<>'rencana' ORDER BY urutan LIMIT 1`, [p.tahun_id, p.urutan]);
+    if (sesudah) return gagal(res, 409, `${sesudah.nama} sudah dimulai. Mid sebelumnya tidak dapat dibuka kembali karena urutan Mid harus berjalan berurutan.`);
+  }
   const alasan = body(req).alasan;
   if (!alasan?.trim()) return gagal(res, 400, 'Buka kunci wajib beralasan.');
   run("UPDATE periode SET status='terbuka', catatan=?, updated_at=? WHERE id=?", [alasan, now(), p.id]);
@@ -262,21 +318,12 @@ periodeRouter.post('/:id/buka-kunci', peran('admin', 'super_admin'), asyncHandle
 periodeRouter.post('/:id/setujui', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
   if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
+  const tahunError = validasiTahunAktifPeriode(p);
+  if (tahunError) return gagal(res, 409, tahunError);
   if (p.status !== 'terkunci') return gagal(res, 400, 'Periode harus Terkunci sebelum Disetujui.');
   run("UPDATE periode SET status='disetujui', updated_at=? WHERE id=?", [now(), p.id]);
   log({ tabel: 'periode', ref_id: p.id, aksi: 'setujui', oleh: req.user.username });
   return sukses(res, null, 'Periode disetujui.');
-}));
-
-periodeRouter.post('/:id/batal-setuju', peran('admin', 'super_admin'), asyncHandler((req, res) => {
-  const p = get('SELECT * FROM periode WHERE id=?', [req.params.id]);
-  if (!p) return gagal(res, 404, 'Periode tidak ditemukan.');
-  if (p.status !== 'disetujui') return gagal(res, 400, 'Periode bukan Disetujui.');
-  const alasan = body(req).alasan;
-  if (!alasan?.trim()) return gagal(res, 400, 'Pembatalan wajib beralasan.');
-  run("UPDATE periode SET status='terkunci', catatan=?, updated_at=? WHERE id=?", [alasan, now(), p.id]);
-  log({ tabel: 'periode', ref_id: p.id, aksi: 'batal_setuju', alasan, oleh: req.user.username });
-  return sukses(res, null, 'Persetujuan dibatalkan.');
 }));
 
 // ---------------- Kalender ----------------
@@ -301,6 +348,10 @@ periodeRouter.get('/kalender/hari/:tanggal', asyncHandler((req, res) => {
 
 periodeRouter.post('/kalender/:tanggal/ubah', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const tanggal = req.params.tanggal;
+  const tahun = tahunAktif();
+  if (!tahun) return gagal(res, 409, 'Aktifkan tahun ajaran terlebih dahulu sebelum mengatur kalender.');
+  const galatTanggal = galatTanggalTahunAjaran(tahun, tanggal);
+  if (galatTanggal) return gagal(res, 400, galatTanggal);
   const b = body(req);
   const h = get('SELECT * FROM kalender_efektif WHERE tanggal=?', [tanggal]);
   const cfg = getSesiConfig();
@@ -362,11 +413,22 @@ periodeRouter.get('/kalender/list', asyncHandler((req, res) => {
 periodeRouter.post('/kalender/bangkitkan', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
   if (!b.dari || !b.sampai) return gagal(res, 400, 'Tanggal dari dan sampai wajib diisi.');
+  const tahun = tahunAktif();
+  if (!tahun) return gagal(res, 409, 'Aktifkan tahun ajaran terlebih dahulu sebelum membangkitkan kalender.');
+  if (b.dari > b.sampai) return gagal(res, 400, 'Tanggal dari tidak boleh melebihi tanggal sampai.');
+  for (const tanggal of [b.dari, b.sampai]) {
+    const galatTanggal = galatTanggalTahunAjaran(tahun, tanggal);
+    if (galatTanggal) return gagal(res, 400, galatTanggal);
+  }
   const n = bangkitKalender(b.dari, b.sampai, b.hari_uhq || [], { pertahankanManual: b.paksa !== true });
   return sukses(res, { dibuat: n }, `Kalender ${n} hari berhasil dibangkitkan.`);
 }));
 
 periodeRouter.post('/kalender/:tanggal/toggle', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
+  const tahun = tahunAktif();
+  if (!tahun) return gagal(res, 409, 'Aktifkan tahun ajaran terlebih dahulu sebelum mengatur kalender.');
+  const galatTanggal = galatTanggalTahunAjaran(tahun, req.params.tanggal);
+  if (galatTanggal) return gagal(res, 400, galatTanggal);
   const h = get('SELECT * FROM kalender_efektif WHERE tanggal=?', [req.params.tanggal]);
   if (!h) return gagal(res, 404, 'Tanggal belum ada di kalender.');
   if (h.efektif) {
@@ -390,4 +452,25 @@ export function periodeTerkunci(tanggal) {
 export function periodeUntukTanggal(tanggal) {
   return get(`SELECT * FROM periode WHERE tanggal_mulai<>'' AND tanggal_mulai<=? AND (tanggal_selesai='' OR tanggal_selesai>=?)
     ORDER BY urutan DESC LIMIT 1`, [tanggal, tanggal]) || null;
+}
+
+export function midUntukTanggal(tanggal) {
+  return get(`SELECT * FROM periode WHERE jenis='mid' AND tanggal_mulai<>'' AND tanggal_mulai<=?
+      AND (tanggal_selesai='' OR tanggal_selesai>=?) ORDER BY urutan DESC LIMIT 1`, [tanggal, tanggal]) || null;
+}
+
+/** Mid yang sedang dibuka; kegiatan dan sesi hanya boleh berjalan di periode ini. */
+export function midTerbuka(periodeId) {
+  if (!periodeId) return null;
+  return get(`SELECT p.* FROM periode p JOIN tahun_ajaran t ON t.id=p.tahun_id
+              WHERE p.id=? AND p.jenis='mid' AND p.status='terbuka' AND t.status='Aktif'`, [periodeId]) || null;
+}
+
+export function midTerbukaUntukTanggal(tanggal) {
+  if (!tanggal) return null;
+  return get(`SELECT p.* FROM periode p JOIN tahun_ajaran t ON t.id=p.tahun_id
+              WHERE p.jenis='mid' AND p.tanggal_mulai<>'' AND p.tanggal_mulai<=?
+                AND (p.tanggal_selesai='' OR p.tanggal_selesai>=?)
+                AND p.status='terbuka' AND t.status='Aktif'
+              ORDER BY p.urutan DESC LIMIT 1`, [tanggal, tanggal]) || null;
 }
