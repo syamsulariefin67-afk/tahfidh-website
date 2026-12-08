@@ -37,18 +37,20 @@
 	const sekretaris = $derived(user.peran.some((role: string) => ['sekretaris', 'admin', 'super_admin'].includes(role)));
 	const admin = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
 	const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-	const monthStart = $derived(`${month}-01`);
-	const monthEnd = $derived(`${month}-${new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()}`);
+	const monthSafe = $derived(/^d{4}-d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7));
+	const monthStart = $derived(`${monthSafe}-01`);
+	const monthEnd = $derived(`${monthSafe}-${new Date(Number(monthSafe.slice(0, 4)), Number(monthSafe.slice(5, 7)), 0).getDate()}`);
 	const calendarCells = $derived.by(() => {
-		const [year, monthNumber] = month.split('-').map(Number);
+		const [year, monthNumber] = monthSafe.split('-').map(Number);
+		if (!year || !monthNumber) return [];
 		const firstDay = new Date(year, monthNumber - 1, 1).getDay();
 		const days = new Date(year, monthNumber, 0).getDate();
-		return [...Array(firstDay).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)];
+		return [...Array(firstDay).fill(null), ...Array.from({ length: days }, (_, i) => `${monthSafe}-${String(i + 1).padStart(2, '0')}`)];
 	});
 	function dayNameForDate(value: string) {
 		return `${dayNames[new Date(`${value}T00:00:00Z`).getUTCDay()]} ${value}`;
 	}
-	const monthLabel = $derived(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }));
+	const monthLabel = $derived(new Date(Number(monthSafe.slice(0, 4)), Number(monthSafe.slice(5, 7)) - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }));
 	const calendarSelected = $derived(calendar.find((item) => item.tanggal === date) || null);
 	const uhqSessions = $derived(dailyReport?.sesi_aktif || []);
 	const labelStatusMid: Record<string, string> = { rencana: 'Rencana', terbuka: 'Aktif', terkunci: 'Ditutup', disetujui: 'Disetujui' };
@@ -67,6 +69,7 @@
 		try {
 			if (module === 'tahun') {
 				[years, berjalan] = await Promise.all([api('/master/tahun'), api('/periode/berjalan')]);
+				if (!/^d{4}-d{2}$/.test(month)) month = monthSafe;
 				calendar = await api(`/periode/kalender/list?dari=${monthStart}&sampai=${monthEnd}`);
 			} else if (module === 'uhq') {
 				[uhqList, periods, groups, people, students] = await Promise.all([api('/uhq'), api('/periode'), api('/master/kelompok'), api('/orang'), api('/santri?status=Aktif')]);
@@ -160,7 +163,7 @@
 		try {
 			const result = await api(`/master/tahun/${id}/aktifkan`, { method: 'POST', body: {} });
 			notice = result?.dari
-				? `Tahun ajaran aktif. ${result.kelompok} kelompok dan ${result.santri} santri (termasuk posisi hafalan akhir) disiapkan otomatis dari ${result.dari}.`
+				? `Tahun ajaran aktif. Data hafalan akhir dan acuan roling terakhir ${result.santri} santri disiapkan dari ${result.dari} (berdasarkan NIS). Kelompok dan penempatan tidak disalin.`
 				: 'Tahun ajaran diaktifkan.';
 			await muat();
 		}
@@ -331,7 +334,7 @@
 					</div>
 				{/each}
 			</div>
-			<p class="mt-4 text-xs text-muted">Saat tahun baru diaktifkan, data kelompok dan posisi hafalan akhir santri aktif dari tahun sebelumnya disiapkan otomatis.</p>
+			<p class="mt-4 text-xs text-muted">Saat tahun baru diaktifkan, data hafalan akhir dan acuan roling terakhir santri aktif (berdasarkan NIS) disiapkan otomatis dari tahun sebelumnya. Kelompok dan penempatan tidak disalin.</p>
 		</form>
 		<section class="rounded-2xl border border-line bg-white p-5">
 			<h3 class="font-semibold text-ink">Mid tahun ajaran aktif</h3>
@@ -396,19 +399,19 @@
 		{/if}
 	</section>
 	<section class="mt-5 overflow-hidden rounded-2xl border border-line bg-white">
-		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-			<div><h3 class="font-semibold text-ink">Kalender pendidikan</h3><p class="mt-1 text-xs text-muted">Pilih tanggal untuk melihat jadwal dan mengatur sesi.</p></div>
-			<Button size="sm" onclick={bangkitkanKalender}>Bangkitkan bulan ini</Button>
+		<div class="border-b border-line px-5 py-4">
+			<h3 class="font-semibold text-ink">Kalender pendidikan</h3>
+			<p class="mt-1 text-xs text-muted">Pilih tanggal untuk melihat jadwal dan mengatur sesi. Kalender mengikuti rentang Mid.</p>
 		</div>
 		<div class="grid gap-4 p-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)] lg:p-5">
 			<div class="min-w-0">
-				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-					<div class="flex items-center gap-2">
-						<button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="month-nav">‹</button>
-						<strong class="min-w-36 text-center capitalize text-ink">{monthLabel}</strong>
-						<button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="month-nav">›</button>
-					</div>
-					<input aria-label="Pilih bulan" type="month" bind:value={month} onchange={muat} class="month-input" />
+				<div class="mb-3 flex items-center justify-center gap-2">
+					<button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="month-nav">‹</button>
+					<label class="month-picker-label" title="Pilih bulan">
+						<strong class="min-w-36 text-center capitalize text-ink">{monthLabel || 'Pilih bulan'}</strong>
+						<input aria-label="Pilih bulan" type="month" bind:value={month} onchange={() => { if (month) void muat(); }} class="month-picker-input" />
+					</label>
+					<button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="month-nav">›</button>
 				</div>
 				<div class="calendar-grid calendar-weekdays">{#each dayNames as dayName}<div>{dayName.slice(0, 3)}</div>{/each}</div>
 				<div class="calendar-grid calendar-days">
@@ -511,7 +514,9 @@
 	.exam-field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
 	.month-nav { display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); color:var(--color-ink); font-size:20px; line-height:1; }
 	.month-nav:hover { background:var(--color-cream); }
-	.month-input { width:132px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); padding:7px 9px; color:var(--color-ink); font-size:11px; }
+	.month-picker-label { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:10rem; padding:6px 10px; border-radius:8px; cursor:pointer; }
+	.month-picker-label:hover { background:var(--color-cream); }
+	.month-picker-input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 	.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
 	.calendar-weekdays { margin-bottom:4px; color:var(--color-muted); text-align:center; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
 	.calendar-weekdays > div { padding:7px 2px; }

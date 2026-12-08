@@ -92,56 +92,25 @@ masterRouter.post('/tahun', peran('admin', 'sekretaris', 'super_admin'), asyncHa
   return sukses(res, get('SELECT * FROM tahun_ajaran WHERE nama=?', [nama]), 'Tahun ajaran dibuat (Persiapan).');
 }));
 
-/** Persiapkan data master pada tahun baru dan bawa posisi akhir hafalan santri aktif. */
+/** Siapkan tahun baru: bawa hafalan akhir & roling terakhir santri (berdasarkan NIS). */
 function salinDataTahunLalu(source, target, req) {
-  const daftarKelompok = all('SELECT * FROM kelompok WHERE tahun_id=? ORDER BY nomor, kode', [source.id]);
-  const petaKelompok = new Map();
-  let kelompokDibuat = 0;
-  let santriDipindah = 0;
   const hariIni = now().slice(0, 10);
-
-  for (const [index, group] of daftarKelompok.entries()) {
-    const nomor = Number(group.nomor || index + 1);
-    let tujuan = get('SELECT id FROM kelompok WHERE tahun_id=? AND nomor=? AND jenis=? LIMIT 1',
-      [target.id, nomor, group.jenis]);
-    if (!tujuan) {
-      const suffix = String(nomor).padStart(2, '0');
-      let kode = `S-${target.nama.replace('/', '-')}-${suffix}`;
-      let urut = 1;
-      while (get('SELECT id FROM kelompok WHERE kode=?', [kode])) kode = `S-${target.nama.replace('/', '-')}-${suffix}-${++urut}`;
-      let id = `KLP-${target.id}-${suffix}`;
-      urut = 1;
-      while (get('SELECT id FROM kelompok WHERE id=?', [id])) id = `KLP-${target.id}-${suffix}-${++urut}`;
-      run(`INSERT INTO kelompok (id,kode,nama,nomor,jenis,tingkat,program,wilayah,tahun_id,muhaffidh_id,mursyid_id,aktif,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [id, kode, group.nama, nomor, group.jenis, group.tingkat || null, group.program || null,
-          group.wilayah || null, target.id, group.muhaffidh_id || null, group.mursyid_id || null,
-          group.aktif ? 1 : 0, now(), now()]);
-      tujuan = { id };
-      kelompokDibuat++;
-    }
-    petaKelompok.set(group.id, tujuan.id);
-  }
-
   const daftarSantri = all("SELECT * FROM santri WHERE tahun_id=? AND status='Aktif' ORDER BY nis", [source.id]);
+  let santriDipindah = 0;
+
   for (const student of daftarSantri) {
-    const kelompokId = student.kelompok_id ? petaKelompok.get(student.kelompok_id) || null : null;
     const posisiAkhir = Math.max(0, Number(student.posisi_kini_k || 0));
-    run(`UPDATE santri SET tahun_id=?, kelompok_id=?, mursyid_id=NULL,
+    // Hafalan: posisi akhir tahun lalu menjadi titik awal tahun baru.
+    // Roling terakhir tetap terbaca dari tabel roling (berdasarkan NIS, tanpa filter tahun).
+    run(`UPDATE santri SET tahun_id=?, kelompok_id=NULL, mursyid_id=NULL,
          posisi_awal_k=?, posisi_kini_k=?, updated_at=? WHERE nis=?`,
-      [target.id, kelompokId, posisiAkhir, posisiAkhir, now(), student.nis]);
+      [target.id, posisiAkhir, posisiAkhir, now(), student.nis]);
     run('UPDATE penempatan SET selesai=? WHERE nis=? AND tahun_id=? AND selesai IS NULL',
       [hariIni, student.nis, source.id]);
-    run(`INSERT INTO penempatan (nis,tahun_id,kelompok_id,mursyid_id,mulai,selesai,alasan,oleh,created_at)
-         VALUES (?,?,?,?,?,NULL,?,?,?)`,
-      [student.nis, target.id, kelompokId,
-        kelompokId ? get('SELECT mursyid_id FROM kelompok WHERE id=?', [kelompokId])?.mursyid_id || null : null,
-        hariIni, `Naik otomatis dari ${source.nama}`, req.user.nama, now()]);
     santriDipindah++;
   }
-  return { kelompok: kelompokDibuat, santri: santriDipindah, dari: source.nama };
+  return { kelompok: 0, santri: santriDipindah, dari: source.nama };
 }
-
 masterRouter.post('/tahun/:id/aktifkan', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const t = get('SELECT * FROM tahun_ajaran WHERE id=?', [req.params.id]);
   if (!t) return gagal(res, 404, 'Tahun tidak ditemukan.');

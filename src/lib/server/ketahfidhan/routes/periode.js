@@ -335,6 +335,7 @@ periodeRouter.get('/kalender/konfigurasi', asyncHandler((req, res) => {
 
 periodeRouter.get('/kalender/hari/:tanggal', asyncHandler((req, res) => {
   const tanggal = req.params.tanggal;
+  pastikanKalenderUntukRentang(tanggal, tanggal);
   const k = get('SELECT * FROM kalender_efektif WHERE tanggal=?', [tanggal]);
   const cfg = getSesiConfig();
   if (k) return sukses(res, { tanggal, kalender: k, config: cfg });
@@ -400,14 +401,33 @@ periodeRouter.post('/kalender/:tanggal/ubah', peran('admin', 'sekretaris', 'supe
   return sukses(res, get('SELECT * FROM kalender_efektif WHERE tanggal=?', [tanggal]), efektif ? 'Sesi hari disimpan.' : 'Hari tanpa sesi disimpan (libur).');
 }));
 
+function pastikanKalenderUntukRentang(dari, sampai) {
+  if (!dari || !sampai || dari > sampai) return 0;
+  const tahun = tahunAktif();
+  if (!tahun) return 0;
+  const mids = all("SELECT tanggal_mulai, tanggal_selesai, status FROM periode WHERE tahun_id=? AND jenis='mid' AND tanggal_mulai<>'' ORDER BY urutan", [tahun.id]);
+  let dibuat = 0;
+  for (const mid of mids) {
+    // Kalender otomatis mengikuti Mid: hanya bangkit saat rentang Mid mencakup tanggal diminta.
+    const akhirMid = mid.tanggal_selesai || (mid.status === 'terbuka' ? new Date().toISOString().slice(0, 10) : mid.tanggal_mulai);
+    const mulai = dari < mid.tanggal_mulai ? mid.tanggal_mulai : dari;
+    const selesai = sampai > akhirMid ? akhirMid : sampai;
+    if (mulai && selesai && mulai <= selesai) {
+      dibuat += bangkitKalender(mulai, selesai, [], { pertahankanManual: true });
+    }
+  }
+  return dibuat;
+}
+
 periodeRouter.get('/kalender/list', asyncHandler((req, res) => {
   const { dari, sampai } = req.query;
+  pastikanKalenderUntukRentang(dari, sampai);
   let sql = 'SELECT * FROM kalender_efektif WHERE 1=1';
-  const p = [];
-  if (dari) { sql += ' AND tanggal>=?'; p.push(dari); }
-  if (sampai) { sql += ' AND tanggal<=?'; p.push(sampai); }
+  const params = [];
+  if (dari) { sql += ' AND tanggal>=?'; params.push(dari); }
+  if (sampai) { sql += ' AND tanggal<=?'; params.push(sampai); }
   sql += ' ORDER BY tanggal';
-  return sukses(res, all(sql, p));
+  return sukses(res, all(sql, params));
 }));
 
 periodeRouter.post('/kalender/bangkitkan', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
