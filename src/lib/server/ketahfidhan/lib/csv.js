@@ -13,6 +13,7 @@ export const HEAD_ALIAS = {
   status: ['status', 'statussantri', 'keadaan', 'statuskeanggotaan'],
   kategori: ['kategori', 'kategorisantri', 'jalur', 'jalursantri'],
   asal: ['asal', 'asalsantri', 'daerah', 'kota', 'kabupaten'],
+  kelompok: ['kelompok', 'namakelompok', 'nomorkelompok', 'kodekelompok', 'grup', 'group'],
   id: ['id', 'idpengabdi', 'idorang', 'nia', 'niasiswa'],
   peran: ['peran', 'role', 'roles'],
   email: ['email', 'surel'],
@@ -23,7 +24,7 @@ export const LABEL_KOLOM = {
   jenis: 'Jenis', kelas: 'Kelas', program: 'Program', muhaffidh: 'Muhaffidh',
   mursyid: 'Mursyid', wilayah: 'Wilayah', nis: 'NIS', nama: 'Nama',
   status: 'Status', kategori: 'Kategori', asal: 'Asal', id: 'NIA',
-  peran: 'Peran', email: 'Email', telepon: 'Telepon',
+  peran: 'Peran', email: 'Email', telepon: 'Telepon', kelompok: 'Kelompok',
 };
 
 export function normCell(v) {

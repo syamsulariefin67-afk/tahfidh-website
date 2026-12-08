@@ -1,4 +1,4 @@
-﻿.masuk-halaman { --bg: #f1f5f3; --bg-2: #fff; --teks: #1c2a23; --teks-2: #7b8a81; --garis: #e4ebe7; --garis-2: #d6e3db; --utama: #1f8f63; --utama-lembut: #eaf6f0; --bahaya: #b4233b; --tombol: #1f8f63; --tombol-teks: #fff; --bayang-2: 0 10px 30px rgba(20,35,27,.08); --radius-kecil: 7px; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 13.5px; line-height: 1.5; }
+﻿.masuk-halaman { --bg: #f1f5f3; --bg-2: #fff; --teks: #1c2a23; --teks-2: #7b8a81; --garis: #e4ebe7; --garis-2: #d6e3db; --utama: #009933; --utama-lembut: #e5f5e9; --bahaya: #b4233b; --tombol: #009933; --tombol-teks: #fff; --bayang-2: 0 10px 30px rgba(20,35,27,.08); --radius-kecil: 7px; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 13.5px; line-height: 1.5; }
 /* ============================== Login ============================== */
 .masuk-halaman {
   height: 100vh;
@@ -291,19 +291,16 @@
 	place-items: center;
 	overflow: hidden;
 	padding: 28px 20px 20px;
-	background:
-		radial-gradient(ellipse at 12% 78%, rgb(16 146 117 / .9), transparent 42%),
-		radial-gradient(ellipse at 84% 14%, rgb(194 226 112 / .72), transparent 38%),
-		linear-gradient(135deg, #2a7c13 0%, #149b7c 47%, #72d3ae 100%);
+	background: linear-gradient(112deg, #416da9 0%, #4c8ead 48%, #6bb9a5 100%);
 	font-family: var(--font-sans);
 }
 .login-page::before,
 .login-page::after {
 	position: absolute;
-	z-index: -1;
+	z-index: 0;
 	content: '';
 	border-radius: 50%;
-	filter: blur(36px);
+	filter: blur(54px);
 	pointer-events: none;
 }
 .login-page::before {
@@ -311,14 +308,28 @@
 	right: -8%;
 	width: min(58vw, 650px);
 	height: min(58vw, 650px);
-	background: rgb(225 245 156 / .34);
+	background: radial-gradient(closest-side, rgb(145 226 119 / .52), rgb(78 192 127 / .2) 58%, transparent 100%);
+	animation: login-green-corner-top 20s ease-in-out infinite alternate;
 }
 .login-page::after {
 	bottom: -30%;
 	left: 16%;
 	width: min(65vw, 720px);
 	height: min(55vw, 620px);
-	background: rgb(20 180 155 / .38);
+	background: radial-gradient(closest-side, rgb(248 174 103 / .44), rgb(224 155 108 / .17) 60%, transparent 100%);
+	animation: login-warm-corner-bottom 26s ease-in-out infinite alternate;
+}
+@keyframes login-green-corner-top {
+	from { transform: translate3d(0, 0, 0) scale(.94); }
+	to { transform: translate3d(-5%, 7%, 0) scale(1.1); }
+}
+@keyframes login-warm-corner-bottom {
+	from { transform: translate3d(0, 0, 0) scale(1.04); }
+	to { transform: translate3d(5%, -7%, 0) scale(.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.login-page::before,
+	.login-page::after { animation: none; }
 }
 .background-glow {
 	position: absolute;
@@ -332,23 +343,25 @@
 	left: -12%;
 	width: 34vw;
 	height: 40vw;
-	background: rgb(0 91 67 / .24);
+	background: rgb(0 91 67 / .13);
 }
 .glow-right {
 	right: -12%;
 	bottom: 8%;
 	width: 38vw;
 	height: 34vw;
-	background: rgb(35 171 142 / .27);
+	background: rgb(35 171 142 / .14);
 }
 .glow-bottom {
 	right: 25%;
 	bottom: -32%;
 	width: 45vw;
 	height: 38vw;
-	background: rgb(210 235 151 / .24);
+	background: rgb(239 169 103 / .12);
 }
 .login-content {
+	position: relative;
+	z-index: 1;
 	width: min(100%, 410px);
 }
 .login-card {
@@ -373,8 +386,9 @@
 	box-shadow: 0 9px 24px rgb(9 59 44 / .25);
 }
 .login-logo img {
-	width: 48px;
-	height: 48px;
+	width: 52px;
+	height: 52px;
+	padding: 8px;
 	object-fit: contain;
 }
 .login-heading {
@@ -448,14 +462,29 @@
 	opacity: 1;
 }
 .password-toggle {
+	display: grid;
+	width: 32px;
+	height: 32px;
+	place-items: center;
 	flex: 0 0 auto;
-	padding: 5px 0 5px 5px;
+	padding: 5px;
 	border: 0;
 	background: transparent;
 	color: rgb(255 255 255 / .82);
-	font-size: 10px;
 	cursor: pointer;
 }
+.password-toggle svg {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: transform .16s ease, color .16s ease;
+}
+.password-toggle:hover { color: #fff; }
+.password-toggle:hover svg { transform: scale(1.08); }
 .login-options {
 	display: flex;
 	align-items: center;
@@ -475,7 +504,7 @@
 	width: 14px;
 	height: 14px;
 	margin: 0;
-	accent-color: #2a7c13;
+	accent-color: #009933;
 }
 .text-action {
 	padding: 0;
@@ -551,7 +580,7 @@
 	.login-page { padding: 28px 16px 18px; }
 	.login-card { padding: 16px 19px 20px; }
 	.login-logo { width: 70px; height: 70px; margin-top: -50px; }
-	.login-logo img { width: 43px; height: 43px; }
+	.login-logo img { width: 50px; height: 50px; padding: 8px; }
 	.login-heading h1 { font-size: 23px; }
 	.login-footer { gap: 5px; font-size: 9px; }
 }

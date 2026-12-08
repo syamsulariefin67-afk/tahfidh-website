@@ -2,7 +2,7 @@ import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log } from '../db/index.js';
 import { parseKelas, PILIHAN_PROGRAM, PILIHAN_KATEGORI, PILIHAN_STATUS_SANTRI } from '../lib/data-induk.js';
 import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/csv.js';
-import { tahunDipakai } from '../lib/tahun.js';
+import { tahunAktif, tahunDipakai } from '../lib/tahun.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 
@@ -56,6 +56,7 @@ function validasiRelasi(b) {
 }
 
 function simpan(b, kelas) {
+  b.kelas = String(b.kelas || '').slice(0, 64);
   b.kelompok_id = b.kelompok_id || null;
   b.tahun_id = b.tahun_id || null;
   b.mursyid_id = b.mursyid_id || null;
@@ -159,13 +160,23 @@ santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin'
   return sukses(res, get('SELECT * FROM santri WHERE nis = ?', [lama.nis]), 'Data santri disimpan.');
 }));
 
-/** Impor CSV dua mode: `baru` (NIS belum ada) atau `naik` (NIS sudah ada, data lama diwariskan). */
+function cariKelompokImport(teks, tahunId) {
+  const cari = normCell(teks).toLowerCase();
+  if (!cari) return null;
+  const daftar = all('SELECT id, kode, nama, nomor FROM kelompok WHERE tahun_id=? ORDER BY nomor', [tahunId]);
+  return daftar.find((g) => [g.kode, g.nama, String(g.nomor)].some((v) => normCell(v).toLowerCase() === cari))
+    || daftar.find((g) => normCell(g.nama).toLowerCase().includes(cari) || cari.includes(normCell(g.nama).toLowerCase()))
+    || null;
+}
+
+/** Impor santri: `baru` (NIS belum ada), `naik` (NIS sudah ada), atau `auto` (deteksi per baris). */
 santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
   const { csv, simpan: simpanFlag = false, mode = 'baru', tahun_id } = body(req);
-  const tahun = tahunDipakai(tahun_id);
-  if (!tahun) return gagal(res, 400, 'Buat tahun ajaran dulu di Pengaturan › Periode & Kalender.');
+  const tahun = tahun_id ? tahunDipakai(tahun_id) : tahunAktif();
+  if (!tahun) return gagal(res, 400, 'Aktifkan tahun ajaran dulu di Pengaturan › Periode & Kalender sebelum mengimpor santri.');
   const t = bacaTabel(csv);
   if (t.error) return gagal(res, 400, t.error);
+  const otomatis = mode === 'auto';
   const perlu = mode === 'baru' ? ['nis', 'nama', 'kelas'] : ['nis'];
   const kurang = kolomHilang(t, perlu);
   if (kurang) return gagal(res, 400, kurang);
@@ -173,18 +184,44 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
   const hasil = barisKeObjek(t).map((r) => {
     const item = {
       baris: r.no, nis: r.nis, nama: r.nama, kelas: r.kelas,
-      program: r.program, kategori: r.kategori, asal: r.asal, status: r.status || 'Aktif',
+      program: r.program, kategori: r.kategori, asal: r.asal, status: r.status,
+      kelompok: r.kelompok || '', kelompok_nama: '', kelompok_id: null, belum_kelompok: false,
       errors: [], action: '',
     };
     if (!item.nis) item.errors.push('NIS kosong — NIS tidak dibuat sistem.');
     if (seen[item.nis]) item.errors.push(`NIS ganda dengan baris ${seen[item.nis]}.`);
     seen[item.nis] = item.baris;
     const lama = get('SELECT * FROM santri WHERE nis=?', [item.nis]);
-    if (mode === 'baru') {
+    if (otomatis) {
+      const kelasSumber = item.kelas || lama?.kelas || '';
+      const k = parseKelas(kelasSumber);
+      if (!k.ok) item.errors.push('Kelas wajib diisi (format bebas).');
+      if (!item.nama && !lama) item.errors.push('Nama kosong untuk santri baru.');
+      const pr = normProgram(item.program || lama?.program || 'Biasa');
+      if (!pr) item.errors.push(`Program "${item.program}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`);
+      const kt = normKategori(item.kategori || lama?.kategori || 'Reguler');
+      if (!kt) item.errors.push(`Kategori "${item.kategori}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
+      const st = normStatusSantri(item.status || lama?.status || 'Aktif');
+      if (!st) item.errors.push(`Status "${item.status}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
+      item.nama = item.nama || lama?.nama || '';
+      item.kelas = kelasSumber;
+      item.program = pr; item.kategori = kt; item.status = st;
+      item.asal = item.asal || lama?.asal || '';
+      if (item.kelompok) {
+        const g = cariKelompokImport(item.kelompok, tahun.id);
+        if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
+        else { item.kelompok_id = g.id; item.kelompok_nama = g.nama || g.kode; }
+      } else if (lama?.kelompok_id) {
+        const g = get('SELECT id, nama, tahun_id FROM kelompok WHERE id=?', [lama.kelompok_id]);
+        if (g && String(g.tahun_id) === String(tahun.id)) { item.kelompok_id = g.id; item.kelompok_nama = g.nama; }
+      }
+      item.belum_kelompok = st === 'Aktif' && !item.kelompok_id;
+      if (!item.errors.length) item.action = lama ? 'upd' : 'new';
+    } else if (mode === 'baru') {
       if (lama) item.errors.push(`NIS ${item.nis} sudah ada (${lama.nama}). Gunakan Impor Kenaikan.`);
       if (!item.nama) item.errors.push('Nama kosong.');
       const k = parseKelas(item.kelas);
-      if (!k.ok) item.errors.push(`Kelas "${item.kelas || '(kosong)'}" tidak dikenali. Contoh: 3A, 4 MA B, Takmili A.`);
+      if (!k.ok) item.errors.push('Kelas wajib diisi (format bebas).');
       const pr = item.program ? normProgram(item.program) : 'Biasa';
       if (!pr) item.errors.push(`Program "${item.program}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`);
       const kt = item.kategori ? normKategori(item.kategori) : 'Reguler';
@@ -201,7 +238,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
         else item.status = st;
         const kelasSumber = item.kelas || lama.kelas;
         const k = parseKelas(kelasSumber);
-        if (!k.ok && st === 'Aktif') item.errors.push(`Kelas "${kelasSumber}" tidak dikenali.`);
+        if (!k.ok && st === 'Aktif') item.errors.push('Kelas wajib diisi (format bebas).');
         if (!item.errors.length) {
           item.kelas = kelasSumber;
           const pr = item.program ? normProgram(item.program) : lama.program;
@@ -217,13 +254,18 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     return item;
   });
   const valid = hasil.filter((x) => !x.errors.length);
+  const belumKelompok = valid.filter((x) => x.belum_kelompok).length;
   if (simpanFlag) {
     transaksi(() => {
       for (const item of valid) {
-	        const lama = item.action === 'upd' ? get('SELECT * FROM santri WHERE nis=?', [item.nis]) : null;
-	        simpan({ ...lama, ...item, tahun_id: tahun.id }, parseKelas(item.kelas));
-        if (item.action === 'new') catatPenempatan(item.nis, tahun.id, null, null, 'Santri baru', req.user.nama);
-        log({ tabel: 'santri', ref_id: item.nis, aksi: 'impor', detail: { mode }, oleh: req.user.username });
+        const lama = item.action === 'upd' ? get('SELECT * FROM santri WHERE nis=?', [item.nis]) : null;
+        simpan({ ...lama, ...item, tahun_id: tahun.id }, parseKelas(item.kelas));
+        const grupBerubah = !lama || (lama.kelompok_id || null) !== (item.kelompok_id || null);
+        if (item.action === 'new' || grupBerubah) {
+          catatPenempatan(item.nis, tahun.id, item.kelompok_id, null,
+            item.action === 'new' ? 'Santri baru' : 'Sinkronisasi impor', req.user.nama);
+        }
+        log({ tabel: 'santri', ref_id: item.nis, aksi: 'impor', detail: { mode, kelompok: item.kelompok_nama || null }, oleh: req.user.username });
       }
     });
   }
@@ -231,11 +273,12 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     total: hasil.length, valid: valid.length, galat: hasil.length - valid.length,
     baru: valid.filter((x) => x.action === 'new').length,
     diperbarui: valid.filter((x) => x.action === 'upd').length,
+    belumKelompok,
     baris: hasil.map((x) => ({ ...x, errors: [...new Set(x.errors)] })),
     errorCsv: '\uFEFF' + keCsv([
       ['Baris', 'NIS', 'Nilai bermasalah', 'Pilihan benar'],
       ...hasil.filter((x) => x.errors.length).map((x) => [x.baris, x.nis, x.errors.join(' | '),
-        'Program: Biasa/Takhassus/MAK; Kategori: Reguler/Akselerasi/Intensif; Status: Aktif/Nonaktif/Lulus/Keluar; Kelas: 3A, 4 MA B, Takmili A']),
+        'Program: Biasa/Takhassus/MAK; Kategori: Reguler/Akselerasi/Intensif; Status: Aktif/Nonaktif/Lulus/Keluar; Kelas: bebas (mis. 1A, 4 MA B, Takmili A)']),
     ]),
     disimpan: simpanFlag,
   });

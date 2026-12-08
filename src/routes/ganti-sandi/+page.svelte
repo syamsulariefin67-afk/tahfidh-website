@@ -50,14 +50,14 @@
 	h1 { margin: 0 0 4px; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
 	.sub { margin: 0; color: #7b8a81; font-size: 12.5px; }
 	.pesan { padding: 9px 12px; margin-bottom: 12px; border-radius: 6px; font-size: 12.5px; }
-	.info { background: #eaf6f0; color: #1f8f63; }
+	.info { background: #e5f5e9; color: #007a29; }
 	.galat { background: rgba(180, 35, 59, .1); color: #b4233b; }
 	.form-field + .form-field { margin-top: 12px; }
 	label { display: block; margin-bottom: 4px; color: #7b8a81; font-size: 11px; font-weight: 650; }
 	input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #d6e3db; border-radius: 7px; outline: none; font-size: 12.5px; }
-	input:focus { border-color: #1f8f63; box-shadow: 0 0 0 3px rgba(31, 92, 72, .12); }
+	input:focus { border-color: #009933; box-shadow: 0 0 0 3px rgba(0, 153, 51, .13); }
 	.hint { margin: 4px 0 0; color: #7b8a81; font-size: 12px; }
-	button { display: flex; justify-content: center; width: 100%; margin-top: 20px; padding: 7px 12px; border: 1px solid transparent; border-radius: 7px; background: #1f8f63; color: white; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+	button { display: flex; justify-content: center; width: 100%; margin-top: 20px; padding: 7px 12px; border: 1px solid transparent; border-radius: 7px; background: #009933; color: white; font-size: 12.5px; font-weight: 650; cursor: pointer; }
 	button:hover { filter: brightness(1.05); }
 	button:disabled { opacity: .5; cursor: not-allowed; }
 </style>

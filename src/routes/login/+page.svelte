@@ -60,7 +60,13 @@
 				<div class="login-field">
 					<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg>
 					<input id="login-password" type={lihat ? 'text' : 'password'} bind:value={password} placeholder="Kata sandi" autocomplete="current-password" required />
-					<button class="password-toggle" type="button" aria-label={lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} onclick={() => (lihat = !lihat)}>{lihat ? 'Sembunyikan' : 'Lihat'}</button>
+					<button class="password-toggle" type="button" aria-label={lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} aria-pressed={lihat} onclick={() => (lihat = !lihat)}>
+						{#if lihat}
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 10.7a2 2 0 0 0 2.7 2.7" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.9M6.2 6.3C3.5 8.2 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.8-.5" /></svg>
+						{:else}
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+						{/if}
+					</button>
 				</div>
 
 				<div class="login-options">

@@ -19,10 +19,10 @@ export function usernameDariNama(nama, yangDipakai = new Set()) {
   return username;
 }
 
-/** Parsing kelas: `3A`, `4 MA B`, `6 IPS C`, `Takmili`, `Takmili A`. */
+/** Parsing kelas longgar: teks bebas diterima, tingkat/jurusan/rombel hanya deteksi otomatis. */
 export function parseKelas(teks) {
   const asli = String(teks ?? '').trim();
-  if (!asli) return { ok: false, error: 'Kelas kosong.' };
+  if (!asli) return { ok: false, error: 'Kelas wajib diisi.' };
   const upper = asli.toUpperCase();
   if (upper.startsWith('TAKMILI')) {
     const sisa = asli.slice(7).trim();
@@ -30,17 +30,15 @@ export function parseKelas(teks) {
   }
   // Angka 1–6, diikuti opsional jurusan (huruf), opsional rombel (huruf tunggal)
   const m = asli.match(/^([1-6])\s*([A-Za-z]+)?\s*([A-Za-z])?$/);
-  if (!m) {
-    return {
-      ok: false,
-      error: `Kelas "${asli}" tidak dikenali. Contoh benar: 3A, 4 MA B, 6 IPS C, Takmili A.`,
-    };
+  if (m) {
+    const [, angka, menengah, akhir] = m;
+    if (menengah && akhir) return { ok: true, tingkat: angka, jurusan: menengah.toUpperCase(), rombel: akhir.toUpperCase() };
+    if (menengah && menengah.length === 1) return { ok: true, tingkat: angka, jurusan: '', rombel: menengah.toUpperCase() };
+    if (menengah) return { ok: true, tingkat: angka, jurusan: menengah.toUpperCase(), rombel: '' };
+    return { ok: true, tingkat: angka, jurusan: '', rombel: '' };
   }
-  const [, angka, menengah, akhir] = m;
-  if (menengah && akhir) return { ok: true, tingkat: angka, jurusan: menengah.toUpperCase(), rombel: akhir.toUpperCase() };
-  if (menengah && menengah.length === 1) return { ok: true, tingkat: angka, jurusan: '', rombel: menengah.toUpperCase() };
-  if (menengah) return { ok: true, tingkat: angka, jurusan: menengah.toUpperCase(), rombel: '' };
-  return { ok: true, tingkat: angka, jurusan: '', rombel: '' };
+  // Format bebas tetap diterima; kolom kelas asli disimpan utuh.
+  return { ok: true, tingkat: asli.split(/\s+/)[0].slice(0, 16), jurusan: '', rombel: '' };
 }
 
 /** Parser CSV sederhana dengan pemisah titik koma, menghormati kutipan ganda. */
