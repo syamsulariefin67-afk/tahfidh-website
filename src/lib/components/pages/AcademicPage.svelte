@@ -352,13 +352,13 @@
 		{#if !berjalan?.tahun}
 			<p class="rounded-xl bg-cream p-4 text-sm text-muted">Belum ada tahun ajaran aktif. Buat dan aktifkan tahun ajaran terlebih dahulu.</p>
 		{:else}
-			<div class="flex flex-row gap-3 overflow-x-auto pb-1">
+			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
 				{#each berjalan.mids as mid, index}
 					{@const sebelumnya = index > 0 ? berjalan.mids[index - 1] : null}
 					{@const sesudah = berjalan.mids.slice(index + 1).find((item: any) => item.status !== "rencana")}
 					{@const urutanTerkunci = Boolean(sebelumnya && sebelumnya.status !== "disetujui")}
 					{@const batasMid = rentangNama(mid.tahun_ajaran)}
-					<article class={"min-w-[240px] flex-1 rounded-xl border p-4 " + (mid.status === "terbuka" ? "border-leaf bg-leaf/5" : "border-line")}>
+					<article class={"min-w-0 rounded-xl border p-4 " + (mid.status === "terbuka" ? "border-leaf bg-leaf/5" : "border-line")}>
 								<div class="flex flex-wrap items-start justify-between gap-2">
 									<div><h5 class="font-semibold text-ink">{mid.nama}</h5><p class="mt-1 text-xs text-muted">Semester {mid.semester} · {berjalan.tahun.nama}</p></div>
 									<span class={"rounded-full px-2.5 py-1 text-[11px] font-semibold " + (mid.status === "terbuka" ? "bg-emerald-100 text-emerald-800" : mid.status === "terkunci" ? "bg-amber-100 text-amber-800" : mid.status === "disetujui" ? "bg-sky-100 text-sky-800" : "bg-cream text-muted")}>{labelStatusMid[mid.status] || mid.status}</span>
