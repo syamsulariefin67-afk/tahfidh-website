@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
 	import Button from '../ui/Button.svelte';
+	import DateField from '../ui/DateField.svelte';
+	import { formatBulan, formatTanggal } from '#lib/tanggal.js';
 	let { module, user } = $props();
 	let years = $state<any[]>([]);
 	let periods = $state<any[]>([]);
@@ -67,9 +69,9 @@
 		return [...Array(firstDay).fill(null), ...Array.from({ length: days }, (_, i) => `${monthSafe}-${String(i + 1).padStart(2, '0')}`)];
 	});
 	function dayNameForDate(value: string) {
-		return `${dayNames[new Date(`${value}T00:00:00Z`).getUTCDay()]} ${value}`;
+		return formatTanggal(value);
 	}
-	const monthLabel = $derived(new Date(Number(monthSafe.slice(0, 4)), Number(monthSafe.slice(5, 7)) - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }));
+	const monthLabel = $derived(formatBulan(monthSafe));
 	const calendarSelected = $derived(calendar.find((item) => item.tanggal === date) || null);
 	const uhqSessions = $derived(dailyReport?.sesi_aktif || []);
 	const labelStatusMid: Record<string, string> = { rencana: 'Rencana', terbuka: 'Aktif', terkunci: 'Ditutup', disetujui: 'Disetujui' };
@@ -374,8 +376,8 @@
 	}
 
 	async function simpanAbsensiUhq(group: any, sesi: string, hadir: boolean) {
-		if (!uhqSessions.some((item: any) => item.kode === sesi)) { errorMessage = `Sesi ${sesi} tidak aktif pada tanggal ${uhqDate}.`; return; }
-		try { await api(`/uhq/kelompok/${group.id}/absensi/${uhqDate}/${sesi}`, { method: 'PUT', body: { hadir } }); notice = `Absensi kelompok ${group.kode} sesi ${sesi} tanggal ${uhqDate} tersimpan.`; await muatUhq(selectedUhqId); }
+		if (!uhqSessions.some((item: any) => item.kode === sesi)) { errorMessage = `Sesi ${sesi} tidak aktif pada tanggal ${formatTanggal(uhqDate)}.`; return; }
+		try { await api(`/uhq/kelompok/${group.id}/absensi/${uhqDate}/${sesi}`, { method: 'PUT', body: { hadir } }); notice = `Absensi kelompok ${group.kode} sesi ${sesi} tanggal ${formatTanggal(uhqDate)} tersimpan.`; await muatUhq(selectedUhqId); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Absensi UHQ belum dapat disimpan.'; }
 	}
 
@@ -524,7 +526,7 @@
 				<h3 class="text-lg font-semibold text-ink">Tambah tahun ajaran</h3>
 				<p class="mt-1 text-xs text-muted">Isi nama tahun dan tanggal mulai. Periode Mid 1–4 disiapkan otomatis saat tahun diaktifkan.</p>
 				<label class="mt-4 block text-xs font-medium text-muted">Nama tahun<input bind:value={yearForm.nama} required placeholder="2027/2028" class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
-				<label class="mt-3 block text-xs font-medium text-muted">Tanggal mulai<input type="date" bind:value={yearForm.mulai} min={rentangFormTahun?.min} max={rentangFormTahun?.max} required class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
+				<label class="mt-3 block text-xs font-medium text-muted">Tanggal mulai<DateField bind:value={yearForm.mulai} min={rentangFormTahun?.min} max={rentangFormTahun?.max} required /></label>
 				<div class="mt-4 flex justify-end gap-2">
 					<button type="button" onclick={() => (yearFormOpen = false)} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Batal</button>
 					<Button type="submit" size="sm">Simpan tahun</Button>
@@ -571,8 +573,8 @@
 							<div role="tabpanel" id={"mid-panel-" + mid.id} aria-labelledby={"mid-tab-" + mid.id} class="mid-panel">
 								<div><h4 class="text-sm font-semibold text-ink">{mid.nama}</h4><p class="mt-0.5 text-[11px] text-muted">Semester {mid.semester} - {selectedYear?.nama}</p></div>
 								<div class="mt-3 grid gap-2 sm:grid-cols-2">
-									<label class="text-[11px] font-medium text-muted">Mulai<input type="date" bind:value={mid.tanggal_mulai} min={batasMid?.min} max={batasMid?.max} disabled={mid.status !== 'rencana' || !selectedYearIsActive} class="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink disabled:bg-sand" /></label>
-									<label class="text-[11px] font-medium text-muted">Selesai<input type="date" bind:value={mid.tanggal_selesai} min={batasMid?.min} max={batasMid?.max} disabled={(mid.status !== 'rencana' && mid.status !== 'terbuka') || !selectedYearIsActive} class="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink disabled:bg-sand" /></label>
+									<label class="text-[11px] font-medium text-muted">Mulai<DateField bind:value={mid.tanggal_mulai} min={batasMid?.min} max={batasMid?.max} disabled={mid.status !== 'rencana' || !selectedYearIsActive} /></label>
+									<label class="text-[11px] font-medium text-muted">Selesai<DateField bind:value={mid.tanggal_selesai} min={batasMid?.min} max={batasMid?.max} disabled={(mid.status !== 'rencana' && mid.status !== 'terbuka') || !selectedYearIsActive} /></label>
 								</div>
 								<div class="mt-3 flex flex-wrap gap-2">
 									{#if !selectedYearIsActive}
@@ -598,7 +600,7 @@
 										<span class="text-[11px] text-muted">Sudah disetujui - data hanya dapat dilihat.</span>
 									{/if}
 								</div>
-								<p class="mt-2 text-[10px] text-muted">{mid.tanggal_mulai ? (mid.tanggal_selesai ? mid.tanggal_mulai + ' - ' + mid.tanggal_selesai : 'Sejak ' + mid.tanggal_mulai + ' (belum ditutup)') : 'Tanggal mulai belum diatur.'}</p>
+								<p class="mt-2 text-[10px] text-muted">{mid.tanggal_mulai ? (mid.tanggal_selesai ? `${formatTanggal(mid.tanggal_mulai)} – ${formatTanggal(mid.tanggal_selesai)}` : `Sejak ${formatTanggal(mid.tanggal_mulai)} (belum ditutup)`) : 'Tanggal mulai belum diatur.'}</p>
 							</div>
 						{/if}
 					{/each}
@@ -612,11 +614,11 @@
 			<form onsubmit={simpanTanggal} class="dialog-panel w-full max-w-lg rounded-2xl bg-white p-5">
 				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (dayDialogOpen = false)}>×</button>
 				<div class="flex items-start justify-between gap-3 pr-10">
-					<div><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tanggal dipilih</p><h3 class="mt-1 text-lg font-semibold text-ink">{date}</h3></div>
+					<div><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tanggal dipilih</p><h3 class="mt-1 text-lg font-semibold text-ink">{formatTanggal(date)}</h3></div>
 					<span class={"calendar-status " + (calendarSelected?.sumber === 'manual' ? 'manual-status' : calendarSelected?.efektif ? 'active-status' : 'neutral-status')}>{calendarSelected?.sumber === 'manual' ? 'Manual' : calendarSelected?.efektif ? 'Efektif' : calendarSelected ? 'Libur' : 'Otomatis'}</span>
 				</div>
 				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
-				<label class="mt-3 block text-xs font-medium text-muted">Tanggal<input type="date" bind:value={date} min={rentangAktif?.min} max={rentangAktif?.max} onchange={muatTanggal} class="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-ink" /></label>
+				<label class="mt-3 block text-xs font-medium text-muted">Tanggal<DateField bind:value={date} min={rentangAktif?.min} max={rentangAktif?.max} onchange={muatTanggal} /></label>
 				<fieldset class="mt-4">
 					<legend class="text-xs font-semibold text-ink">Sesi pada tanggal ini</legend>
 					<div class="mt-2 grid grid-cols-3 gap-2">
@@ -644,8 +646,8 @@
 				<p class="mt-1 text-xs text-muted">Tandai rentang tanggal sebagai libur, atau kembalikan rentang itu ke jadwal otomatis.</p>
 				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
 				<div class="mt-4 grid gap-3 sm:grid-cols-2">
-					<label class="text-xs font-medium text-muted">Dari tanggal<input type="date" bind:value={rangeForm.dari} min={rentangAktif?.min} max={rentangAktif?.max} required class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
-					<label class="text-xs font-medium text-muted">Sampai tanggal<input type="date" bind:value={rangeForm.sampai} min={rentangAktif?.min} max={rentangAktif?.max} required class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
+					<label class="text-xs font-medium text-muted">Dari tanggal<DateField bind:value={rangeForm.dari} min={rentangAktif?.min} max={rentangAktif?.max} required /></label>
+					<label class="text-xs font-medium text-muted">Sampai tanggal<DateField bind:value={rangeForm.sampai} min={rentangAktif?.min} max={rentangAktif?.max} required /></label>
 				</div>
 				<label class="mt-3 block text-xs font-medium text-muted">Keterangan libur (opsional)<input bind:value={rangeForm.keterangan} placeholder="Contoh: Libur Idul Fitri" class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
 				<p class="mt-3 rounded-lg bg-cream/70 px-3 py-2 text-xs text-muted">{jumlahHariRentang > 0 ? `${jumlahHariRentang} tanggal dalam rentang ini akan diubah.` : 'Isi rentang tanggal yang valid terlebih dahulu.'}</p>
@@ -660,14 +662,14 @@
 
 {#if module === 'uhq'}
 	<div class="grid gap-5 xl:grid-cols-[minmax(320px,.65fr)_minmax(0,1.35fr)]">
-		<section class="rounded-2xl border border-line bg-white p-5">{#if sekretaris}<h3 class="font-semibold text-ink">Buat UHQ</h3><form onsubmit={buatUHQ} class="mt-4 space-y-3"><label class="block text-sm font-medium">ID UHQ<input bind:value={uhqForm.id} required placeholder="UHQ-2027-M1" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="block text-sm font-medium">Periode<select bind:value={uhqForm.periode_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih periode</option>{#each periods as period}<option value={period.id}>{period.nama}</option>{/each}</select></label><label class="block text-sm font-medium">Nama UHQ<input bind:value={uhqForm.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><div class="grid grid-cols-2 gap-3"><label class="text-sm font-medium">Mulai<input type="date" bind:value={uhqForm.tanggal_mulai} class="mt-1.5 w-full rounded-xl border border-line px-2 py-2.5" /></label><label class="text-sm font-medium">Selesai<input type="date" bind:value={uhqForm.tanggal_selesai} class="mt-1.5 w-full rounded-xl border border-line px-2 py-2.5" /></label></div><Button type="submit" class="w-full">Buat UHQ</Button></form>{/if}<div class="mt-5 space-y-2">{#each uhqList as item}<Button variant={selectedUhqId === item.id ? 'solid' : 'secondary'} class="w-full justify-start text-left" onclick={() => muatUhq(item.id)}><span class="block font-semibold">{item.nama}</span><span class="mt-1 block text-xs opacity-75">{item.id} · {item.status} · {item.nama_periode}</span></Button>{:else}<p class="rounded-xl bg-cream p-4 text-sm text-muted">Belum ada UHQ.</p>{/each}</div></section>
+		<section class="rounded-2xl border border-line bg-white p-5">{#if sekretaris}<h3 class="font-semibold text-ink">Buat UHQ</h3><form onsubmit={buatUHQ} class="mt-4 space-y-3"><label class="block text-sm font-medium">ID UHQ<input bind:value={uhqForm.id} required placeholder="UHQ-2027-M1" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="block text-sm font-medium">Periode<select bind:value={uhqForm.periode_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih periode</option>{#each periods as period}<option value={period.id}>{period.nama}</option>{/each}</select></label><label class="block text-sm font-medium">Nama UHQ<input bind:value={uhqForm.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><div class="grid grid-cols-2 gap-3"><label class="text-sm font-medium">Mulai<DateField bind:value={uhqForm.tanggal_mulai} /></label><label class="text-sm font-medium">Selesai<DateField bind:value={uhqForm.tanggal_selesai} /></label></div><Button type="submit" class="w-full">Buat UHQ</Button></form>{/if}<div class="mt-5 space-y-2">{#each uhqList as item}<Button variant={selectedUhqId === item.id ? 'solid' : 'secondary'} class="w-full justify-start text-left" onclick={() => muatUhq(item.id)}><span class="block font-semibold">{item.nama}</span><span class="mt-1 block text-xs opacity-75">{item.id} · {item.status} · {item.nama_periode}</span></Button>{:else}<p class="rounded-xl bg-cream p-4 text-sm text-muted">Belum ada UHQ.</p>{/each}</div></section>
 		{#if uhqDetail}
-			<section class="space-y-4"><div class="rounded-2xl border border-line bg-white p-5"><div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-[11px] font-bold uppercase tracking-wide text-muted">{uhqDetail.id} · {uhqDetail.status}</p><h3 class="mt-2 text-xl font-semibold text-ink">{uhqDetail.nama}</h3><p class="mt-1 text-sm text-muted">{uhqDetail.tanggal_mulai || '—'} – {uhqDetail.tanggal_selesai || '—'}</p></div><div class="flex flex-wrap gap-2"><button type="button" onclick={unduhHasilUjian} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Unduh CSV hasil</button>{#if sekretaris}<button onclick={() => aksiUhq('hitung')} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Hitung hasil</button><Button size="sm" onclick={() => aksiUhq('finalkan')} disabled={uhqDetail.status === 'final'}>Finalkan</Button>{/if}{#if uhqDetail.status === 'final' && admin}<button onclick={() => { const alasan = prompt('Alasan membuka final:'); if (alasan) aksiUhq('buka-final', { alasan }); }} class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Buka final</button>{/if}</div></div><div class="mt-4 grid gap-3 sm:grid-cols-3"><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Kelompok</span><strong class="mt-1 block text-xl">{uhqDetail.kelompok?.length || 0}</strong></div><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Peserta</span><strong class="mt-1 block text-xl">{uhqDetail.kelompok?.reduce((n: number, group: any) => n + (group.peserta?.length || 0), 0) || 0}</strong></div><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Hasil</span><strong class="mt-1 block text-xl">{uhqResults.length}</strong></div></div></div>
+			<section class="space-y-4"><div class="rounded-2xl border border-line bg-white p-5"><div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-[11px] font-bold uppercase tracking-wide text-muted">{uhqDetail.id} · {uhqDetail.status}</p><h3 class="mt-2 text-xl font-semibold text-ink">{uhqDetail.nama}</h3><p class="mt-1 text-sm text-muted">{uhqDetail.tanggal_mulai ? formatTanggal(uhqDetail.tanggal_mulai) : '—'} – {uhqDetail.tanggal_selesai ? formatTanggal(uhqDetail.tanggal_selesai) : '—'}</p></div><div class="flex flex-wrap gap-2"><button type="button" onclick={unduhHasilUjian} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Unduh CSV hasil</button>{#if sekretaris}<button onclick={() => aksiUhq('hitung')} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Hitung hasil</button><Button size="sm" onclick={() => aksiUhq('finalkan')} disabled={uhqDetail.status === 'final'}>Finalkan</Button>{/if}{#if uhqDetail.status === 'final' && admin}<button onclick={() => { const alasan = prompt('Alasan membuka final:'); if (alasan) aksiUhq('buka-final', { alasan }); }} class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Buka final</button>{/if}</div></div><div class="mt-4 grid gap-3 sm:grid-cols-3"><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Kelompok</span><strong class="mt-1 block text-xl">{uhqDetail.kelompok?.length || 0}</strong></div><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Peserta</span><strong class="mt-1 block text-xl">{uhqDetail.kelompok?.reduce((n: number, group: any) => n + (group.peserta?.length || 0), 0) || 0}</strong></div><div class="rounded-xl bg-cream p-3"><span class="text-xs text-muted">Hasil</span><strong class="mt-1 block text-xl">{uhqResults.length}</strong></div></div></div>
 				<section class="rounded-2xl border border-line bg-white p-5">
 					<div class="flex flex-wrap items-end justify-between gap-3">
 						<div><h4 class="font-semibold text-ink">Laporan harian UHQ</h4><p class="mt-1 text-xs text-muted">Absensi dan setoran mengikuti sesi yang aktif pada tanggal pelaksanaan.</p></div>
 						<div class="flex flex-wrap items-end gap-2">
-							<label class="text-xs font-medium text-muted">Tanggal<input type="date" bind:value={uhqDate} min={uhqDetail.tanggal_mulai || undefined} max={uhqDetail.tanggal_selesai || undefined} onchange={muatLaporanUhq} class="mt-1 block rounded-lg border border-line px-3 py-2 text-sm text-ink" /></label>
+							<label class="text-xs font-medium text-muted">Tanggal<DateField bind:value={uhqDate} min={uhqDetail.tanggal_mulai || undefined} max={uhqDetail.tanggal_selesai || undefined} onchange={muatLaporanUhq} /></label>
 							<button type="button" onclick={cetakHasilUjian} disabled={!uhqResults.length} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Cetak hasil · satu peserta per lembar</button>
 						</div>
 					</div>

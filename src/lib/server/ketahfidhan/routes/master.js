@@ -371,6 +371,7 @@ function hapusKelompokIds(ids, hapusRiwayat = true) {
   run(`DELETE FROM sesi WHERE kelompok_id IN (${tanda})`, ids);
   run(`DELETE FROM alihan_kelompok WHERE kelompok_id IN (${tanda})`, ids);
   run(`DELETE FROM penutupan_kelompok WHERE kelompok_id IN (${tanda})`, ids);
+  run(`DELETE FROM permintaan_edit_setoran WHERE kelompok_id IN (${tanda})`, ids);
   return run(`DELETE FROM kelompok WHERE id IN (${tanda})`, ids).changes;
 }
 
@@ -643,6 +644,7 @@ masterRouter.post('/kosongkan', peran('super_admin'), asyncHandler((req, res) =>
     'sessi', 'sesi', 'log_perubahan', 'uhq_hasil', 'uhq_setoran', 'uhq_absen_sesi', 'uhq_evaluasi',
     'uhq_peserta', 'uhq_kelompok', 'uhq', 'hasil_periode', 'raport_terbit', 'koreksi_posisi',
     'penutupan_kelompok', 'penilaian_mid', 'target_santri', 'roling', 'setoran_harian',
+    'permintaan_edit_setoran',
     'alihan_kelompok', 'penempatan', 'kalender_efektif', 'periode', 'santri', 'kelompok',
     'akun', 'orang_peran', 'orang', 'pengaturan', 'tahun_ajaran', 'wilayah',
   ];

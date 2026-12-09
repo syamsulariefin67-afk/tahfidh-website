@@ -10,10 +10,49 @@ import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
 
 export const operasionalRouter = Router();
 const HADIR = ['H','A','I','S'];
+const PERAN_BEBAS_SETORAN = ['admin', 'super_admin', 'operator', 'sekretaris'];
 
-/** Admin bebas; pengguna lain boleh mengedit tanggal lama selama Mid-nya masih aktif. */
-function bolehEditTanggalLama(tanggal, user) {
+/** Tanggal hari ini menurut zona waktu Indonesia (WIB), bukan UTC. */
+function hariIniJakarta() {
+  const bagian = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const ambil = (tipe) => bagian.find((b) => b.type === tipe)?.value || '';
+  return `${ambil('year')}-${ambil('month')}-${ambil('day')}`;
+}
+
+/** Persetujuan admin untuk mengedit setoran pada tanggal + kelompok tertentu. */
+function persetujuanEditAktif(tanggal, kelompokId) {
+  if (!tanggal || !kelompokId) return null;
+  return get(`SELECT * FROM permintaan_edit_setoran
+              WHERE tanggal=? AND kelompok_id=? AND status='disetujui'
+              ORDER BY id DESC LIMIT 1`, [tanggal, kelompokId]) || null;
+}
+
+function bebasBatasHarian(user) {
+  return user.peran.some((p) => PERAN_BEBAS_SETORAN.includes(p));
+}
+
+/** Muhaffidh murni hanya boleh mengisi setoran hari ini, kecuali sudah disetujui admin. */
+function pesanBatasHarian(tanggal, kelompokId, user) {
+  if (bebasBatasHarian(user)) return null;
+  if (tanggal === hariIniJakarta()) return null;
+  if (persetujuanEditAktif(tanggal, kelompokId)) return null;
+  return `Muhaffidh hanya dapat mengisi setoran untuk hari ini (${hariIniJakarta()}). Untuk tanggal ${tanggal}, tekan “Ajukan edit” lalu tunggu persetujuan admin.`;
+}
+
+/** Catat kapan persetujuan edit dipakai untuk audit. */
+function tandaiIzinDipakai(tanggal, kelompokId, user) {
+  if (bebasBatasHarian(user) || tanggal === hariIniJakarta()) return;
+  const izin = persetujuanEditAktif(tanggal, kelompokId);
+  if (izin && !izin.digunakan_at)
+    run('UPDATE permintaan_edit_setoran SET digunakan_at=? WHERE id=?', [now(), izin.id]);
+}
+
+/** Admin bebas; pengguna lain boleh mengedit tanggal lama selama Mid-nya masih aktif atau sudah disetujui admin. */
+function bolehEditTanggalLama(tanggal, user, kelompokId = null) {
   if (user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return true;
+  if (kelompokId && persetujuanEditAktif(tanggal, kelompokId)) return true;
   const periode = periodeUntukTanggal(tanggal);
   return periode?.jenis === 'mid' && periode?.status === 'terbuka';
 }
@@ -112,12 +151,16 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
   const pagiAktif = hari ? Number(hari.sesi_pagi) === 1 : sesiOtomatis.pagi;
   const soreAktif = hari ? Number(hari.sesi_sore) === 1 : sesiOtomatis.sore;
   if (!pagiAktif || !soreAktif) return gagal(res, 409, 'Simpan satu sesi pada satu waktu. Kalender tanggal ini tidak memiliki sesi pagi dan sore sekaligus.');
-  if (tanggal > new Date().toISOString().slice(0, 10)) return gagal(res, 400, 'Tanggal belum sampai.');
+  if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
+  if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
+    return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
+  if (batasHarian) return gagal(res, 403, batasHarian);
   if (b.alasan?.trim()) log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${kelompok_id}`, aksi: 'alasan_input', alasan: b.alasan, oleh: req.user.username });
   const aturan = getPengaturan('aturan_nilai', {});
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
-  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user))
+  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user, kelompok_id))
     return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
   const khotimin = kelompokKhotimin(get('SELECT jenis, program FROM kelompok WHERE id=?', [kelompok_id]));
   for (const e of entries) {
@@ -146,6 +189,7 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
     }
     log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${kelompok_id}`, aksi: 'simpan', detail: { jumlah: entries.length, oleh: atasNama }, oleh: req.user.username });
   });
+  tandaiIzinDipakai(tanggal, kelompok_id, req.user);
   return sukses(res, { tersimpan: entries.length }, 'Setoran berhasil disimpan.');
 }));
 
@@ -169,7 +213,11 @@ operasionalRouter.post('/setoran/satu', peran('muhaffidh', 'operator', 'sekretar
     ? Number(hari[`sesi_${sesi}`]) === 1
     : sesiUntukTanggal(tanggal, getSesiConfig()).ids.includes(sesi);
   if (!sesiTerjadwal) return gagal(res, 409, `Sesi ${sesi} tidak ada pada tanggal ${tanggal} menurut kalender. Entri ditolak.`);
-  if (tanggal > new Date().toISOString().slice(0, 10)) return gagal(res, 400, 'Tanggal belum sampai.');
+  if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
+  if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
+    return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
+  if (batasHarian) return gagal(res, 403, batasHarian);
   const kodeHadir = ['H','A','I','S'].includes(hadir) ? hadir : 'H';
   const khotimin = kelompokKhotimin(get('SELECT jenis, program FROM kelompok WHERE id=?', [kelompok_id]));
   const zi = khotimin ? 0 : Math.max(0, Number(ziyadah || 0));
@@ -212,6 +260,7 @@ operasionalRouter.post('/setoran/satu', peran('muhaffidh', 'operator', 'sekretar
     }
     log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${nis}`, aksi: `simpan_${sesi}`, oleh: req.user.username });
   });
+  tandaiIzinDipakai(tanggal, kelompok_id, req.user);
   return sukses(res, { nis, sesi, hadir: kodeHadir, delta }, 'Data tersimpan.');
 }));
 
@@ -223,17 +272,19 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
     return gagal(res, 400, 'Tanggal, kelompok, dan data seluruh santri wajib diisi.');
   const pesanMid = pesanMidBelumDibuka(tanggal);
   if (pesanMid) return gagal(res, 409, pesanMid);
-  if (tanggal > new Date().toISOString().slice(0, 10)) return gagal(res, 400, 'Tanggal belum sampai.');
+  if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
   const kunci = periodeTerkunci(tanggal);
   if (kunci) return gagal(res, 409, `Tanggal ${tanggal} berada di periode ${kunci.nama || kunci.id} yang ${kunci.status}. Entri ditolak.`);
   const aturan = getPengaturan('aturan_nilai', {});
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
-  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
+  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user, kelompok_id)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
   if (get("SELECT id FROM alihan_kelompok WHERE kelompok_id=? AND status='Aktif' AND mulai<=? AND selesai>=?", [kelompok_id, tanggal, tanggal]))
     return gagal(res, 409, 'Kelompok sedang dialihkan pada tanggal tersebut.');
   if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
     return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
+  if (batasHarian) return gagal(res, 403, batasHarian);
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
   if (belumDataAwal.length) return gagal(res, 409, `Lengkapi data awal semua santri dulu: ${belumDataAwal.slice(0, 5).map((s) => s.nis).join(', ')}.`);
   const khotimin = kelompokKhotimin(get('SELECT jenis, program FROM kelompok WHERE id=?', [kelompok_id]));
@@ -285,6 +336,7 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
     }
     log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${kelompok_id}`, aksi: 'simpan_hari', detail: { jumlah: entries.length, sesi: sesiAktif }, oleh: req.user.username });
   });
+  tandaiIzinDipakai(tanggal, kelompok_id, req.user);
   return sukses(res, { tersimpan: entries.length, sesi: sesiAktif }, `Setoran ${sesiAktif.join(' & ')} untuk seluruh kelompok tersimpan.`);
 }));
 
@@ -301,17 +353,19 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
     ? Number(jadwal.efektif) === 1 && Number(jadwal[`sesi_${sesi}`]) === 1
     : sesiUntukTanggal(tanggal, getSesiConfig()).ids.includes(sesi);
   if (!sesiAktif) return gagal(res, 409, `Sesi ${sesi} tidak aktif pada tanggal ${tanggal}.`);
-  if (tanggal > new Date().toISOString().slice(0, 10)) return gagal(res, 400, 'Tanggal belum sampai.');
+  if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
   const kunci = periodeTerkunci(tanggal);
   if (kunci) return gagal(res, 409, `Tanggal ${tanggal} berada di periode ${kunci.nama || kunci.id} yang ${kunci.status}. Entri ditolak.`);
   const aturan = getPengaturan('aturan_nilai', {});
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
-  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
+  if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user, kelompok_id)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
   if (get("SELECT id FROM alihan_kelompok WHERE kelompok_id=? AND status='Aktif' AND mulai<=? AND selesai>=?", [kelompok_id, tanggal, tanggal]))
     return gagal(res, 409, 'Kelompok sedang dialihkan pada tanggal tersebut.');
   if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
     return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
+  if (batasHarian) return gagal(res, 403, batasHarian);
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
   if (belumDataAwal.length) return gagal(res, 409, `Lengkapi data awal semua santri dulu: ${belumDataAwal.slice(0, 5).map((s) => s.nis).join(', ')}.`);
   const khotimin = kelompokKhotimin(get('SELECT jenis, program FROM kelompok WHERE id=?', [kelompok_id]));
@@ -351,6 +405,7 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
     }
     log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${kelompok_id}`, aksi: `simpan_grup_${sesi}`, detail: { jumlah: entries.length }, oleh: req.user.username });
   });
+  tandaiIzinDipakai(tanggal, kelompok_id, req.user);
   return sukses(res, { tersimpan: entries.length, sesi }, `Setoran sesi ${sesi} untuk seluruh kelompok tersimpan.`);
 }));
 
@@ -363,6 +418,75 @@ operasionalRouter.get('/setoran/riwayat', asyncHandler((req, res) => {
   if (sampai) { sql += ' AND tanggal <= ?'; p.push(sampai); }
   sql += ' ORDER BY tanggal';
   return sukses(res, all(sql, p));
+}));
+
+// ---------- Permintaan edit setoran masa lalu ----------
+const PERAN_PUTUS_EDIT = ['admin', 'super_admin'];
+
+operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => {
+  const admin = req.user.peran.some((p) => PERAN_PUTUS_EDIT.includes(p));
+  const { tanggal, kelompok_id, status } = req.query;
+  let sql = `SELECT p.*, k.nama AS nama_kelompok, k.kode AS kode_kelompok, o.nama AS nama_muhaffidh
+             FROM permintaan_edit_setoran p
+             LEFT JOIN kelompok k ON k.id = p.kelompok_id
+             LEFT JOIN orang o ON o.id = k.muhaffidh_id
+             WHERE 1=1`;
+  const params = [];
+  if (!admin) { sql += ' AND p.diajukan_username = ?'; params.push(req.user.username); }
+  if (tanggal) { sql += ' AND p.tanggal = ?'; params.push(tanggal); }
+  if (kelompok_id) { sql += ' AND p.kelompok_id = ?'; params.push(kelompok_id); }
+  if (status) { sql += ' AND p.status = ?'; params.push(status); }
+  sql += ' ORDER BY p.id DESC LIMIT 200';
+  return sukses(res, all(sql, params));
+}));
+
+operasionalRouter.post('/permintaan-edit', peran('muhaffidh'), asyncHandler((req, res) => {
+  const b = body(req);
+  const tanggal = String(b.tanggal || '').trim();
+  const kelompokId = String(b.kelompok_id || '').trim();
+  const alasan = String(b.alasan || '').trim();
+  if (!tanggal || !kelompokId || !alasan)
+    return gagal(res, 400, 'Tanggal, kelompok, dan alasan pengajuan wajib diisi.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return gagal(res, 400, 'Format tanggal tidak valid.');
+  if (tanggal >= hariIniJakarta())
+    return gagal(res, 400, 'Ajukan edit hanya untuk tanggal sebelum hari ini. Setoran hari ini dapat langsung diisi.');
+  if (!get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=? AND terhapus=0', [kelompokId, req.user.orang_id]))
+    return gagal(res, 403, 'Anda hanya dapat mengajukan edit untuk kelompok yang Anda asuh.');
+  const menunggu = get(`SELECT id FROM permintaan_edit_setoran
+                        WHERE tanggal=? AND kelompok_id=? AND status='diajukan'`, [tanggal, kelompokId]);
+  if (menunggu) return gagal(res, 409, 'Permintaan edit untuk tanggal dan kelompok ini masih menunggu persetujuan admin.');
+  const disetujui = persetujuanEditAktif(tanggal, kelompokId);
+  if (disetujui) return sukses(res, disetujui, `Edit tanggal ${tanggal} sudah disetujui admin.`);
+  const id = run(`INSERT INTO permintaan_edit_setoran
+      (tanggal, kelompok_id, alasan, diajukan_oleh, diajukan_username, status, created_at)
+      VALUES (?, ?, ?, ?, ?, 'diajukan', ?)`,
+    [tanggal, kelompokId, alasan, req.user.nama, req.user.username, now()]).lastInsertRowid;
+  log({ tabel: 'permintaan_edit_setoran', ref_id: String(id), aksi: 'ajukan', alasan, detail: { tanggal, kelompok_id: kelompokId }, oleh: req.user.username });
+  return sukses(res, get('SELECT * FROM permintaan_edit_setoran WHERE id=?', [Number(id)]), 'Permintaan edit diajukan; menunggu persetujuan admin.');
+}));
+
+operasionalRouter.post('/permintaan-edit/:id/setujui', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_setoran WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan edit tidak ditemukan.');
+  if (p.status !== 'diajukan') return gagal(res, 400, 'Permintaan edit sudah diproses.');
+  if (String(p.diajukan_username || '') === String(req.user.username))
+    return gagal(res, 403, 'Persetujuan edit harus dilakukan oleh admin lain.');
+  run("UPDATE permintaan_edit_setoran SET status='disetujui', diputuskan_oleh=?, diputuskan_at=? WHERE id=?",
+    [req.user.nama, now(), p.id]);
+  log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'setujui', oleh: req.user.username });
+  return sukses(res, null, 'Permintaan edit disetujui. Muhaffidh dapat memperbarui setoran pada tanggal tersebut.');
+}));
+
+operasionalRouter.post('/permintaan-edit/:id/tolak', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_setoran WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan edit tidak ditemukan.');
+  if (p.status !== 'diajukan') return gagal(res, 400, 'Permintaan edit sudah diproses.');
+  const catatan = String(body(req).catatan || body(req).alasan || '').trim();
+  if (!catatan) return gagal(res, 400, 'Alasan penolakan wajib diisi.');
+  run("UPDATE permintaan_edit_setoran SET status='ditolak', catatan=?, diputuskan_oleh=?, diputuskan_at=? WHERE id=?",
+    [catatan, req.user.nama, now(), p.id]);
+  log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'tolak', alasan: catatan, oleh: req.user.username });
+  return sukses(res, null, 'Permintaan edit ditolak.');
 }));
 
 // ---------- Roling ----------
@@ -383,7 +507,7 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
     if (b[k] === undefined || b[k] === '') return gagal(res, 400, `${k} wajib diisi.`);
   const pesanMid = pesanMidBelumDibuka(b.tanggal);
   if (pesanMid) return gagal(res, 409, pesanMid);
-  if (b.tanggal > new Date().toISOString().slice(0, 10)) return gagal(res, 400, 'Tanggal belum sampai.');
+  if (b.tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
   const kunci = periodeTerkunci(b.tanggal);
   if (kunci) return gagal(res, 409, `Tanggal ${b.tanggal} berada di periode ${kunci.id} yang ${kunci.status}. Entri ditolak.`);
   const kualitas = kualitasRoling(b);
@@ -499,7 +623,7 @@ operasionalRouter.get('/koreksi', asyncHandler((req, res) => {
 operasionalRouter.post('/koreksi', peran('admin', 'mursyid', 'muhaffidh', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const { nis, posisi_baru, alasan } = body(req);
   if (!nis || !posisi_baru || !alasan?.trim()) return gagal(res, 400, 'nis, posisi_baru, dan alasan wajib diisi.');
-  const hariIni = new Date().toISOString().slice(0, 10);
+  const hariIni = hariIniJakarta();
   const pesanMid = pesanMidBelumDibuka(hariIni);
   if (pesanMid) return gagal(res, 409, pesanMid);
   const s = get('SELECT nis FROM santri WHERE nis = ?', [nis]);
@@ -514,7 +638,7 @@ operasionalRouter.post('/koreksi', peran('admin', 'mursyid', 'muhaffidh', 'sekre
 operasionalRouter.post('/koreksi/:id/setujui', peran('admin', 'mursyid', 'muhaffidh', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const k = get('SELECT * FROM koreksi_posisi WHERE id = ?', [req.params.id]);
   if (!k) return gagal(res, 404, 'Koreksi tidak ditemukan.');
-  const pesanMid = pesanMidBelumDibuka(new Date().toISOString().slice(0, 10));
+  const pesanMid = pesanMidBelumDibuka(hariIniJakarta());
   if (pesanMid) return gagal(res, 409, pesanMid);
   if (k.status !== 'diajukan') return gagal(res, 400, 'Koreksi sudah diproses.');
   if (k.diajukan_oleh === req.user.nama) return gagal(res, 403, 'Persetujuan harus oleh orang lain (empat mata).');
@@ -587,7 +711,7 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
 
 // ---------- Pantau ----------
 operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
-  const tanggal = req.query.tanggal || new Date().toISOString().slice(0, 10);
+  const tanggal = req.query.tanggal || hariIniJakarta();
   const belum = (all(
     `SELECT k.id, k.kode, k.nama, k.muhaffidh_id, o.nama AS nama_muhaffidh,
             (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id = k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah,

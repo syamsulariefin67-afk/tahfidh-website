@@ -229,6 +229,22 @@ CREATE TABLE IF NOT EXISTS setoran_harian (
   FOREIGN KEY (kelompok_id) REFERENCES kelompok(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS permintaan_edit_setoran (
+  id                INT AUTO_INCREMENT PRIMARY KEY,
+  tanggal           VARCHAR(16) NOT NULL,
+  kelompok_id       VARCHAR(32) NOT NULL,
+  alasan            TEXT NOT NULL,
+  diajukan_oleh     VARCHAR(255) NOT NULL,
+  diajukan_username VARCHAR(64),
+  status            VARCHAR(16) NOT NULL DEFAULT 'diajukan',
+  diputuskan_oleh   VARCHAR(255),
+  diputuskan_at     VARCHAR(40),
+  catatan           TEXT,
+  digunakan_at      VARCHAR(40),
+  created_at        VARCHAR(40) NOT NULL,
+  KEY idx_permintaan_edit (tanggal, kelompok_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS roling (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   tanggal       VARCHAR(16) NOT NULL,

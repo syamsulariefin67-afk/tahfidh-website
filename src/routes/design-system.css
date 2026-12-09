@@ -267,7 +267,7 @@
 
 /* Native controls and component fields use one height, type scale, and focus. */
 .halaman :is(
-	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.group-picker-input),
 	select,
 	textarea,
 	.field
