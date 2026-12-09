@@ -430,6 +430,44 @@ periodeRouter.get('/kalender/list', asyncHandler((req, res) => {
   return sukses(res, all(sql, params));
 }));
 
+periodeRouter.post('/kalender/rentang', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  const dari = String(b.dari || '').trim();
+  const sampai = String(b.sampai || '').trim();
+  if (!dari || !sampai) return gagal(res, 400, 'Tanggal dari dan sampai wajib diisi.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dari) || !/^\d{4}-\d{2}-\d{2}$/.test(sampai)) return gagal(res, 400, 'Format tanggal harus YYYY-MM-DD.');
+  if (dari > sampai) return gagal(res, 400, 'Tanggal dari tidak boleh melebihi tanggal sampai.');
+  const tahun = tahunAktif();
+  if (!tahun) return gagal(res, 409, 'Aktifkan tahun ajaran terlebih dahulu sebelum mengatur kalender.');
+  for (const tanggal of [dari, sampai]) {
+    const galatTanggal = galatTanggalTahunAjaran(tahun, tanggal);
+    if (galatTanggal) return gagal(res, 400, galatTanggal);
+  }
+  const action = b.action === 'otomatis' ? 'otomatis' : 'libur';
+  const keterangan = (b.keterangan || '').trim() || null;
+  let jumlah = 0;
+  transaksi(() => {
+    if (action === 'otomatis') {
+      jumlah = bangkitKalender(dari, sampai, [], { pertahankanManual: false });
+      return;
+    }
+    let d = new Date(`${dari}T00:00:00Z`);
+    const akhir = new Date(`${sampai}T00:00:00Z`);
+    while (d <= akhir) {
+      const tanggal = d.toISOString().slice(0, 10);
+      run(`INSERT INTO kalender_efektif (tanggal,efektif,sesi,sesi_pagi,sesi_sore,sesi_malam,keterangan,alasan,sumber,updated_at)
+           VALUES (?,0,0,0,0,0,?,?,'manual',?)
+           ON CONFLICT(tanggal) DO UPDATE SET efektif=0,sesi=0,sesi_pagi=0,sesi_sore=0,sesi_malam=0,
+             keterangan=excluded.keterangan,alasan=excluded.alasan,sumber='manual',updated_at=excluded.updated_at`,
+        [tanggal, keterangan, keterangan, now()]);
+      jumlah++;
+      d = new Date(d.getTime() + 86400000);
+    }
+  });
+  return sukses(res, { jumlah, dari, sampai, action },
+    action === 'otomatis' ? `${jumlah} tanggal dikembalikan ke jadwal otomatis.` : `${jumlah} tanggal ditandai libur.`);
+}));
+
 periodeRouter.post('/kalender/bangkitkan', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
   if (!b.dari || !b.sampai) return gagal(res, 400, 'Tanggal dari dan sampai wajib diisi.');

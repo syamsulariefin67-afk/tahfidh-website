@@ -156,6 +156,66 @@ html[data-tema='gelap'] .halaman table tbody tr:hover {
 	background-color: #15271c !important;
 }
 
+html[data-tema='gelap'] .halaman table th {
+	background: linear-gradient(180deg, #1a2b22, #17251d) !important;
+}
+
+html[data-tema='gelap'] .halaman table tbody tr[data-baris-kosong] td {
+	border-bottom-color: #22352a !important;
+}
+
+html[data-tema='gelap'] .halaman [data-paginasi] {
+	background: linear-gradient(180deg, #101c16, #122018) !important;
+}
+
+html[data-tema='gelap'] .halaman [data-paginasi] button {
+	background: #122019 !important;
+	border-color: #2e4a39 !important;
+	color: var(--color-ink) !important;
+}
+
+html[data-tema='gelap'] .halaman [data-paginasi] button:hover:not(:disabled) {
+	background: #173324 !important;
+	border-color: #009933 !important;
+	color: #9de7b4 !important;
+}
+
+html[data-tema='gelap'] .halaman [data-paginasi] .pagination-active,
+html[data-tema='gelap'] .halaman [data-paginasi] > div > button + span {
+	background: #163624 !important;
+	border-color: #245436 !important;
+	color: #9de7b4 !important;
+}
+
+html[data-tema='gelap'] .halaman table td button:not(.ui-button):not(.danger):not(.dialog-x) {
+	background: #122019 !important;
+	border-color: #2e4a39 !important;
+	color: #8ee0a8 !important;
+}
+
+html[data-tema='gelap'] .halaman table td button:not(.ui-button):not(.danger):not(.dialog-x):hover:not(:disabled) {
+	background: #173324 !important;
+	border-color: #009933 !important;
+}
+
+html[data-tema='gelap'] .halaman table td span[class*='bg-emerald-'] {
+	background: #163624 !important;
+	border-color: #245436 !important;
+	color: #9de7b4 !important;
+}
+
+html[data-tema='gelap'] .halaman table td span[class*='bg-amber-'] {
+	background: #3a2e16 !important;
+	border-color: #5a4720 !important;
+	color: #f0d48f !important;
+}
+
+html[data-tema='gelap'] .halaman table td span[class*='bg-rose-'] {
+	background: #3a2026 !important;
+	border-color: #5c3039 !important;
+	color: #ffb8c2 !important;
+}
+
 html[data-tema='gelap'] .halaman .pagination-active,
 html[data-tema='gelap'] .halaman [data-paginasi] .pagination-active {
 	background: #009933 !important;

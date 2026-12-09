@@ -18,11 +18,18 @@
 	let uhqDate = $state(new Date().toISOString().slice(0, 10));
 	let date = $state(new Date().toISOString().slice(0, 10));
 	let month = $state(new Date().toISOString().slice(0, 7));
+	let monthPicker = $state<HTMLInputElement | null>(null);
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
 	let yearForm = $state<any>({ nama: '', mulai: '' });
+	let yearFormOpen = $state(false);
 	let berjalan = $state<any>(null);
+	let selectedYearId = $state('');
+	let yearMidRows = $state<any[]>([]);
+	let yearMidLoading = $state(false);
+	let yearDialogOpen = $state(false);
+	let midTabId = $state('');
 	let uhqForm = $state<any>({ id: '', periode_id: '', nama: '', tanggal_mulai: '', tanggal_selesai: '' });
 	let uhqGroupForm = $state<any>({ id: '', kode: '', penguji_id: '', target_awal: '', target_akhir: '' });
 	let participantForm = $state<any>({ nis: '', target_awal: '', target_akhir: '', pra_uhq: '', udzur: false });
@@ -33,11 +40,14 @@
 	let examEntry = $state<any>(null);
 	let examEvaluation = $state<any>({ hari: 1, catatan: '' });
 	let calendarForm = $state<any>({ action: 'simpan', sesi_pagi: true, sesi_sore: true, sesi_malam: false, keterangan: '' });
-	const title: Record<string, string> = { tahun: 'Kalender Pendidikan', uhq: 'Ujian Hifdz Al-Qur’an' };
+	let dayDialogOpen = $state(false);
+	let calendarManageOpen = $state(false);
+	let rangeForm = $state<any>({ dari: '', sampai: '', keterangan: '' });
+	const title: Record<string, string> = { tahun: 'Periode dan Kalender', uhq: 'Ujian Hifdz Al-Qur’an' };
 	const sekretaris = $derived(user.peran.some((role: string) => ['sekretaris', 'admin', 'super_admin'].includes(role)));
 	const admin = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
 	const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-	const monthSafe = $derived(/^d{4}-d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7));
+	const monthSafe = $derived(/^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7));
 	const monthStart = $derived(`${monthSafe}-01`);
 	const monthEnd = $derived(`${monthSafe}-${new Date(Number(monthSafe.slice(0, 4)), Number(monthSafe.slice(5, 7)), 0).getDate()}`);
 	const calendarCells = $derived.by(() => {
@@ -61,6 +71,15 @@
 	}
 	const rentangAktif = $derived(rentangNama(tahunAktifData?.nama));
 	const rentangFormTahun = $derived(rentangNama(yearForm.nama));
+	const jumlahHariRentang = $derived.by(() => {
+		const dari = String(rangeForm.dari || '');
+		const sampai = String(rangeForm.sampai || '');
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(dari) || !/^\d{4}-\d{2}-\d{2}$/.test(sampai) || dari > sampai) return 0;
+		return Math.round((Date.parse(`${sampai}T00:00:00Z`) - Date.parse(`${dari}T00:00:00Z`)) / 86400000) + 1;
+	});
+	const selectedYear = $derived(years.find((year) => year.id === selectedYearId) || null);
+	const selectedYearIsActive = $derived(selectedYear?.status === 'Aktif');
+	const selectedMidAktif = $derived(yearMidRows.find((mid) => mid.status === 'terbuka') || null);
 
 	onMount(() => { void muat(); });
 
@@ -69,8 +88,10 @@
 		try {
 			if (module === 'tahun') {
 				[years, berjalan] = await Promise.all([api('/master/tahun'), api('/periode/berjalan')]);
-				if (!/^d{4}-d{2}$/.test(month)) month = monthSafe;
+				if (!/^\d{4}-\d{2}$/.test(month)) month = monthSafe;
 				calendar = await api(`/periode/kalender/list?dari=${monthStart}&sampai=${monthEnd}`);
+				if (selectedYearId && years.some((year) => year.id === selectedYearId)) await muatMidTahun(selectedYearId);
+				else if (selectedYearId) { selectedYearId = ''; yearMidRows = []; }
 			} else if (module === 'uhq') {
 				[uhqList, periods, groups, people, students] = await Promise.all([api('/uhq'), api('/periode'), api('/master/kelompok'), api('/orang'), api('/santri?status=Aktif')]);
 				if (!selectedUhqId && uhqList.length) selectedUhqId = uhqList[0].id;
@@ -105,13 +126,42 @@
 
 	async function buatTahun(event: SubmitEvent) {
 		event.preventDefault();
-		try { await api('/master/tahun', { method: 'POST', body: yearForm }); notice = 'Tahun ajaran dibuat.'; yearForm = { nama: '', mulai: '' }; await muat(); }
+		try { await api('/master/tahun', { method: 'POST', body: yearForm }); notice = 'Tahun ajaran dibuat.'; yearForm = { nama: '', mulai: '' }; yearFormOpen = false; await muat(); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Tahun ajaran belum dapat dibuat.'; }
 	}
 
-	async function muatBerjalan() {
-		try { berjalan = await api('/periode/berjalan'); }
-		catch (error) { errorMessage = error instanceof Error ? error.message : 'Periode Mid belum dapat dimuat.'; }
+	/** Muat daftar Mid untuk satu tahun ajaran (dipakai saat kartu tahun dibuka). */
+	async function muatMidTahun(tahunId: string) {
+		if (!tahunId) { yearMidRows = []; return; }
+		yearMidLoading = true;
+		try {
+			const list = await api(`/periode?tahun=${encodeURIComponent(tahunId)}`);
+			yearMidRows = (list || [])
+				.filter((item: any) => item.jenis === 'mid')
+				.sort((a: any, b: any) => Number(a.urutan) - Number(b.urutan))
+				.map((item: any) => ({ ...item, semester: Number(item.urutan) <= 2 ? 1 : 2 }));
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Periode Mid belum dapat dimuat.';
+		} finally {
+			yearMidLoading = false;
+		}
+	}
+
+	/** Buka dialog pengelolaan Mid untuk satu tahun ajaran. */
+	async function bukaDialogTahun(year: any) {
+		selectedYearId = year.id;
+		midTabId = '';
+		yearDialogOpen = true;
+		await muatMidTahun(year.id);
+		if (!midTabId) midTabId = (yearMidRows.find((mid) => mid.status === 'terbuka') || yearMidRows[0])?.id || '';
+	}
+
+	/** Tutup dialog pengelolaan Mid dan bersihkan pilihan. */
+	function tutupDialogTahun() {
+		yearDialogOpen = false;
+		selectedYearId = '';
+		yearMidRows = [];
+		midTabId = '';
 	}
 
 	async function simpanTanggalMid(mid: any) {
@@ -196,8 +246,18 @@
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Kalender belum dapat dibangkitkan.'; }
 	}
 
+	function bukaPemilihBulan() {
+		if (!monthPicker) return;
+		try {
+			if (typeof monthPicker.showPicker === 'function') monthPicker.showPicker();
+			else monthPicker.click();
+		} catch {
+			monthPicker.click();
+		}
+	}
+
 	async function geserBulan(delta: number) {
-		const [year, monthNumber] = month.split('-').map(Number);
+		const [year, monthNumber] = monthSafe.split('-').map(Number);
 		const next = new Date(year, monthNumber - 1 + delta, 1);
 		month = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
 		await muat();
@@ -210,9 +270,37 @@
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Tanggal belum dapat dimuat.'; }
 	}
 
+	/** Pilih tanggal; untuk pengguna berhak langsung buka dialog kelola tanggal. */
+	async function pilihTanggal(tanggal: string) {
+		date = tanggal;
+		if (!sekretaris) return;
+		await muatTanggal();
+		dayDialogOpen = true;
+	}
+
+	/** Buka dialog kelola kalender untuk rentang tanggal. */
+	function bukaKelolaKalender() {
+		rangeForm = { dari: date, sampai: date, keterangan: '' };
+		calendarManageOpen = true;
+	}
+
+	/** Tandai libur atau kembalikan otomatis untuk seluruh rentang tanggal. */
+	async function simpanRentangKalender(action: 'libur' | 'otomatis') {
+		if (!rangeForm.dari || !rangeForm.sampai) { errorMessage = 'Isi tanggal dari dan sampai.'; return; }
+		if (rangeForm.dari > rangeForm.sampai) { errorMessage = 'Tanggal dari tidak boleh melebihi tanggal sampai.'; return; }
+		try {
+			const result = await api('/periode/kalender/rentang', { method: 'POST', body: { dari: rangeForm.dari, sampai: rangeForm.sampai, action, keterangan: rangeForm.keterangan } });
+			notice = action === 'otomatis' ? `${result.jumlah} tanggal dikembalikan ke jadwal otomatis.` : `${result.jumlah} tanggal ditandai libur.`;
+			errorMessage = '';
+			calendarManageOpen = false;
+			await muat();
+			await muatTanggal();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Rentang kalender belum dapat diubah.'; }
+	}
+
 	async function simpanTanggal(event: SubmitEvent) {
 		event.preventDefault();
-		try { await api(`/periode/kalender/${date}/ubah`, { method: 'POST', body: calendarForm }); notice = 'Pengaturan tanggal tersimpan.'; await muat(); await muatTanggal(); }
+		try { await api(`/periode/kalender/${date}/ubah`, { method: 'POST', body: calendarForm }); notice = 'Pengaturan tanggal tersimpan.'; dayDialogOpen = false; await muat(); await muatTanggal(); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Tanggal belum dapat diubah.'; }
 	}
 
@@ -220,6 +308,7 @@
 		try {
 			await api(`/periode/kalender/${date}/ubah`, { method: 'POST', body: { action: 'otomatis', keterangan: calendarForm.keterangan } });
 			notice = 'Tanggal mengikuti kembali aturan kalender otomatis.';
+			dayDialogOpen = false;
 			await muat();
 			await muatTanggal();
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Aturan otomatis belum dapat diterapkan.'; }
@@ -229,6 +318,7 @@
 		try {
 			await api(`/periode/kalender/${date}/ubah`, { method: 'POST', body: { action: 'libur', keterangan: calendarForm.keterangan } });
 			notice = `${date} ditandai sebagai hari libur.`;
+			dayDialogOpen = false;
 			await muat();
 			await muatTanggal();
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Tanggal belum dapat ditandai libur.'; }
@@ -310,138 +400,183 @@
 {#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
 {#if module === 'tahun'}
-	<div class="grid gap-5 xl:grid-cols-2">
-		<form onsubmit={buatTahun} class="rounded-2xl border border-line bg-white p-5">
-			<h3 class="font-semibold text-ink">Tahun ajaran</h3>
-			<div class="mt-4 grid gap-3 sm:grid-cols-2">
-				<label class="text-sm font-medium">Nama tahun<input bind:value={yearForm.nama} required placeholder="2027/2028" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
-				<label class="text-sm font-medium">Tanggal mulai<input type="date" bind:value={yearForm.mulai} min={rentangFormTahun?.min} max={rentangFormTahun?.max} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
+	<div class="academic-layout">
+		<section class="academic-card">
+			<div class="academic-card-head">
+				<div>
+					<h3 class="font-semibold text-ink">Tahun Ajaran</h3>
+					<p class="mt-0.5 text-xs text-muted">Klik tahun untuk mengelola periode Mid.</p>
+				</div>
+				<button type="button" class="academic-icon-btn" aria-label="Tambah tahun ajaran" title="Tambah tahun ajaran" onclick={() => { yearForm = { nama: '', mulai: '' }; yearFormOpen = true; }}>+</button>
 			</div>
-			<Button type="submit" class="mt-4">Tambah tahun</Button>
-			<div class="mt-5 space-y-2">
+			<div class="academic-year-list">
 				{#each years as year}
-					<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-cream p-3">
-						<div>
-							<p class="font-semibold text-ink">{year.nama}</p>
-							<p class="text-xs text-muted">{year.status} · {year.jumlah_santri} santri · {year.jumlah_kelompok} kelompok · Mid disetujui {year.mid_selesai || 0}/4</p>
-						</div>
-						<div class="flex flex-wrap gap-2">
+					<div class="academic-year">
+						<button type="button" class="academic-year-head" aria-haspopup="dialog" onclick={() => bukaDialogTahun(year)}>
+							<span class="flex flex-wrap items-center gap-2">
+								<span class="academic-year-name">{year.nama}</span>
+								<span class={"rounded-full px-2 py-0.5 text-[10px] font-semibold " + (year.status === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : year.status === 'Ditutup' ? 'bg-cream text-muted' : 'bg-amber-100 text-amber-800')}>{year.status}</span>
+								{#if year.status === 'Aktif' && berjalan?.tahun?.id === year.id && berjalan?.aktif}<span class="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">Mid aktif: {berjalan.aktif.nama}</span>{/if}
+							</span>
+							<span class="academic-year-meta">{year.jumlah_santri} santri · {year.jumlah_kelompok} kelompok · Mid disetujui {year.mid_selesai || 0}/{year.jumlah_mid || 4}</span>
+						</button>
+						<div class="academic-year-actions">
 							{#if year.status === 'Persiapan'}<Button type="button" variant="secondary" size="sm" disabled={years.some((item) => item.status === 'Aktif')} title={years.some((item) => item.status === 'Aktif') ? 'Tutup tahun aktif terlebih dahulu.' : 'Aktifkan tahun ajaran'} onclick={() => aktifkanTahun(year.id)}>Aktifkan</Button>{/if}
 							{#if user.peran.includes('super_admin') && year.status === 'Aktif'}<Button type="button" variant="secondary" size="sm" disabled={Number(year.jumlah_mid || 0) !== 4 || Number(year.mid_selesai || 0) < 4} title={Number(year.mid_selesai || 0) < 4 ? 'Tutup lalu setujui semua 4 Mid terlebih dahulu.' : 'Tutup tahun ajaran'} onclick={() => tutupTahun(year.id, year.nama)}>Tutup tahun</Button>{/if}
 							{#if user.peran.includes('super_admin') && year.status === 'Ditutup'}<Button type="button" variant="secondary" size="sm" disabled={years.some((item) => item.status === 'Aktif')} title={years.some((item) => item.status === 'Aktif') ? 'Tutup tahun aktif terlebih dahulu.' : 'Buka kembali arsip tahun'} onclick={() => bukaTahun(year.id, year.nama)}>Buka kembali</Button>{/if}
 							{#if user.peran.includes('super_admin') && year.status !== 'Aktif'}<Button type="button" variant="secondary" size="sm" onclick={() => hapusTahun(year.id, year.nama)}>Hapus tahun</Button>{/if}
 						</div>
 					</div>
+				{:else}
+					<p class="px-4 py-6 text-center text-xs text-muted">Belum ada tahun ajaran. Tambahkan tahun di atas.</p>
 				{/each}
 			</div>
-			<p class="mt-4 text-xs text-muted">Saat tahun baru diaktifkan, data hafalan akhir dan acuan roling terakhir santri aktif (berdasarkan NIS) disiapkan otomatis dari tahun sebelumnya. Kelompok dan penempatan tidak disalin.</p>
-		</form>
-		<section class="rounded-2xl border border-line bg-white p-5">
-			<h3 class="font-semibold text-ink">Mid tahun ajaran aktif</h3>
-			{#if berjalan?.tahun}
-				<p class="mt-2 text-sm text-muted">Tahun ajaran <strong class="text-ink">{berjalan.tahun.nama}</strong> · {berjalan.tahun.status}. Empat Mid di bawah otomatis masuk ke tahun ini: Mid 1–2 = Semester 1, Mid 3–4 = Semester 2.</p>
-				<p class="mt-2 text-xs text-muted">Mid aktif: <strong class="text-ink">{berjalan.aktif?.nama || "belum ada"}</strong>. Kegiatan berjalan pada rentang tanggal Mid yang dibuka.</p>
-				<p class="mt-1 text-xs text-muted">Mid berikutnya hanya dapat dibuka setelah Mid sebelumnya ditutup dan disetujui. Setelah disetujui, data hanya dapat dilihat. Tanggal Mid dan kalender wajib berada dalam dua tahun kalender tahun ajaran ini.</p>
-			{:else}
-				<p class="mt-2 text-sm text-muted">Belum ada tahun ajaran aktif. Buat tahun ajaran di sebelah, lalu klik <strong>Aktifkan</strong> agar 4 Mid otomatis disiapkan.</p>
-			{/if}
+		</section>
+
+		<section class="academic-card">
+			<div class="academic-card-head">
+				<div>
+					<h3 class="font-semibold text-ink">Kalender Pendidikan</h3>
+					<p class="mt-0.5 text-xs text-muted">Pilih tanggal untuk mengatur sesi. Kalender mengikuti rentang Mid.</p>
+				</div>
+				{#if sekretaris}<button type="button" class="academic-manage-btn" onclick={bukaKelolaKalender}>Kelola kalender</button>{/if}
+			</div>
+			<div class="academic-calendar-body">
+				<div class="calendar-block">
+					<div class="mb-3 flex items-center justify-center gap-2">
+						<button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="month-nav">‹</button>
+						<label class="month-picker-label" title="Pilih bulan" onclick={(event) => { event.preventDefault(); bukaPemilihBulan(); }}>
+							<strong class="min-w-36 text-center capitalize text-ink">{monthLabel || 'Pilih bulan'}</strong>
+							<input bind:this={monthPicker} aria-label="Pilih bulan" type="month" bind:value={month} onchange={() => { if (month) void muat(); }} class="month-picker-input" />
+						</label>
+						<button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="month-nav">›</button>
+					</div>
+					<div class="calendar-grid calendar-weekdays">{#each dayNames as dayName}<div>{dayName.slice(0, 3)}</div>{/each}</div>
+					<div class="calendar-grid calendar-days">
+						{#each calendarCells as dayDate}
+							{#if dayDate}
+								{@const dayRecord = calendar.find((item) => item.tanggal === dayDate)}
+								<button type="button" aria-label={dayNameForDate(dayDate)} aria-pressed={dayDate === date} title={dayRecord?.keterangan || dayNameForDate(dayDate)} onclick={() => pilihTanggal(dayDate)} class={"calendar-day " + (dayDate === date ? 'selected' : '') + (dayRecord?.efektif ? ' effective' : '') + (dayRecord?.sumber === 'manual' ? ' manual' : '')}>
+									<span class="calendar-day-number">{Number(dayDate.slice(-2))}</span>
+									{#if dayRecord?.efektif}
+										<span class="calendar-day-sessions">{#each [['pagi','P'],['sore','S'],['malam','M']] as [id,label]}{#if Number(dayRecord['sesi_' + id])}<i>{label}</i>{/if}{/each}</span>
+									{:else if dayRecord}<span class="calendar-day-holiday">Libur</span>{/if}
+									{#if dayRecord?.sumber === 'manual'}<span class="calendar-manual-dot" aria-label="Diatur manual"></span>{/if}
+								</button>
+							{:else}<div class="calendar-empty" aria-hidden="true"></div>{/if}
+						{/each}
+					</div>
+					<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted">
+						<span><i class="legend-dot effective-dot"></i>Hari efektif</span>
+						<span><i class="legend-dot holiday-dot"></i>Libur</span>
+						<span><i class="legend-dot manual-dot"></i>Diatur manual</span>
+						<span>P / S / M = pagi / sore / malam</span>
+					</div>
+				</div>
+			</div>
 		</section>
 	</div>
-	<section class="mt-5 rounded-2xl border border-line bg-white p-5">
-		<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
-			<div><h3 class="font-semibold text-ink">Periode Mid</h3><p class="mt-1 text-xs text-muted">{berjalan?.tahun ? "Tahun ajaran " + berjalan.tahun.nama : "Aktifkan tahun ajaran untuk menyiapkan Mid 1–4."}</p></div>
-			{#if berjalan?.aktif}<span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">Mid aktif: {berjalan.aktif.nama}</span>{:else}<span class="rounded-full bg-cream px-3 py-1 text-xs text-muted">Belum ada Mid aktif</span>{/if}
+
+	{#if yearFormOpen}
+		<div role="dialog" aria-modal="true" aria-label="Tambah tahun ajaran" tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+			<form onsubmit={buatTahun} class="dialog-panel w-full max-w-md rounded-2xl bg-white p-5">
+				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (yearFormOpen = false)}>×</button>
+				<h3 class="text-lg font-semibold text-ink">Tambah tahun ajaran</h3>
+				<p class="mt-1 text-xs text-muted">Isi nama tahun dan tanggal mulai. Periode Mid 1–4 disiapkan otomatis saat tahun diaktifkan.</p>
+				<label class="mt-4 block text-xs font-medium text-muted">Nama tahun<input bind:value={yearForm.nama} required placeholder="2027/2028" class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
+				<label class="mt-3 block text-xs font-medium text-muted">Tanggal mulai<input type="date" bind:value={yearForm.mulai} min={rentangFormTahun?.min} max={rentangFormTahun?.max} required class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
+				<div class="mt-4 flex justify-end gap-2">
+					<button type="button" onclick={() => (yearFormOpen = false)} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Batal</button>
+					<Button type="submit" size="sm">Simpan tahun</Button>
+				</div>
+			</form>
 		</div>
-		{#if !berjalan?.tahun}
-			<p class="rounded-xl bg-cream p-4 text-sm text-muted">Belum ada tahun ajaran aktif. Buat dan aktifkan tahun ajaran terlebih dahulu.</p>
-		{:else}
-			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-				{#each berjalan.mids as mid, index}
-					{@const sebelumnya = index > 0 ? berjalan.mids[index - 1] : null}
-					{@const sesudah = berjalan.mids.slice(index + 1).find((item: any) => item.status !== "rencana")}
-					{@const urutanTerkunci = Boolean(sebelumnya && sebelumnya.status !== "disetujui")}
-					{@const batasMid = rentangNama(mid.tahun_ajaran)}
-					<article class={"min-w-0 rounded-xl border p-4 " + (mid.status === "terbuka" ? "border-leaf bg-leaf/5" : "border-line")}>
-								<div class="flex flex-wrap items-start justify-between gap-2">
-									<div><h5 class="font-semibold text-ink">{mid.nama}</h5><p class="mt-1 text-xs text-muted">Semester {mid.semester} · {berjalan.tahun.nama}</p></div>
-									<span class={"rounded-full px-2.5 py-1 text-[11px] font-semibold " + (mid.status === "terbuka" ? "bg-emerald-100 text-emerald-800" : mid.status === "terkunci" ? "bg-amber-100 text-amber-800" : mid.status === "disetujui" ? "bg-sky-100 text-sky-800" : "bg-cream text-muted")}>{labelStatusMid[mid.status] || mid.status}</span>
-								</div>
-								<div class="mt-3 grid gap-2">
-									<label class="text-xs font-medium text-muted">Mulai<input type="date" bind:value={mid.tanggal_mulai} min={batasMid?.min} max={batasMid?.max} disabled={mid.status !== "rencana"} class="mt-1 w-full rounded-lg border border-line px-2.5 py-2 text-sm text-ink disabled:bg-sand" /></label>
-									<label class="text-xs font-medium text-muted">Selesai<input type="date" bind:value={mid.tanggal_selesai} min={batasMid?.min} max={batasMid?.max} disabled={mid.status !== "rencana" && mid.status !== "terbuka"} class="mt-1 w-full rounded-lg border border-line px-2.5 py-2 text-sm text-ink disabled:bg-sand" /></label>
+	{/if}
+
+	{#if yearDialogOpen}
+		<div role="dialog" aria-modal="true" aria-label={"Kelola periode Mid " + (selectedYear?.nama || '')} tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+			<div class="dialog-panel max-h-[90dvh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-5">
+				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={tutupDialogTahun}>&times;</button>
+				<div class="flex flex-wrap items-start justify-between gap-3 pr-10">
+					<div>
+						<p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tahun ajaran</p>
+						<h3 class="mt-1 text-lg font-semibold text-ink">{selectedYear?.nama || '-'}</h3>
+						<p class="mt-1 text-xs text-muted">Mid 1-2 = Semester 1, Mid 3-4 = Semester 2. Mid berikutnya hanya dapat dibuka setelah Mid sebelumnya ditutup dan disetujui.</p>
+					</div>
+					{#if selectedMidAktif}<span class="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">Mid aktif: {selectedMidAktif.nama}</span>{:else}<span class="rounded-full bg-cream px-2.5 py-1 text-[11px] text-muted">Belum ada Mid aktif</span>{/if}
+				</div>
+				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
+				{#if !selectedYearIsActive && selectedYear}
+					<p class="mt-3 rounded-lg bg-cream p-3 text-xs text-muted">Tahun ini berstatus {selectedYear.status}. Pengaturan tanggal dan status Mid hanya dapat dilakukan pada tahun ajaran aktif.</p>
+				{/if}
+				{#if yearMidLoading}
+					<p class="py-6 text-center text-xs text-muted">Memuat periode Mid...</p>
+				{:else if !yearMidRows.length}
+					<p class="mt-3 rounded-lg bg-cream p-3 text-xs text-muted">Belum ada periode Mid. Aktifkan tahun ajaran untuk menyiapkan Mid 1-4.</p>
+				{:else}
+					<div class="mid-tabs" role="tablist" aria-label="Pilih periode Mid">
+						{#each yearMidRows as mid}
+							<button type="button" role="tab" id={"mid-tab-" + mid.id} aria-selected={mid.id === midTabId} aria-controls={"mid-panel-" + mid.id} tabindex={mid.id === midTabId ? 0 : -1} class="mid-tab" class:aktif={mid.id === midTabId} onclick={() => (midTabId = mid.id)}>
+								<span>{mid.nama}</span>
+								<span class={"rounded-full px-1.5 py-0.5 text-[9px] font-semibold " + (mid.status === 'terbuka' ? 'bg-emerald-100 text-emerald-800' : mid.status === 'terkunci' ? 'bg-amber-100 text-amber-800' : mid.status === 'disetujui' ? 'bg-sky-100 text-sky-800' : 'bg-cream text-muted')}>{labelStatusMid[mid.status] || mid.status}</span>
+							</button>
+						{/each}
+					</div>
+					{#each yearMidRows as mid, index}
+						{@const sebelumnya = index > 0 ? yearMidRows[index - 1] : null}
+						{@const sesudah = yearMidRows.slice(index + 1).find((item) => item.status !== 'rencana')}
+						{@const urutanTerkunci = Boolean(sebelumnya && sebelumnya.status !== 'disetujui')}
+						{@const batasMid = rentangNama(mid.tahun_ajaran || selectedYear?.nama || '')}
+						{#if mid.id === midTabId}
+							<div role="tabpanel" id={"mid-panel-" + mid.id} aria-labelledby={"mid-tab-" + mid.id} class="mid-panel">
+								<div><h4 class="text-sm font-semibold text-ink">{mid.nama}</h4><p class="mt-0.5 text-[11px] text-muted">Semester {mid.semester} - {selectedYear?.nama}</p></div>
+								<div class="mt-3 grid gap-2 sm:grid-cols-2">
+									<label class="text-[11px] font-medium text-muted">Mulai<input type="date" bind:value={mid.tanggal_mulai} min={batasMid?.min} max={batasMid?.max} disabled={mid.status !== 'rencana' || !selectedYearIsActive} class="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink disabled:bg-sand" /></label>
+									<label class="text-[11px] font-medium text-muted">Selesai<input type="date" bind:value={mid.tanggal_selesai} min={batasMid?.min} max={batasMid?.max} disabled={(mid.status !== 'rencana' && mid.status !== 'terbuka') || !selectedYearIsActive} class="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink disabled:bg-sand" /></label>
 								</div>
 								<div class="mt-3 flex flex-wrap gap-2">
-									{#if mid.status === "rencana"}
-										<button type="button" onclick={() => simpanTanggalMid(mid)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Simpan tanggal</button>
+									{#if !selectedYearIsActive}
+										<span class="text-[11px] text-muted">Kelola pada tahun ajaran aktif.</span>
+									{:else if mid.status === 'rencana'}
+										<button type="button" onclick={() => simpanTanggalMid(mid)} class="rounded-lg border border-line px-2.5 py-1 text-[11px] font-semibold">Simpan tanggal</button>
 										<Button type="button" size="sm" onclick={() => bukaMid(mid)} disabled={!mid.tanggal_mulai || urutanTerkunci} title={urutanTerkunci ? `Tutup lalu setujui ${sebelumnya?.nama} terlebih dahulu.` : 'Buka Mid'}>Buka Mid</Button>
-										{#if urutanTerkunci}<span class="w-full text-[11px] text-amber-700">Tutup lalu setujui {sebelumnya?.nama} terlebih dahulu.</span>{/if}
-									{:else if mid.status === "terbuka"}
-										{#if user.peran.some((role: string) => ["admin", "super_admin"].includes(role))}
-											<button type="button" onclick={() => tutupMid(mid)} disabled={!mid.tanggal_selesai} class="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">Tutup Mid</button>
+										{#if urutanTerkunci}<span class="w-full text-[10px] text-amber-700">Tutup lalu setujui {sebelumnya?.nama} terlebih dahulu.</span>{/if}
+									{:else if mid.status === 'terbuka'}
+										{#if user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))}
+											<button type="button" onclick={() => tutupMid(mid)} disabled={!mid.tanggal_selesai} class="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40">Tutup Mid</button>
 										{:else}
-											<span class="text-xs text-muted">Isi tanggal selesai, lalu minta Admin/Super Admin menutup Mid ini.</span>
+											<span class="text-[11px] text-muted">Isi tanggal selesai, lalu minta Admin/Super Admin menutup Mid ini.</span>
 										{/if}
-									{:else if mid.status === "terkunci"}
-										{#if user.peran.some((role: string) => ["admin", "super_admin"].includes(role))}
-											<button type="button" onclick={() => aksiMid(mid, "buka-kunci")} disabled={Boolean(sesudah)} title={sesudah ? `${sesudah.nama} sudah dimulai; urutan Mid harus berurutan.` : 'Buka kunci'} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40">Buka kunci</button>
-											<Button type="button" size="sm" onclick={() => aksiMid(mid, "setujui")}>Setujui</Button>
+									{:else if mid.status === 'terkunci'}
+										{#if user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))}
+											<button type="button" onclick={() => aksiMid(mid, 'buka-kunci')} disabled={Boolean(sesudah)} title={sesudah ? `${sesudah.nama} sudah dimulai; urutan Mid harus berurutan.` : 'Buka kunci'} class="rounded-lg border border-line px-2.5 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-40">Buka kunci</button>
+											<Button type="button" size="sm" onclick={() => aksiMid(mid, 'setujui')}>Setujui</Button>
 										{:else}
-											<span class="text-xs text-muted">Mid ditutup. Minta Admin/Super Admin membuka kunci untuk mengedit.</span>
+											<span class="text-[11px] text-muted">Mid ditutup. Minta Admin/Super Admin membuka kunci untuk mengedit.</span>
 										{/if}
-									{:else if mid.status === "disetujui"}
-										<span class="text-xs text-muted">Sudah disetujui — data hanya dapat dilihat.</span>
+									{:else if mid.status === 'disetujui'}
+										<span class="text-[11px] text-muted">Sudah disetujui - data hanya dapat dilihat.</span>
 									{/if}
 								</div>
-								<p class="mt-2 text-[11px] text-muted">{mid.tanggal_mulai ? (mid.tanggal_selesai ? mid.tanggal_mulai + " – " + mid.tanggal_selesai : "Sejak " + mid.tanggal_mulai + " (belum ditutup)") : "Tanggal mulai belum diatur."}</p>
-							</article>
-				{/each}
-			</div>
-		{/if}
-	</section>
-	<section class="mt-5 overflow-hidden rounded-2xl border border-line bg-white">
-		<div class="border-b border-line px-5 py-4">
-			<h3 class="font-semibold text-ink">Kalender pendidikan</h3>
-			<p class="mt-1 text-xs text-muted">Pilih tanggal untuk melihat jadwal dan mengatur sesi. Kalender mengikuti rentang Mid.</p>
-		</div>
-		<div class="grid gap-4 p-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)] lg:p-5">
-			<div class="min-w-0">
-				<div class="mb-3 flex items-center justify-center gap-2">
-					<button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="month-nav">‹</button>
-					<label class="month-picker-label" title="Pilih bulan">
-						<strong class="min-w-36 text-center capitalize text-ink">{monthLabel || 'Pilih bulan'}</strong>
-						<input aria-label="Pilih bulan" type="month" bind:value={month} onchange={() => { if (month) void muat(); }} class="month-picker-input" />
-					</label>
-					<button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="month-nav">›</button>
-				</div>
-				<div class="calendar-grid calendar-weekdays">{#each dayNames as dayName}<div>{dayName.slice(0, 3)}</div>{/each}</div>
-				<div class="calendar-grid calendar-days">
-					{#each calendarCells as dayDate}
-						{#if dayDate}
-							{@const dayRecord = calendar.find((item) => item.tanggal === dayDate)}
-							<button type="button" aria-label={dayNameForDate(dayDate)} aria-pressed={dayDate === date} title={dayRecord?.keterangan || dayNameForDate(dayDate)} onclick={async () => { date = dayDate; await muatTanggal(); }} class={"calendar-day " + (dayDate === date ? "selected" : "") + (dayRecord?.efektif ? " effective" : "") + (dayRecord?.sumber === "manual" ? " manual" : "")}>
-								<span class="calendar-day-number">{Number(dayDate.slice(-2))}</span>
-								{#if dayRecord?.efektif}
-									<span class="calendar-day-sessions">{#each [['pagi','P'],['sore','S'],['malam','M']] as [id,label]}{#if Number(dayRecord['sesi_' + id])}<i>{label}</i>{/if}{/each}</span>
-								{:else if dayRecord}<span class="calendar-day-holiday">Libur</span>{/if}
-								{#if dayRecord?.sumber === 'manual'}<span class="calendar-manual-dot" aria-label="Diatur manual"></span>{/if}
-							</button>
-						{:else}<div class="calendar-empty" aria-hidden="true"></div>{/if}
+								<p class="mt-2 text-[10px] text-muted">{mid.tanggal_mulai ? (mid.tanggal_selesai ? mid.tanggal_mulai + ' - ' + mid.tanggal_selesai : 'Sejak ' + mid.tanggal_mulai + ' (belum ditutup)') : 'Tanggal mulai belum diatur.'}</p>
+							</div>
+						{/if}
 					{/each}
-				</div>
-				<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted">
-					<span><i class="legend-dot effective-dot"></i>Hari efektif</span>
-					<span><i class="legend-dot holiday-dot"></i>Libur</span>
-					<span><i class="legend-dot manual-dot"></i>Diatur manual</span>
-					<span>P / S / M = pagi / sore / malam</span>
-				</div>
+				{/if}
 			</div>
+		</div>
+	{/if}
 
-			<form onsubmit={simpanTanggal} class="calendar-editor">
-				<div class="mb-4 flex items-start justify-between gap-3">
-					<div><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tanggal dipilih</p><h4 class="mt-1 text-lg font-semibold text-ink">{date}</h4></div>
-					<span class={"calendar-status " + (calendarSelected?.sumber === "manual" ? "manual-status" : calendarSelected?.efektif ? "active-status" : "neutral-status")}>{calendarSelected?.sumber === "manual" ? "Manual" : calendarSelected?.efektif ? "Efektif" : calendarSelected ? "Libur" : "Otomatis"}</span>
+	{#if dayDialogOpen}
+		<div role="dialog" aria-modal="true" aria-label="Kelola tanggal kalender" tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+			<form onsubmit={simpanTanggal} class="dialog-panel w-full max-w-lg rounded-2xl bg-white p-5">
+				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (dayDialogOpen = false)}>×</button>
+				<div class="flex items-start justify-between gap-3 pr-10">
+					<div><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tanggal dipilih</p><h3 class="mt-1 text-lg font-semibold text-ink">{date}</h3></div>
+					<span class={"calendar-status " + (calendarSelected?.sumber === 'manual' ? 'manual-status' : calendarSelected?.efektif ? 'active-status' : 'neutral-status')}>{calendarSelected?.sumber === 'manual' ? 'Manual' : calendarSelected?.efektif ? 'Efektif' : calendarSelected ? 'Libur' : 'Otomatis'}</span>
 				</div>
-				<label class="block text-xs font-medium text-muted">Tanggal<input type="date" bind:value={date} min={rentangAktif?.min} max={rentangAktif?.max} onchange={muatTanggal} class="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-ink" /></label>
+				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
+				<label class="mt-3 block text-xs font-medium text-muted">Tanggal<input type="date" bind:value={date} min={rentangAktif?.min} max={rentangAktif?.max} onchange={muatTanggal} class="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-ink" /></label>
 				<fieldset class="mt-4">
 					<legend class="text-xs font-semibold text-ink">Sesi pada tanggal ini</legend>
 					<div class="mt-2 grid grid-cols-3 gap-2">
@@ -459,7 +594,28 @@
 				<p class="mt-3 text-[10px] leading-5 text-muted">Jadwal otomatis mengikuti pengaturan sesi mingguan. Pilihan manual hanya mengubah tanggal terpilih.</p>
 			</form>
 		</div>
-	</section>
+	{/if}
+
+	{#if calendarManageOpen}
+		<div role="dialog" aria-modal="true" aria-label="Kelola kalender" tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+			<form onsubmit={(event) => { event.preventDefault(); void simpanRentangKalender('libur'); }} class="dialog-panel w-full max-w-lg rounded-2xl bg-white p-5">
+				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (calendarManageOpen = false)}>×</button>
+				<h3 class="text-lg font-semibold text-ink">Kelola kalender</h3>
+				<p class="mt-1 text-xs text-muted">Tandai rentang tanggal sebagai libur, atau kembalikan rentang itu ke jadwal otomatis.</p>
+				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
+				<div class="mt-4 grid gap-3 sm:grid-cols-2">
+					<label class="text-xs font-medium text-muted">Dari tanggal<input type="date" bind:value={rangeForm.dari} min={rentangAktif?.min} max={rentangAktif?.max} required class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
+					<label class="text-xs font-medium text-muted">Sampai tanggal<input type="date" bind:value={rangeForm.sampai} min={rentangAktif?.min} max={rentangAktif?.max} required class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
+				</div>
+				<label class="mt-3 block text-xs font-medium text-muted">Keterangan libur (opsional)<input bind:value={rangeForm.keterangan} placeholder="Contoh: Libur Idul Fitri" class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" /></label>
+				<p class="mt-3 rounded-lg bg-cream/70 px-3 py-2 text-xs text-muted">{jumlahHariRentang > 0 ? `${jumlahHariRentang} tanggal dalam rentang ini akan diubah.` : 'Isi rentang tanggal yang valid terlebih dahulu.'}</p>
+				<div class="mt-4 grid gap-2 sm:grid-cols-2">
+					<Button type="submit" size="sm">Tandai libur</Button>
+					<button type="button" onclick={() => simpanRentangKalender('otomatis')} class="rounded-lg border border-line bg-white px-3 py-2.5 text-xs font-semibold text-ink">Kembalikan otomatis</button>
+				</div>
+			</form>
+		</div>
+	{/if}
 {/if}
 
 {#if module === 'uhq'}
@@ -516,7 +672,7 @@
 	.month-nav:hover { background:var(--color-cream); }
 	.month-picker-label { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:10rem; padding:6px 10px; border-radius:8px; cursor:pointer; }
 	.month-picker-label:hover { background:var(--color-cream); }
-	.month-picker-input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+	.month-picker-input { position:absolute; inset:0; width:100%; height:100%; opacity:0; pointer-events:none; }
 	.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
 	.calendar-weekdays { margin-bottom:4px; color:var(--color-muted); text-align:center; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
 	.calendar-weekdays > div { padding:7px 2px; }
@@ -542,6 +698,35 @@
 	.effective-dot { background:#6bb889; }
 	.holiday-dot { background:#c7d0ca; }
 	.manual-dot { background:#d9942d; }
+	/* Satu layar penuh: kartu tahun (kiri) dan kalender (kanan) mengisi tinggi
+	   yang tersedia; daftar tahun dan panel kalender mengatur scroll sendiri. */
+	.academic-layout { display:flex; flex-direction:column; gap:16px; flex:1; min-height:0; }
+	.academic-card { display:flex; flex-direction:column; min-height:0; overflow:hidden; border:1px solid var(--color-line); border-radius:16px; background:var(--color-paper); }
+	.academic-card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--color-line); }
+	.academic-icon-btn { display:grid; place-items:center; width:32px; height:32px; flex:0 0 auto; border:1px solid var(--color-line); border-radius:9px; background:var(--color-paper); color:var(--color-ink); font-size:20px; font-weight:600; line-height:1; cursor:pointer; }
+	.academic-icon-btn:hover { background:var(--color-cream); border-color:var(--color-leaf); }
+	.academic-manage-btn { flex:0 0 auto; padding:7px 12px; border:1px solid var(--color-line); border-radius:9px; background:var(--color-paper); color:var(--color-ink); font-size:11px; font-weight:650; cursor:pointer; }
+	.academic-manage-btn:hover { background:var(--color-cream); border-color:var(--color-leaf); }
+	.academic-year-list { display:flex; flex-direction:column; gap:8px; padding:12px; flex:1; min-height:0; overflow-y:auto; }
+	.academic-year { flex:0 0 auto; overflow:hidden; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); transition:border-color .15s ease, box-shadow .15s ease; }
+	.academic-year:hover { border-color:#cfe5d8; }
+	.academic-year-head { display:block; width:100%; padding:12px 14px 8px; border:0; background:transparent; color:var(--color-ink); text-align:left; cursor:pointer; }
+	.academic-year-head:hover { background:color-mix(in srgb,var(--color-leaf) 5%,var(--color-paper)); }
+	.academic-year-name { font-size:14px; font-weight:700; line-height:1.2; }
+	.academic-year-meta { display:block; margin-top:3px; color:var(--color-muted); font-size:11px; line-height:1.35; }
+	.academic-year-actions { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 12px; }
+	.mid-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-top:16px; padding-bottom:12px; border-bottom:1px solid var(--color-line); }
+	.mid-tab { display:inline-flex; align-items:center; gap:7px; padding:7px 11px; border:1px solid var(--color-line); background:var(--color-paper); color:var(--color-muted); font-size:11px; font-weight:650; cursor:pointer; }
+	.mid-tab:hover { background:var(--color-cream); }
+	.mid-tab.aktif { border-color:var(--color-leaf); background:color-mix(in srgb,var(--color-leaf) 8%,var(--color-paper)); color:var(--color-ink); }
+	.mid-panel { padding-top:14px; }
+	.academic-calendar-body { display:flex; flex-direction:column; padding:12px; flex:1; min-height:0; overflow:hidden; }
+	.calendar-block { display:flex; flex-direction:column; flex:1; min-height:0; padding:14px; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); overflow:auto; }
+	.calendar-days { flex:1; min-height:0; grid-auto-rows:minmax(56px,1fr); }
+	@media (min-width:1024px) {
+		.academic-layout { display:grid; grid-template-columns:minmax(300px,0.85fr) minmax(0,1.9fr); grid-template-rows:minmax(0,1fr); align-items:stretch; }
+		.academic-calendar-body { padding:12px; }
+	}
 	@media (max-width:640px) {
 		.calendar-day,.calendar-empty { min-height:44px; padding:4px; }
 		.calendar-day-sessions i { min-width:13px; height:12px; font-size:7px; }

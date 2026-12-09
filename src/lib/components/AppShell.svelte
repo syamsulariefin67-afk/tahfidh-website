@@ -301,10 +301,15 @@
 	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:transparent; }
 	.konten { width:100%; max-width:var(--ds-content-max, 1500px); margin:0 auto; padding:20px 0 24px var(--ds-page-gutter, 24px); flex:1; min-height:0; display:flex; overflow:hidden; }
 	.halaman { width:100%; min-width:0; min-height:0; padding-right:var(--ds-page-gutter, 24px); overflow:auto; scrollbar-gutter:stable; }
-	/* Halaman kalender pendidikan tampil penuh: lebar mengikuti layar dan scroll di area utama, bukan di dalam kartu halaman. */
-	.utama:has(> .konten > .halaman[data-halaman='tahun']) { overflow-x:hidden; overflow-y:auto; padding-right:var(--ds-page-gutter, 24px); }
-	.utama:has(> .konten > .halaman[data-halaman='tahun']) > .konten { flex:0 0 auto; min-height:auto; overflow:visible; }
-	.halaman[data-halaman='tahun'] { overflow:visible; scrollbar-gutter:auto; padding-right:0 !important; }
+	/* Halaman Periode & Kalender mengisi tepat satu layar tanpa scroll halaman;
+	   kartu-kartu mengatur scroll internalnya sendiri. */
+	.utama:has(> .konten > .halaman[data-halaman='tahun']) { overflow:hidden; }
+	.halaman[data-halaman='tahun'] { display:flex; flex-direction:column; min-height:0; overflow:hidden; scrollbar-gutter:auto; }
+	@media (max-width:1023px) {
+		.utama:has(> .konten > .halaman[data-halaman='tahun']) { overflow-y:auto; }
+		.utama:has(> .konten > .halaman[data-halaman='tahun']) > .konten { flex:0 0 auto; min-height:auto; overflow:visible; }
+		.halaman[data-halaman='tahun'] { display:block; overflow:visible; }
+	}
 	.halaman:has(> :global(.people-page)) { overflow:hidden; }
 	.halaman:has(> :global(section > .overflow-x-auto > table)),
 	.halaman:has(> :global(section.overflow-x-auto > table)) { display:flex; flex-direction:column; }
@@ -360,6 +365,5 @@
 		.workspace-overlay { position:fixed; inset:var(--ds-topbar-height-mobile, 58px) 0 0; z-index:45; display:block; border:0; background:rgb(10 25 17 / .25); }
 		.konten { padding:14px 0 16px var(--ds-page-gutter-mobile, 16px); }
 		.halaman { padding-right:var(--ds-page-gutter-mobile, 16px); }
-		.utama:has(> .konten > .halaman[data-halaman='tahun']) { padding-right:var(--ds-page-gutter-mobile, 16px); }
 	}
 </style>

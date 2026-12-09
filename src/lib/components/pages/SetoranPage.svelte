@@ -4,6 +4,7 @@
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
+	import StatusBadge from '../ui/StatusBadge.svelte';
 	let { user }: { user: { orang_id: string; peran: string[] } } = $props();
 
 	const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -209,7 +210,7 @@
 								<td class="p-2"><input type="number" min="0" value={row[`ziyadah_${s.id}`]} oninput={(e) => ubahBaris(row.nis, `ziyadah_${s.id}`, Number(e.currentTarget.value || 0))} class="w-20 rounded-lg border border-line px-2 py-2 text-sm" /></td>
 								<td class="p-2"><input value={row[`murajaah_${s.id}`]} oninput={(e) => ubahBaris(row.nis, `murajaah_${s.id}`, e.currentTarget.value)} placeholder="1.01 - 1.05" class="w-36 rounded-lg border border-line px-2 py-2 text-sm" /></td>
 							{/each}
-							<td class="p-3 text-xs text-muted">{statusRow(row)}</td>
+							<td class="p-3 text-xs text-muted"><StatusBadge value={statusRow(row)} /></td>
 						</tr>
 					{:else}<tr><td colspan={3 + availableSessions.length * 3 + 1} class="p-8 text-center text-muted">Belum ada santri di kelompok ini.</td></tr>{/each}
 				</tbody>

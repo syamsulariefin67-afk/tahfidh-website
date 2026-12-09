@@ -44,12 +44,12 @@
 	--ds-button-padding-x: 12px;
 
 	--ds-table-header-height: 44px;
-	--ds-table-row-height: 52px;
+	--ds-table-row-height: 54px;
 	--ds-table-cell-x: 12px;
-	--ds-table-cell-y: 5px;
+	--ds-table-cell-y: 7px;
 
-	--ds-radius-card: 12px;
-	--ds-radius-control: 8px;
+	--ds-radius-card: 0;
+	--ds-radius-control: 0;
 	--ds-radius-badge: 999px;
 	--ds-border: 1px solid var(--color-line);
 	--ds-card-shadow: var(--shadow-sm);
@@ -465,7 +465,7 @@
 
 /* Solid/secondary buttons and native actions follow the same size tiers.
    The square button frame is intentional and matches the established app UI. */
-:where(.halaman button:not(.dialog-x):not(.close-message):not(.tabs button):not(table th button):not(.calendar-day):not(.month-nav):not(.search-field-trigger)),
+:where(.halaman button:not(.dialog-x):not(.close-message):not(.tabs button):not(table th button):not(.calendar-day):not(.month-nav):not(.search-field-trigger):not(.academic-year-head):not(.academic-icon-btn):not(.academic-manage-btn)),
 :where(.halaman .ui-button:not(.justify-start)) {
 	box-sizing: border-box;
 	height: var(--ds-button-height-md) !important;
@@ -518,7 +518,7 @@
 /* One shared table density, alignment, border, header, and column rhythm. */
 .halaman table {
 	width: 100%;
-	border-collapse: collapse;
+	border-collapse: separate !important;
 	border-spacing: 0;
 	font-size: var(--ds-font-table) !important;
 	line-height: var(--ds-line-height-body);
@@ -527,26 +527,18 @@
 .halaman table th,
 .halaman table td {
 	box-sizing: border-box;
-	height: var(--ds-table-row-height);
+	height: var(--ds-table-row-height) !important;
 	min-width: 88px;
 	padding: var(--ds-table-cell-y) var(--ds-table-cell-x) !important;
 	border-bottom: var(--ds-border);
 	font-size: var(--ds-font-table) !important;
-	line-height: var(--ds-line-height-body);
+	line-height: 1.35;
 	text-align: center !important;
 	vertical-align: middle !important;
-}
-
-.halaman table td {
 	white-space: nowrap;
 }
 
-.halaman table th,
-.halaman table td {
-	line-height: 1.35;
-}
-
-.halaman table td :is(strong, small, span) {
+.halaman table td > :is(strong, small, span) {
 	line-height: 1.25;
 }
 
@@ -554,8 +546,12 @@
 	white-space: nowrap;
 }
 
-.halaman table td .actions {
+.halaman table td :is(.actions, .flex) {
+	display: inline-flex;
 	width: max-content;
+	align-items: center;
+	justify-content: center;
+	gap: var(--ds-space-2);
 	flex-wrap: nowrap !important;
 }
 
@@ -570,17 +566,20 @@
 
 .halaman table thead tr,
 .halaman table th {
-	height: var(--ds-table-header-height);
+	height: var(--ds-table-header-height) !important;
 }
 
 .halaman table th {
-	background: var(--color-cream);
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: linear-gradient(180deg, #f9fcfa, var(--color-cream)) !important;
 	color: var(--color-muted);
 	font-size: var(--ds-font-table-head) !important;
 	font-weight: 700;
 	letter-spacing: 0.045em;
 	text-transform: uppercase;
-	white-space: normal;
+	white-space: nowrap;
 }
 
 .halaman table td:nth-child(2) {
@@ -602,12 +601,62 @@
 	font-size: var(--ds-font-table) !important;
 }
 
+.halaman table tbody tr:not([data-baris-kosong]) {
+	height: var(--ds-table-row-height) !important;
+	transition: background-color 140ms ease;
+}
+
+.halaman table tbody tr:not([data-baris-kosong]):hover td {
+	background: color-mix(in srgb, var(--color-leaf) 6%, var(--color-paper));
+}
+
 .halaman table tbody tr:last-child td {
 	border-bottom: 0;
 }
 
-.halaman table tbody tr {
+.halaman table tbody tr[data-baris-kosong] td {
 	height: var(--ds-table-row-height) !important;
+	border-bottom: 1px solid color-mix(in srgb, var(--color-line) 72%, transparent);
+	color: transparent;
+	pointer-events: none;
+}
+
+.halaman table tbody tr[data-baris-kosong]:last-child td {
+	border-bottom: 0;
+}
+
+/* Compact, high-contrast action chips inside data tables. */
+.halaman table td button:not(.ui-button):not(.danger):not(.dialog-x) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: var(--ds-button-height-sm) !important;
+	min-height: var(--ds-button-height-sm) !important;
+	padding: 4px 10px !important;
+	border: 1px solid color-mix(in srgb, var(--color-leaf) 26%, var(--color-line)) !important;
+	border-radius: 0 !important;
+	background: var(--color-paper) !important;
+	color: var(--color-ember) !important;
+	font-size: var(--ds-font-caption) !important;
+	font-weight: 700;
+	line-height: 1.1 !important;
+	white-space: nowrap;
+	box-shadow: none;
+	transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.halaman table td button:not(.ui-button):not(.danger):not(.dialog-x):hover:not(:disabled) {
+	border-color: var(--color-leaf) !important;
+	background: color-mix(in srgb, var(--color-leaf) 10%, var(--color-paper)) !important;
+	box-shadow: 0 2px 6px rgb(0 153 51 / 0.12);
+}
+
+.halaman table td button.ui-button {
+	white-space: nowrap;
+}
+
+.halaman table td button:disabled {
+	opacity: 0.5;
 }
 
 .halaman .table-scroll > table.penuh {
@@ -636,7 +685,8 @@
 	overflow: auto;
 }
 
-.halaman table td.p-8 {
+.halaman table td.p-8,
+.halaman table td.p-10 {
 	padding-top: var(--ds-table-cell-y) !important;
 	padding-bottom: var(--ds-table-cell-y) !important;
 }
@@ -649,13 +699,18 @@
 	font-size: inherit !important;
 }
 
-/* Pagination and badges use shared compact dimensions. */
+/* Pagination is one shared footer: aligned baseline, rounded card edge, and
+   compact controls that never wrap. */
 .halaman [data-paginasi] {
 	box-sizing: border-box;
-	min-height: 44px;
-	padding: var(--ds-space-2) var(--ds-space-3) !important;
-	gap: var(--ds-space-2);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 52px;
+	padding: 10px var(--ds-space-4) !important;
+	gap: var(--ds-space-3);
 	border-top: var(--ds-border);
+	background: linear-gradient(180deg, var(--color-paper), color-mix(in srgb, var(--color-cream) 58%, var(--color-paper)));
 	font-size: var(--ds-font-caption) !important;
 	line-height: var(--ds-line-height-body);
 }
@@ -665,15 +720,56 @@
 	line-height: var(--ds-line-height-body);
 }
 
+.halaman [data-paginasi] > span,
+.halaman [data-paginasi] > div > span:not(.pagination-active) {
+	color: var(--color-muted);
+	white-space: nowrap;
+}
+
+.halaman [data-paginasi] > div {
+	display: flex;
+	align-items: center;
+	gap: var(--ds-space-2);
+	flex-wrap: nowrap;
+}
+
+.halaman [data-paginasi] button {
+	height: var(--ds-button-height-sm) !important;
+	min-height: var(--ds-button-height-sm) !important;
+	padding: 4px 11px !important;
+	border: var(--ds-border) !important;
+	border-radius: 0 !important;
+	background: var(--color-paper) !important;
+	color: var(--color-ink) !important;
+	font-size: var(--ds-font-caption) !important;
+	font-weight: 650;
+	white-space: nowrap;
+	transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.halaman [data-paginasi] button:hover:not(:disabled) {
+	border-color: var(--color-leaf) !important;
+	background: color-mix(in srgb, var(--color-leaf) 8%, var(--color-paper)) !important;
+	color: var(--color-ember) !important;
+}
+
+.halaman [data-paginasi] button:disabled {
+	opacity: 0.42;
+}
+
+.halaman [data-paginasi] .pagination-active,
 .halaman [data-paginasi] > div > button + span {
 	display: inline-flex;
 	min-height: var(--ds-button-height-sm);
 	align-items: center;
 	justify-content: center;
-	padding: 6px 10px;
-	background: #009933;
-	color: #ffffff !important;
+	padding: 4px 11px;
+	border: 1px solid color-mix(in srgb, var(--color-leaf) 26%, var(--color-line));
+	border-radius: 0;
+	background: color-mix(in srgb, var(--color-leaf) 12%, var(--color-paper)) !important;
+	color: var(--color-ember) !important;
 	font-weight: 700;
+	white-space: nowrap;
 }
 
 .halaman[data-halaman='alihkan'] section.mb-4 [data-paginasi] > span:first-child {
@@ -681,19 +777,56 @@
 	min-height: var(--ds-button-height-sm);
 	align-items: center;
 	padding: 6px 10px;
-	background: #009933;
-	color: #ffffff !important;
+	background: color-mix(in srgb, var(--color-leaf) 12%, var(--color-paper));
+	color: var(--color-ember) !important;
 	font-weight: 700;
 }
 
-.halaman span[class*='rounded-full'],
-.halaman .badge {
+/* Status badges are soft pills with a clear border in every table. */
+.halaman .badge,
+.halaman span[class*='rounded-full'] {
+	display: inline-flex !important;
 	box-sizing: border-box;
-	min-height: 22px;
-	padding: 3px 8px !important;
+	min-height: 24px;
+	align-items: center;
+	justify-content: center;
+	padding: 3px 9px !important;
+	border: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent) !important;
 	border-radius: var(--ds-radius-badge) !important;
+	background: var(--color-cream) !important;
+	color: var(--color-muted) !important;
 	font-size: var(--ds-font-caption) !important;
+	font-weight: 700;
 	line-height: 1.2;
+	white-space: nowrap;
+	vertical-align: middle;
+}
+
+.halaman .badge.green,
+.halaman table td span[class*='bg-emerald-'] {
+	border-color: #c6ecd2 !important;
+	background: #e7f7ec !important;
+	color: #007a29 !important;
+}
+
+.halaman .badge.blue {
+	border-color: #c9e2f2 !important;
+	background: #e8f1f8 !important;
+	color: #256387 !important;
+}
+
+.halaman .badge.yellow,
+.halaman table td span[class*='bg-amber-'] {
+	border-color: #f1ddb0 !important;
+	background: #fdf4e3 !important;
+	color: #94621a !important;
+}
+
+.halaman .badge.red,
+.halaman table td span[class*='bg-rose-'] {
+	border-color: #f4cbd3 !important;
+	background: #fdecef !important;
+	color: #b4233b !important;
 }
 
 /* Modal widths remain purpose-specific; their surfaces and inner controls match. */
@@ -734,7 +867,15 @@
 	}
 
 	.halaman [data-paginasi] {
-		align-items: flex-start;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+
+	.halaman [data-paginasi] > span {
+		white-space: normal;
+	}
+
+	.halaman [data-paginasi] > div {
 		flex-wrap: wrap;
 	}
 
@@ -779,4 +920,73 @@
 		min-width: 145px;
 		flex: 1 1 145px;
 	}
+}
+
+/* ==========================================================================
+   Sudut siku seragam.
+   Semua permukaan dan kontrol memakai sudut siku. Badge/pill status, avatar,
+   logo bulat, dan penanda titik tetap lengkung agar tetap terbaca sebagai label.
+   ========================================================================== */
+:is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) {
+	border-radius: 0 !important;
+}
+
+/* Komponen yang menulis radius langsung di CSS-nya (scoped/BEM). */
+:is(
+	.home-card,
+	.stat,
+	.stat-icon,
+	.shortcut,
+	.shortcut-icon,
+	.table-card,
+	.account-menu,
+	.nav-item,
+	.field,
+	.exam-field,
+	.month-nav,
+	.month-picker-label,
+	.calendar-day,
+	.calendar-empty,
+	.session-choice,
+	.calendar-editor,
+	.calendar-block,
+	.academic-card,
+	.academic-year,
+	.academic-icon-btn,
+	.academic-manage-btn,
+	.modal,
+	.format-box,
+	.upload,
+	.upload-icon,
+	.table-wrap,
+	.credential-row,
+	.chip,
+	.stats > div,
+	.filters,
+	.pesan,
+	.message,
+	.info,
+	.error,
+	.login-card,
+	.login-kartu,
+	.login-field,
+	.login-message,
+	.masuk-logo,
+	.ms-form,
+	.ms-input,
+	.ms-masuk,
+	.ms-pesan,
+	.dialog-panel,
+	.calendar-day-sessions i,
+	pre
+) {
+	border-radius: 0 !important;
+}
+
+/* Kontrol di dalam dialog dan halaman login/ganti sandi. */
+.dialog-panel :is(input:not([type='checkbox']):not([type='radio']), select, textarea),
+.login-wrap :is(input, button),
+.login-wrap .brand img,
+.halaman :is(.filters, .form-grid) :is(input, select) {
+	border-radius: 0 !important;
 }

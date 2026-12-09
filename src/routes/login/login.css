@@ -1,4 +1,4 @@
-﻿.masuk-halaman { --bg: #f1f5f3; --bg-2: #fff; --teks: #1c2a23; --teks-2: #7b8a81; --garis: #e4ebe7; --garis-2: #d6e3db; --utama: #009933; --utama-lembut: #e5f5e9; --bahaya: #b4233b; --tombol: #009933; --tombol-teks: #fff; --bayang-2: 0 10px 30px rgba(20,35,27,.08); --radius-kecil: 7px; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 13.5px; line-height: 1.5; }
+﻿.masuk-halaman { --bg: #f1f5f3; --bg-2: #fff; --teks: #1c2a23; --teks-2: #7b8a81; --garis: #e4ebe7; --garis-2: #d6e3db; --utama: #009933; --utama-lembut: #e5f5e9; --bahaya: #b4233b; --tombol: #009933; --tombol-teks: #fff; --bayang-2: 0 10px 30px rgba(20,35,27,.08); --radius-kecil: 0px; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 13.5px; line-height: 1.5; }
 /* ============================== Login ============================== */
 .masuk-halaman {
   height: 100vh;
