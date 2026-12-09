@@ -42,10 +42,6 @@
 <svelte:head><title>Masuk · Tahfidh App</title></svelte:head>
 
 <main class="login-page">
-	<div class="background-glow glow-left" aria-hidden="true"></div>
-	<div class="background-glow glow-right" aria-hidden="true"></div>
-	<div class="background-glow glow-bottom" aria-hidden="true"></div>
-
 	<section class="login-content" aria-labelledby="login-title">
 		<div class="login-card">
 			<div class="login-logo">

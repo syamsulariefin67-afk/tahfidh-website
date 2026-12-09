@@ -32,9 +32,14 @@
 	const mayChooseGroup = $derived(user.peran.some((role) => ['super_admin', 'admin', 'sekretaris'].includes(role)));
 	const ownGroupOnly = $derived(user.peran.includes('muhaffidh') && !mayChooseGroup);
 	const activeTransfer = $derived(transfers.find((item) => String(item.kelompok_id) === String(groupId) && item.status === 'Aktif' && item.mulai <= date && item.selesai >= date));
+	const kelompokAktif = $derived(groups.find((group) => String(group.id) === String(groupId)) || null);
+	const isKhotiminGroup = $derived(
+		String(kelompokAktif?.program || '').toLowerCase() === 'khotimin' ||
+		String(kelompokAktif?.jenis || '').toLowerCase() === 'khotimin'
+	);
 	const activeSessions = $derived((sessionConfig?.katalog || []).filter((item: any) => Boolean(item.aktif)).sort((a: any, b: any) => a.urutan - b.urutan));
 	const availableSessions = $derived(activeSessions.filter((item: any) => Number(calendar?.efektif) === 1 && Number(calendar?.[`sesi_${item.id}`])));
-	const incompleteStudents = $derived(rows.filter((row) => !Number(row.posisi_kini_k) || !Number(row.roling_posisi)));
+	const incompleteStudents = $derived(isKhotiminGroup ? [] : rows.filter((row) => !Number(row.posisi_kini_k) || !Number(row.roling_posisi)));
 	const missingAttendance = $derived(rows.flatMap((row) => availableSessions.filter((s: any) => !attendance.includes(row[`hadir_${s.id}`])).map((s: any) => `${row.nama} (${namaSesi(s.id)})`)));
 
 	onMount(() => { void init(); });
@@ -57,9 +62,10 @@
 			const result = await api(`/operasional/setoran?tanggal=${encodeURIComponent(date)}&kelompok=${encodeURIComponent(groupId)}`);
 			rows = (result.santri || []).map((row: any) => {
 				const next = { ...row };
+				const khotimin = String(next.program_kelompok || '').toLowerCase() === 'khotimin' || String(next.jenis_kelompok || '').toLowerCase() === 'khotimin';
 				for (const sesi of sessionOrder) {
 					if (!Number(row[`absen_${sesi}`])) next[`hadir_${sesi}`] = '';
-					next[`ziyadah_${sesi}`] = Number(row[`ziyadah_${sesi}`] || 0);
+					next[`ziyadah_${sesi}`] = khotimin ? 0 : Number(row[`ziyadah_${sesi}`] || 0);
 					next[`murajaah_${sesi}`] = row[`murajaah_${sesi}`] || '';
 				}
 				return next;
@@ -90,7 +96,7 @@
 	function ubahBaris(nis: string, key: string, value: string | number) { rows = rows.map((row) => row.nis === nis ? { ...row, [key]: value } : row); }
 	function namaSesi(id: string) { return activeSessions.find((item: any) => item.id === id)?.nama || sessionNames[id] || id; }
 	function statusRow(row: any) {
-		const ada = availableSessions.some((s: any) => Number(row[`ziyadah_${s.id}`] || 0) > 0 || String(row[`murajaah_${s.id}`] || '').trim());
+		const ada = availableSessions.some((s: any) => (!isKhotiminGroup && Number(row[`ziyadah_${s.id}`] || 0) > 0) || String(row[`murajaah_${s.id}`] || '').trim());
 		const lengkap = availableSessions.every((s: any) => attendance.includes(row[`hadir_${s.id}`]));
 		if (!lengkap) return 'Belum lengkap';
 		return ada ? 'Tercatat' : 'Hadir/absen';
@@ -132,7 +138,7 @@
 			for (const s of availableSessions) {
 				const mur = String(row[`murajaah_${s.id}`] || '').trim();
 				if (mur && !/^\d{1,2}\.\d{2}\s*-\s*\d{1,2}\.\d{2}$/.test(mur)) { errorMessage = `Format murajaah ${row.nama} (${namaSesi(s.id)}) tidak valid. Gunakan 1.01 - 1.05.`; return; }
-				if (Number(row[`ziyadah_${s.id}`] || 0) > 0 && row[`hadir_${s.id}`] !== 'H') { errorMessage = `Ziyadah ${row.nama} (${namaSesi(s.id)}) hanya boleh bila hadir (H).`; return; }
+				if (!isKhotiminGroup && Number(row[`ziyadah_${s.id}`] || 0) > 0 && row[`hadir_${s.id}`] !== 'H') { errorMessage = `Ziyadah ${row.nama} (${namaSesi(s.id)}) hanya boleh bila hadir (H).`; return; }
 			}
 		}
 		errorMessage = ''; saving = 'hari';
@@ -143,7 +149,7 @@
 					const entry: any = { nis: row.nis };
 					for (const s of availableSessions) {
 						entry[`hadir_${s.id}`] = row[`hadir_${s.id}`];
-						entry[`ziyadah_${s.id}`] = Number(row[`ziyadah_${s.id}`] || 0);
+						entry[`ziyadah_${s.id}`] = isKhotiminGroup ? 0 : Number(row[`ziyadah_${s.id}`] || 0);
 						entry[`murajaah_${s.id}`] = row[`murajaah_${s.id}`] || '';
 					}
 					return entry;
@@ -155,7 +161,7 @@
 	}
 </script>
 
-<div class="mb-5"><h2 class="text-xl font-semibold text-ink">Setoran Harian</h2><p class="mt-1 text-sm text-muted">Pilih tanggal dan kelompok. Semua sesi yang aktif ditampilkan dalam satu tampilan, lalu disimpan sekaligus.</p></div>
+<div class="mb-5"><h2 class="text-xl font-semibold text-white">Setoran Harian</h2><p class="mt-1 text-sm text-white">Pilih tanggal dan kelompok. Semua sesi yang aktif ditampilkan dalam satu tampilan, lalu disimpan sekaligus.</p></div>
 {#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}
 {#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
@@ -184,7 +190,7 @@
 	{#if missingAttendance.length}<div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><strong>Periksa absensi:</strong> {missingAttendance.length} isian belum lengkap, misalnya {missingAttendance.slice(0, 4).join(', ')}.</div>{/if}
 	<section class="overflow-hidden rounded-2xl border border-line bg-white">
 		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
-			<div><h3 class="font-semibold text-ink">Daftar santri · {rows.length}</h3><p class="mt-1 text-xs text-muted">Sesi aktif: {availableSessions.map((s: any) => namaSesi(s.id)).join(', ')}. Satu tombol menyimpan seluruh sesi aktif.</p></div>
+			<div><h3 class="font-semibold text-ink">Daftar santri · {rows.length}</h3><p class="mt-1 text-xs text-muted">{#if isKhotiminGroup}<span class="font-semibold text-leaf">Kelompok Khotimin</span> · cukup isi murajaah; ziyadah tidak diwajibkan. {:else}Sesi aktif: {availableSessions.map((s: any) => namaSesi(s.id)).join(', ')}. Satu tombol menyimpan seluruh sesi aktif.{/if}</p></div>
 			<div class="flex flex-wrap gap-2">
 				<Button type="button" variant="secondary" onclick={isiSemuaHadir} disabled={!!activeTransfer || !rows.length}>Semua hadir</Button>
 				<Button type="button" onclick={simpanHari} disabled={saving === 'hari' || !!activeTransfer || !rows.length || missingAttendance.length > 0}>{saving === 'hari' ? 'Menyimpan…' : 'Simpan seluruh kelompok'}</Button>
@@ -195,7 +201,7 @@
 				<thead class="bg-cream text-xs uppercase text-muted">
 					<tr>
 						<th class="p-3">No.</th><th class="p-3">Nama</th><th class="p-3">Hafalan</th>
-						{#each availableSessions as s}<th class="p-3">{namaSesi(s.id)} hadir</th><th class="p-3">Ziyadah {namaSesi(s.id).toLowerCase()}</th><th class="p-3">Murajaah {namaSesi(s.id).toLowerCase()}</th>{/each}
+						{#each availableSessions as s}<th class="p-3">{namaSesi(s.id)} hadir</th>{#if !isKhotiminGroup}<th class="p-3">Ziyadah {namaSesi(s.id).toLowerCase()}</th>{/if}<th class="p-3">Murajaah {namaSesi(s.id).toLowerCase()}</th>{/each}
 						<th class="p-3">Status</th>
 					</tr>
 				</thead>
@@ -207,12 +213,12 @@
 							<td class="p-3">{formatPosisi(row.posisi_kini_k)}</td>
 							{#each availableSessions as s}
 								<td class="p-2"><select value={row[`hadir_${s.id}`]} onchange={(e) => ubahBaris(row.nis, `hadir_${s.id}`, e.currentTarget.value)} class="w-full rounded-lg border border-line bg-white px-2 py-2 text-sm"><option value="">Pilih</option>{#each attendance as value}<option value={value}>{value}</option>{/each}</select></td>
-								<td class="p-2"><input type="number" min="0" value={row[`ziyadah_${s.id}`]} oninput={(e) => ubahBaris(row.nis, `ziyadah_${s.id}`, Number(e.currentTarget.value || 0))} class="w-20 rounded-lg border border-line px-2 py-2 text-sm" /></td>
+								{#if !isKhotiminGroup}<td class="p-2"><input type="number" min="0" value={row[`ziyadah_${s.id}`]} oninput={(e) => ubahBaris(row.nis, `ziyadah_${s.id}`, Number(e.currentTarget.value || 0))} class="w-20 rounded-lg border border-line px-2 py-2 text-sm" /></td>{/if}
 								<td class="p-2"><input value={row[`murajaah_${s.id}`]} oninput={(e) => ubahBaris(row.nis, `murajaah_${s.id}`, e.currentTarget.value)} placeholder="1.01 - 1.05" class="w-36 rounded-lg border border-line px-2 py-2 text-sm" /></td>
 							{/each}
 							<td class="p-3 text-xs text-muted"><StatusBadge value={statusRow(row)} /></td>
 						</tr>
-					{:else}<tr><td colspan={3 + availableSessions.length * 3 + 1} class="p-8 text-center text-muted">Belum ada santri di kelompok ini.</td></tr>{/each}
+					{:else}<tr><td colspan={3 + availableSessions.length * (isKhotiminGroup ? 2 : 3) + 1} class="p-8 text-center text-muted">Belum ada santri di kelompok ini.</td></tr>{/each}
 				</tbody>
 			</table>
 		</div>

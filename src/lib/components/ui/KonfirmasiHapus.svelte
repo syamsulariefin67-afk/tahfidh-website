@@ -5,6 +5,7 @@
 		judul = 'Hapus data',
 		entitas = 'data',
 		jumlahTampil = 0,
+		labelTampil = '',
 		labelSemua = '',
 		keteranganTampil = '',
 		keteranganSemua = '',
@@ -15,6 +16,7 @@
 		judul?: string;
 		entitas?: string;
 		jumlahTampil?: number;
+		labelTampil?: string;
 		labelSemua?: string;
 		keteranganTampil?: string;
 		keteranganSemua?: string;
@@ -54,14 +56,13 @@
 			<span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-100 text-xl font-bold text-rose-700">!</span>
 			<div>
 				<h3 id="hapus-judul" class="text-base font-semibold text-ink">{judul}</h3>
-				<p class="mt-1 text-sm text-muted">{softTampil && mode === 'tampil' ? 'Santri hanya disembunyikan dari daftar; riwayat operasional tetap tersimpan.' : 'Pilih cakupan data yang akan dihapus. Tindakan ini permanen.'}</p>
+				<p class="mt-1 text-sm text-muted">{softTampil && mode === 'tampil' ? `${entitas} hanya disembunyikan dari daftar; setoran dan riwayat operasional tetap tersimpan.` : 'Pilih cakupan data yang akan dihapus. Tindakan ini permanen.'}</p>
 			</div>
 		</div>
 
 		<div class="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800">
 			{#if softTampil && mode === 'tampil'}
-				<strong>Perhatian:</strong> nama santri akan hilang dari tampilan, tetapi setoran harian, roling,
-				penempatan, dan riwayat lain <strong>tidak dihapus</strong>
+				<strong>Perhatian:</strong> {entitas} akan hilang dari tampilan, tetapi setoran harian dan riwayat terkait <strong>tidak dihapus</strong>
 			{:else}
 				<strong>Peringatan keras:</strong> data yang dihapus{entitas ? ` (${entitas})` : ''} tidak dapat dikembalikan.
 				Pastikan Anda sudah membuat cadangan (backup) bila data ini masih dibutuhkan.
@@ -76,7 +77,7 @@
 				>
 					<input type="radio" bind:group={mode} value="tampil" disabled={jumlahTampil === 0} class="mt-1 accent-leaf" />
 					<span>
-						<strong>Hanya data yang tampil ({jumlahTampil})</strong>
+						<strong>{labelTampil || `Hanya data yang tampil (${jumlahTampil})`}</strong>
 						<span class="mt-0.5 block text-xs text-muted">
 							{keteranganTampil || `Menghapus ${entitas} yang lolos filter/pencarian saat ini saja.`}
 						</span>

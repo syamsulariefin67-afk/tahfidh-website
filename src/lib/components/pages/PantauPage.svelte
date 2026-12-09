@@ -38,7 +38,7 @@
 	async function chooseTab(value: 'input' | 'roling') { tab = value; query = ''; page = 1; if (value === 'roling') await loadRolling(); else await load(); }
 </script>
 
-<div class="mb-5"><h2 class="text-xl font-semibold text-ink">Pantau Input &amp; Roling</h2><p class="mt-1 text-sm text-muted">Pantau kelengkapan setoran harian dan santri yang belum melakukan roling.</p></div>
+<div class="mb-5"><h2 class="text-xl font-semibold text-white">Pantau Input &amp; Roling</h2><p class="mt-1 text-sm text-white">Pantau kelengkapan setoran harian dan santri yang belum melakukan roling.</p></div>
 {#if error}<p role="alert" class="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
 <div class="mb-4 flex gap-2"><Button variant={tab === 'input' ? 'solid' : 'secondary'} onclick={() => chooseTab('input')}>Pantau input</Button><Button variant={tab === 'roling' ? 'solid' : 'secondary'} onclick={() => chooseTab('roling')}>Belum roling</Button></div>
 {#if tab === 'input'}<section class="mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-3"><label class="text-sm font-medium">Tanggal<input type="date" bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={load} class="mt-1.5 block w-full rounded-lg border border-line px-3 py-2" /></label><div class="rounded-xl bg-amber-50 p-3"><span class="text-xs text-muted">Belum lengkap</span><strong class="mt-1 block text-xl">{data.kelompok?.length || 0} kelompok</strong></div><div class="rounded-xl bg-emerald-50 p-3"><span class="text-xs text-muted">Lengkap</span><strong class="mt-1 block text-xl">{data.lengkap?.length || 0} kelompok</strong></div></section>

@@ -76,6 +76,25 @@ export const PILIHAN_PROGRAM = ['Biasa', 'Takhassus', 'MAK'];
 export const PILIHAN_KATEGORI = ['Reguler', 'Akselerasi', 'Intensif'];
 export const PILIHAN_STATUS_SANTRI = ['Aktif', 'Nonaktif', 'Lulus', 'Keluar'];
 
+/** Kelompok program/jenis Khotimin menerima santri dari program apa pun. */
+export function kelompokKhotimin(kelompok) {
+  const program = String(kelompok?.program || '').trim().toLowerCase();
+  const jenis = String(kelompok?.jenis || '').trim().toLowerCase();
+  return program === 'khotimin' || program === 'khatimin' || jenis === 'khotimin' || jenis === 'khatimin';
+}
+
+/** Program santri wajib sama dengan program kelompok, kecuali kelompok Khotimin. */
+export function programKelompokCocok(programSantri, kelompok) {
+  if (!kelompok) return true;
+  if (kelompokKhotimin(kelompok)) return true;
+  return String(programSantri || '').trim().toLowerCase() === String(kelompok.program || '').trim().toLowerCase();
+}
+
+export function pesanProgramKelompok(programSantri, kelompok) {
+  const nama = kelompok?.nama || kelompok?.kode || 'tujuan';
+  return `Program santri (${programSantri || '—'}) harus sama dengan program kelompok ${nama} (${kelompok?.program || '—'}). Hanya kelompok Khotimin yang boleh menerima semua program.`;
+}
+
 /** Aturan peran dari dokumen terkunci. */
 export function validasiPeran(peranLama, peranBaru) {
   const set = new Set(peranBaru);

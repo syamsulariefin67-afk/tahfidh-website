@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS kelompok (
   muhaffidh_id  VARCHAR(16),
   mursyid_id    VARCHAR(16),
   aktif         TINYINT NOT NULL DEFAULT 1,
+  terhapus      TINYINT NOT NULL DEFAULT 0,
   created_at    VARCHAR(40) NOT NULL,
   updated_at    VARCHAR(40) NOT NULL,
   FOREIGN KEY (tahun_id) REFERENCES tahun_ajaran(id),

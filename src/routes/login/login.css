@@ -291,73 +291,25 @@
 	place-items: center;
 	overflow: hidden;
 	padding: 28px 20px 20px;
-	background: linear-gradient(112deg, #416da9 0%, #4c8ead 48%, #6bb9a5 100%);
+	background: linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
 	font-family: var(--font-sans);
 }
-.login-page::before,
-.login-page::after {
+/* Latar bergerak berputar memenuhi halaman. */
+.login-page::before {
 	position: absolute;
+	inset: -60%;
 	z-index: 0;
 	content: '';
-	border-radius: 50%;
-	filter: blur(54px);
 	pointer-events: none;
+	background: linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
+	animation: login-latar-putar 36s linear infinite;
 }
-.login-page::before {
-	top: -18%;
-	right: -8%;
-	width: min(58vw, 650px);
-	height: min(58vw, 650px);
-	background: radial-gradient(closest-side, rgb(145 226 119 / .52), rgb(78 192 127 / .2) 58%, transparent 100%);
-	animation: login-green-corner-top 20s ease-in-out infinite alternate;
-}
-.login-page::after {
-	bottom: -30%;
-	left: 16%;
-	width: min(65vw, 720px);
-	height: min(55vw, 620px);
-	background: radial-gradient(closest-side, rgb(248 174 103 / .44), rgb(224 155 108 / .17) 60%, transparent 100%);
-	animation: login-warm-corner-bottom 26s ease-in-out infinite alternate;
-}
-@keyframes login-green-corner-top {
-	from { transform: translate3d(0, 0, 0) scale(.94); }
-	to { transform: translate3d(-5%, 7%, 0) scale(1.1); }
-}
-@keyframes login-warm-corner-bottom {
-	from { transform: translate3d(0, 0, 0) scale(1.04); }
-	to { transform: translate3d(5%, -7%, 0) scale(.94); }
+@keyframes login-latar-putar {
+	from { transform: rotate(0deg); }
+	to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-	.login-page::before,
-	.login-page::after { animation: none; }
-}
-.background-glow {
-	position: absolute;
-	z-index: -1;
-	border-radius: 50%;
-	filter: blur(28px);
-	pointer-events: none;
-}
-.glow-left {
-	top: 35%;
-	left: -12%;
-	width: 34vw;
-	height: 40vw;
-	background: rgb(0 91 67 / .13);
-}
-.glow-right {
-	right: -12%;
-	bottom: 8%;
-	width: 38vw;
-	height: 34vw;
-	background: rgb(35 171 142 / .14);
-}
-.glow-bottom {
-	right: 25%;
-	bottom: -32%;
-	width: 45vw;
-	height: 38vw;
-	background: rgb(239 169 103 / .12);
+	.login-page::before { animation: none; }
 }
 .login-content {
 	position: relative;

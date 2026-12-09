@@ -107,7 +107,7 @@ function selaraskanSemester(tahunId) {
 
 function bangkitSesi(p) {
   if (!p.tanggal_mulai || !p.tanggal_selesai || p.tanggal_mulai > p.tanggal_selesai) return 0;
-  const kelompok = all('SELECT * FROM kelompok WHERE aktif=1 AND tahun_id=?', [p.tahun_id || '']);
+  const kelompok = all('SELECT * FROM kelompok WHERE aktif=1 AND terhapus=0 AND tahun_id=?', [p.tahun_id || '']);
   let n = 0;
   for (let d = p.tanggal_mulai; d <= p.tanggal_selesai; d = tambahHari(d, 1)) {
     const h = get('SELECT * FROM kalender_efektif WHERE tanggal=?', [d]);

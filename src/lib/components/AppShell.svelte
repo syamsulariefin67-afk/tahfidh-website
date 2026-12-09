@@ -216,43 +216,24 @@
 		flex-direction:column;
 		height:100dvh;
 		overflow:hidden;
-		background:linear-gradient(112deg, #dce8f7 0%, #d5e8ed 48%, #d6eee4 100%);
+		background:linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
 	}
-	/* Gradasi biru–teal bergerak perlahan, mengikuti referensi halaman login. */
+	/* Latar bergerak berputar, sama seperti halaman login. */
 	.shell::before {
 		content:'';
 		position:absolute;
-		inset:0;
+		inset:-60%;
 		z-index:0;
 		pointer-events:none;
-		background:linear-gradient(112deg, #86a9d8 0%, #90c9d8 46%, #82c99f 100%);
-		background-size:220% 100%;
-		animation:gradasi-halaman 20s linear infinite alternate;
+		background:linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
+		animation:latar-putar 36s linear infinite;
 	}
-	.shell::after {
-		content:'';
-		position:absolute;
-		inset:-8%;
-		z-index:0;
-		pointer-events:none;
-		background:
-			radial-gradient(ellipse 118% 100% at 0% 100%, rgb(255 164 89 / .44), transparent 78%),
-			radial-gradient(ellipse 118% 100% at 100% 0%, rgb(54 166 94 / .44), transparent 76%);
-		background-size:160% 160%, 160% 160%;
-		background-position:0% 100%, 100% 0%;
-		animation:aksen-warna 22s ease-in-out infinite alternate;
-	}
-	@keyframes gradasi-halaman {
-		from { background-position:0% 50%; }
-		to { background-position:100% 50%; }
-	}
-	@keyframes aksen-warna {
-		from { background-position:0% 100%, 100% 0%; }
-		to { background-position:100% 20%, 0% 80%; }
+	@keyframes latar-putar {
+		from { transform:rotate(0deg); }
+		to { transform:rotate(360deg); }
 	}
 	@media (prefers-reduced-motion:reduce) {
-		.shell::before, .shell::after { animation:none; }
-		.shell::before { background-position:50% 50%; }
+		.shell::before { animation:none; }
 	}
 	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:var(--ds-topbar-height, 64px); padding:0 22px; background:#ffffff; border-bottom:1px solid var(--color-line); box-shadow:0 2px 10px rgb(16 58 36 / .08); }
 	.brand-area,.brand-link { display:flex; align-items:center; }
@@ -331,13 +312,6 @@
 	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
 	:global(html[data-tema='gelap']) .shell::before {
 		background:linear-gradient(112deg, #163553 0%, #164451 47%, #17513f 100%);
-		background-size:220% 100%;
-	}
-	:global(html[data-tema='gelap']) .shell::after {
-		background:
-			radial-gradient(ellipse 118% 100% at 0% 100%, rgb(226 145 83 / .32), transparent 78%),
-			radial-gradient(ellipse 118% 100% at 100% 0%, rgb(49 175 97 / .39), transparent 76%);
-		background-size:160% 160%, 160% 160%;
 	}
 	:global(html[data-tema='gelap']) .topbar { background:#0e1d16; border-bottom-color:#1d392b; box-shadow:0 2px 10px rgb(0 0 0 / .3); }
 	:global(html[data-tema='gelap']) .brand-copy strong { color:#e8f7ed; }

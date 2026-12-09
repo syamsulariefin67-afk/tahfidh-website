@@ -53,7 +53,7 @@
 	}
 </script>
 
-<div class="mb-5"><h2 class="text-xl font-semibold text-ink">Tutup Mid</h2><p class="mt-1 text-sm text-muted">Tutup setoran dan rubrik per kelompok untuk periode Mid terpilih.</p></div>
+<div class="mb-5"><h2 class="text-xl font-semibold text-white">Tutup Mid</h2><p class="mt-1 text-sm text-white">Tutup setoran dan rubrik per kelompok untuk periode Mid terpilih.</p></div>
 {#if error}<p role="alert" class="mb-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}{#if notice}<p role="status" class="mb-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>{/if}
 <section class="overflow-hidden rounded-2xl border border-line bg-white">
 	<div class="flex flex-wrap items-end gap-3 border-b border-line p-4"><label class="min-w-64 flex-1 text-sm font-medium">Periode Mid<select bind:value={periodId} onchange={loadClosures} class="mt-1.5 block w-full rounded-lg border border-line bg-white px-3 py-2.5"><option value="">Pilih periode</option>{#each periods as period}<option value={period.id}>{period.nama} · {period.status}</option>{/each}</select></label><label class="min-w-56 flex-1 text-sm">Cari kelompok atau muhaffidh<input aria-label="Cari kelompok atau muhaffidh" bind:value={query} oninput={() => page = 1} placeholder="Cari..." class="mt-1.5 block w-full rounded-lg border border-line px-3 py-2.5" /></label></div>

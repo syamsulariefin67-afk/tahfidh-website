@@ -3,6 +3,7 @@ import { all, get, run, now, transaksi, log, getPengaturan, setPengaturan } from
 import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/csv.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
+import { programKelompokCocok, pesanProgramKelompok } from '../lib/data-induk.js';
 import { pasangPeran, pasangPengaturanAwal, pasangAdminAwal, pasangWilayahAwal } from '../db/fondasi.js';
 import { pasangAkunSistem, adaAkunSistem } from '../db/akun-sistem.js';
 import { siapkanPeriodeTahun } from './periode.js';
@@ -72,7 +73,7 @@ masterRouter.get('/tahun', asyncHandler((req, res) => {
   const denganHitung = daftar.map((t) => ({
     ...t,
     jumlah_santri: (get('SELECT COUNT(*) n FROM santri WHERE tahun_id=? AND terhapus=0', [t.id])).n,
-    jumlah_kelompok: (get('SELECT COUNT(*) n FROM kelompok WHERE tahun_id=?', [t.id])).n,
+    jumlah_kelompok: (get('SELECT COUNT(*) n FROM kelompok WHERE tahun_id=? AND terhapus=0', [t.id])).n,
     jumlah_mid: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid'", [t.id])).n,
     mid_selesai: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid' AND status='disetujui'", [t.id])).n,
   }));
@@ -122,7 +123,7 @@ masterRouter.post('/tahun/:id/aktifkan', peran('admin', 'sekretaris', 'super_adm
   const sumber = get(`SELECT ta.* FROM tahun_ajaran ta
       WHERE ta.id<>? AND ta.status='Ditutup' AND ta.mulai<=?
         AND (EXISTS (SELECT 1 FROM santri s WHERE s.tahun_id=ta.id)
-          OR EXISTS (SELECT 1 FROM kelompok k WHERE k.tahun_id=ta.id))
+          OR EXISTS (SELECT 1 FROM kelompok k WHERE k.tahun_id=ta.id AND k.terhapus=0))
       ORDER BY ta.mulai DESC LIMIT 1`, [t.id, t.mulai]);
   if (sumber) {
     const midsSumber = all("SELECT status FROM periode WHERE tahun_id=? AND jenis='mid'", [sumber.id]);
@@ -215,7 +216,7 @@ masterRouter.get('/tahun/aktif', asyncHandler((req, res) => sukses(res, tahunAkt
 
 // ---------------- Wilayah ----------------
 masterRouter.get('/wilayah', asyncHandler((req, res) => {
-  return sukses(res, all(`SELECT w.nama, (SELECT COUNT(*) FROM kelompok k WHERE k.wilayah=w.nama) AS jumlah
+  return sukses(res, all(`SELECT w.nama, (SELECT COUNT(*) FROM kelompok k WHERE k.wilayah=w.nama AND k.terhapus=0) AS jumlah
                             FROM wilayah w ORDER BY w.nama`));
 }));
 masterRouter.post('/wilayah', peran('admin', 'super_admin'), asyncHandler((req, res) => {
@@ -226,17 +227,56 @@ masterRouter.post('/wilayah', peran('admin', 'super_admin'), asyncHandler((req, 
 }));
 masterRouter.post('/wilayah/hapus', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const nama = body(req).nama;
-  if (get('SELECT id FROM kelompok WHERE wilayah=?', [nama])) return gagal(res, 400, 'Wilayah masih dipakai kelompok.');
+  if (get('SELECT id FROM kelompok WHERE wilayah=? AND terhapus=0', [nama])) return gagal(res, 400, 'Wilayah masih dipakai kelompok.');
   run('DELETE FROM wilayah WHERE nama=?', [nama]);
   return sukses(res, null, 'Wilayah dihapus.');
 }));
 
 // ---------------- Kelompok ----------------
+const ANGKA_KELAS = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6' };
+
+/** Kelas dasar: "I", "1", "1A", "VI SMA A", "TAKMILI A" → "1".."6" / "Takmili". */
+function kelasInti(nilai) {
+  const teks = String(nilai ?? '').trim();
+  if (!teks) return '';
+  if (/^takmili/i.test(teks)) return 'Takmili';
+  const angka = teks.match(/^([1-6])(?![0-9])/);
+  if (angka) return angka[1];
+  const romawi = teks.match(/^(VI|IV|V|III|II|I)(?![A-Za-z])/i);
+  if (romawi) return ANGKA_KELAS[romawi[1].toLowerCase()];
+  return teks;
+}
+
+function urutKelas(a, b) {
+  const angkaA = /^\d+$/.test(a);
+  const angkaB = /^\d+$/.test(b);
+  if (angkaA && angkaB) return Number(a) - Number(b);
+  if (angkaA) return -1;
+  if (angkaB) return 1;
+  return a.localeCompare(b, 'id', { sensitivity: 'base' });
+}
+
 function kelompokLengkap() {
-  return all(`SELECT k.*, m.nama AS nama_muhaffidh, r.nama AS nama_mursyid, t.nama AS nama_tahun,
+  const daftar = all(`SELECT k.*, m.nama AS nama_muhaffidh, r.nama AS nama_mursyid, t.nama AS nama_tahun,
                      (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id=k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah_santri
                 FROM kelompok k LEFT JOIN orang m ON m.id=k.muhaffidh_id LEFT JOIN orang r ON r.id=k.mursyid_id
-                LEFT JOIN tahun_ajaran t ON t.id=k.tahun_id ORDER BY k.nomor, k.kode`);
+                LEFT JOIN tahun_ajaran t ON t.id=k.tahun_id WHERE k.terhapus=0 ORDER BY k.nomor, k.kode`);
+  const kelasAnggota = new Map();
+  for (const s of all("SELECT kelompok_id, tingkat FROM santri WHERE kelompok_id IS NOT NULL AND status='Aktif' AND terhapus=0")) {
+    const kelas = kelasInti(s.tingkat);
+    if (!kelas) continue;
+    if (!kelasAnggota.has(s.kelompok_id)) kelasAnggota.set(s.kelompok_id, new Set());
+    kelasAnggota.get(s.kelompok_id).add(kelas);
+  }
+  return daftar.map((k) => {
+    const dasar = kelasInti(k.tingkat);
+    const anggota = [...(kelasAnggota.get(k.id) || [])].sort(urutKelas);
+    const lain = anggota.filter((kelas) => kelas !== dasar);
+    const tingkatTampil = dasar
+      ? (lain.length ? [dasar, ...lain].join(' & ') : dasar)
+      : anggota.join(' & ');
+    return { ...k, tingkat_urut: dasar, tingkat_tampil: tingkatTampil };
+  });
 }
 function validasiKelompok(b, tahunId) {
   const e = [];
@@ -244,6 +284,7 @@ function validasiKelompok(b, tahunId) {
   if (!b.nama?.trim()) e.push('Nama wajib diisi.');
   if (!b.muhaffidh_id) e.push('Muhaffidh wajib dipilih.');
   if (!b.mursyid_id) e.push('Mursyid wajib dipilih.');
+  if (!b.program) e.push('Program kelompok wajib diisi.');
   if (b.jenis !== 'Khotimin' && !b.tingkat) e.push('Kelas (tingkat) wajib diisi untuk kelompok tasmi\'.');
   if (b.muhaffidh_id && !get("SELECT 1 FROM orang_peran WHERE orang_id=? AND peran_kode='muhaffidh'", [b.muhaffidh_id])) e.push('Muhaffidh tidak memiliki peran Muhaffidh.');
   if (b.mursyid_id && !get("SELECT 1 FROM orang_peran WHERE orang_id=? AND peran_kode='mursyid'", [b.mursyid_id])) e.push('Mursyid tidak memiliki peran Mursyid.');
@@ -270,6 +311,8 @@ masterRouter.post('/kelompok', peran('admin', 'super_admin'), asyncHandler((req,
   const ta = tahunDipakai(b.tahun_id);
   if (!ta) return gagal(res, 400, 'Buat tahun ajaran dulu.');
   const data = { ...b, tahun_id: ta.id, jenis: b.jenis || "Tasmi'", kode: b.kode || `K-${Date.now()}`, nama: b.nama || `Kelompok ${nomorBerikut(ta.id)}`, nomor: Number(b.nomor || nomorBerikut(ta.id)) };
+  if (data.jenis === 'Khotimin') { data.tingkat = ''; data.program = 'Khotimin'; }
+  else data.program = normProgram(data.program);
   const e = validasiKelompok(data, ta.id);
   if (e.length) return gagal(res, 400, e.join(' '));
   run(`INSERT INTO kelompok (id,kode,nama,nomor,jenis,tingkat,program,wilayah,tahun_id,muhaffidh_id,mursyid_id,aktif,created_at,updated_at)
@@ -281,12 +324,21 @@ masterRouter.post('/kelompok', peran('admin', 'super_admin'), asyncHandler((req,
 }));
 
 masterRouter.put('/kelompok/:id', peran('admin', 'super_admin'), asyncHandler((req, res) => {
-  const lama = get('SELECT * FROM kelompok WHERE id=?', [req.params.id]);
+  const lama = get('SELECT * FROM kelompok WHERE id=? AND terhapus=0', [req.params.id]);
   if (!lama) return gagal(res, 404, 'Kelompok tidak ditemukan.');
   const b = { ...lama, ...body(req) };
   if (b.jenis === 'Khotimin') { b.tingkat = ''; b.program = 'Khotimin'; }
+  else b.program = normProgram(b.program);
   const e = validasiKelompok(b, lama.tahun_id);
   if (e.length) return gagal(res, 400, e.join(' '));
+  const programBerubah = lama.jenis !== b.jenis || String(lama.program || '').toLowerCase() !== String(b.program || '').toLowerCase();
+  if (programBerubah) {
+    const tidakCocok = all("SELECT nis, nama, program FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0", [lama.id])
+      .filter((s) => !programKelompokCocok(s.program, b));
+    if (tidakCocok.length) {
+      return gagal(res, 400, `Program kelompok tidak dapat diubah karena ${tidakCocok.length} santri aktif masih berbeda program: ${tidakCocok.slice(0, 5).map((s) => `${s.nama} (${s.program || '—'})`).join(', ')}${tidakCocok.length > 5 ? ', dst.' : ''}. Pindahkan santri tersebut terlebih dahulu.`);
+    }
+  }
   transaksi(() => {
     run(`UPDATE kelompok SET kode=?,nama=?,nomor=?,jenis=?,tingkat=?,program=?,wilayah=?,muhaffidh_id=?,mursyid_id=?,aktif=?,updated_at=? WHERE id=?`,
       [b.kode, b.nama, Number(b.nomor || lama.nomor), b.jenis, b.tingkat || null, b.program || null, b.wilayah || null,
@@ -300,12 +352,21 @@ masterRouter.put('/kelompok/:id', peran('admin', 'super_admin'), asyncHandler((r
   return sukses(res, (kelompokLengkap()).find((k) => k.id === lama.id), 'Kelompok disimpan.');
 }));
 
-/** Hapus kelompok beserta relasi yang bergantung padanya; santri menjadi belum berkelompok. */
-function hapusKelompokIds(ids) {
+/**
+ * Hapus kelompok dari Data Induk.
+ * - `hapusRiwayat=false`: kelompok hanya disembunyikan (terhapus=1); setoran,
+ *   sesi, alihan, penempatan, dan riwayat lain tetap tersimpan.
+ * - `hapusRiwayat=true`: kelompok dan seluruh riwayat terkait dihapus permanen.
+ * Santri selalu dilepas dari kelompok agar tidak menunjuk kelompok yang hilang.
+ */
+function hapusKelompokIds(ids, hapusRiwayat = true) {
   if (!ids.length) return 0;
   const tanda = ids.map(() => '?').join(',');
-  run(`UPDATE santri SET kelompok_id=NULL, updated_at=? WHERE kelompok_id IN (${tanda})`, [now(), ...ids]);
-  run(`UPDATE penempatan SET kelompok_id=NULL WHERE kelompok_id IN (${tanda})`, ids);
+  run(`UPDATE santri SET kelompok_id=NULL, mursyid_id=NULL, updated_at=? WHERE kelompok_id IN (${tanda})`, [now(), ...ids]);
+  if (!hapusRiwayat) {
+    return run(`UPDATE kelompok SET terhapus=1, aktif=0, updated_at=? WHERE id IN (${tanda})`, [now(), ...ids]).changes;
+  }
+  run(`DELETE FROM penempatan WHERE kelompok_id IN (${tanda})`, ids);
   run(`DELETE FROM setoran_harian WHERE kelompok_id IN (${tanda})`, ids);
   run(`DELETE FROM sesi WHERE kelompok_id IN (${tanda})`, ids);
   run(`DELETE FROM alihan_kelompok WHERE kelompok_id IN (${tanda})`, ids);
@@ -315,11 +376,13 @@ function hapusKelompokIds(ids) {
 
 /**
  * Hapus kelompok dari Data Induk. `mode: 'semua'` menghapus seluruh kelompok
- * pada tahun yang sedang tampil; `mode: 'tampil'` hanya id yang dikirim.
+ * pada tahun yang sedang tampil beserta seluruh riwayatnya; `mode: 'tampil'`
+ * hanya menyembunyikan id yang dikirim tanpa menghapus setoran/riwayat.
  */
 masterRouter.post('/kelompok/hapus', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
   const semua = b.mode === 'semua';
+  const hapusRiwayat = semua;
   let ids = Array.isArray(b.ids)
     ? [...new Set(b.ids.map((id) => String(id || '')).filter(Boolean))]
     : [];
@@ -332,17 +395,19 @@ masterRouter.post('/kelompok/hapus', peran('admin', 'super_admin'), asyncHandler
       tahun = tahunDipakai();
     }
     if (!tahun) return gagal(res, 400, 'Belum ada tahun ajaran.');
-    ids = all('SELECT id FROM kelompok WHERE tahun_id=?', [tahun.id]).map((row) => row.id);
+    ids = all('SELECT id FROM kelompok WHERE tahun_id=? AND terhapus=0', [tahun.id]).map((row) => row.id);
   }
   if (!ids.length) return gagal(res, 400, 'Tidak ada kelompok yang dipilih untuk dihapus.');
   let dihapus = 0;
   transaksi(() => {
     for (let i = 0; i < ids.length; i += 400) {
-      dihapus += hapusKelompokIds(ids.slice(i, i + 400));
+      dihapus += hapusKelompokIds(ids.slice(i, i + 400), hapusRiwayat);
     }
-    log({ tabel: 'kelompok', aksi: semua ? 'hapus_semua' : 'hapus', detail: { jumlah: dihapus }, oleh: req.user.username });
+    log({ tabel: 'kelompok', aksi: semua ? 'hapus_semua' : 'hapus_tampil', detail: { jumlah: dihapus, hapus_riwayat: hapusRiwayat }, oleh: req.user.username });
   });
-  return sukses(res, { dihapus }, `${dihapus} kelompok beserta data terkait berhasil dihapus.`);
+  return sukses(res, { dihapus, hapus_riwayat: hapusRiwayat }, hapusRiwayat
+    ? `${dihapus} kelompok beserta setoran dan riwayat terkait berhasil dihapus.`
+    : `${dihapus} kelompok dihapus dari daftar. Setoran dan riwayat terkait tetap tersimpan.`);
 }));
 
 masterRouter.post('/kelompok/hapus-semua', peran('admin', 'super_admin'), asyncHandler((req, res) => {
@@ -350,34 +415,51 @@ masterRouter.post('/kelompok/hapus-semua', peran('admin', 'super_admin'), asyncH
   if (!ta) return gagal(res, 400, 'Belum ada tahun ajaran.');
   let n = 0;
   transaksi(() => {
-    const ids = (all('SELECT id FROM kelompok WHERE tahun_id=?', [ta.id])).map((x) => x.id);
+    const ids = (all('SELECT id FROM kelompok WHERE tahun_id=? AND terhapus=0', [ta.id])).map((x) => x.id);
     n = hapusKelompokIds(ids);
     log({ tabel: 'kelompok', aksi: 'hapus_semua', detail: { tahun: ta.nama, jumlah: n }, oleh: req.user.username });
   });
   return sukses(res, { dihapus: n }, 'Data kelompok tahun ini dikosongkan.');
 }));
 
-masterRouter.post('/kelompok/bubarkan/:id', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
-  const k = get('SELECT * FROM kelompok WHERE id=?', [req.params.id]);
+masterRouter.post('/kelompok/bubarkan/:id', peran('super_admin'), asyncHandler((req, res) => {
+  const k = get('SELECT * FROM kelompok WHERE id=? AND terhapus=0', [req.params.id]);
   if (!k) return gagal(res, 404, 'Kelompok tidak ditemukan.');
   const b = body(req);
   if (!b.alasan?.trim()) return gagal(res, 400, 'Alasan wajib diisi.');
+  const pindahan = b.pindahan && typeof b.pindahan === 'object' ? b.pindahan : {};
+  const tujuanIds = [...new Set(Object.values(pindahan).filter(Boolean).map((id) => String(id)))];
+  const tujuan = new Map();
+  for (const id of tujuanIds) {
+    if (id === k.id) return gagal(res, 400, 'Santri tidak boleh dipindahkan ke kelompok yang sedang dibubarkan.');
+    const group = get('SELECT id, kode, nama, jenis, program, mursyid_id FROM kelompok WHERE id=? AND aktif=1 AND terhapus=0', [id]);
+    if (!group) return gagal(res, 400, 'Salah satu kelompok tujuan tidak ditemukan atau tidak aktif.');
+    tujuan.set(id, group);
+  }
+  for (const [nis, target] of Object.entries(pindahan)) {
+    if (!target || !tujuan.has(String(target))) continue;
+    const siswa = get('SELECT nis, nama, program FROM santri WHERE nis=? AND kelompok_id=?', [nis, k.id]);
+    if (siswa && !programKelompokCocok(siswa.program, tujuan.get(String(target)))) {
+      return gagal(res, 400, `${siswa.nama}: ${pesanProgramKelompok(siswa.program, tujuan.get(String(target)))}`);
+    }
+  }
   let dipindah = 0;
   transaksi(() => {
-    for (const [nis, target] of Object.entries(b.pindahan || {})) {
-      if (!target) continue;
-      run('UPDATE santri SET kelompok_id=?, mursyid_id=NULL, updated_at=? WHERE nis=?', [target, now(), nis]);
-      dipindah++;
+    for (const [nis, target] of Object.entries(pindahan)) {
+      if (!target || !tujuan.has(String(target))) continue;
+      const group = tujuan.get(String(target));
+      dipindah += run('UPDATE santri SET kelompok_id=?, mursyid_id=?, updated_at=? WHERE nis=? AND kelompok_id=?',
+        [group.id, group.mursyid_id || null, now(), nis, k.id]).changes;
     }
-    run('UPDATE santri SET kelompok_id=NULL WHERE kelompok_id=?', [k.id]);
+    run('UPDATE santri SET kelompok_id=NULL, mursyid_id=NULL, updated_at=? WHERE kelompok_id=?', [now(), k.id]);
     run('UPDATE kelompok SET aktif=0, updated_at=? WHERE id=?', [now(), k.id]);
-    log({ tabel: 'kelompok', ref_id: k.id, aksi: 'bubarkan', alasan: b.alasan, oleh: req.user.username });
+    log({ tabel: 'kelompok', ref_id: k.id, aksi: 'bubarkan', alasan: b.alasan, detail: { dipindah, dibubarkan: k.nama }, oleh: req.user.username });
   });
   return sukses(res, { dipindah }, 'Kelompok dibubarkan.');
 }));
 
 masterRouter.post('/kelompok/alihkan/:id', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
-  const k = get('SELECT * FROM kelompok WHERE id=?', [req.params.id]);
+  const k = get('SELECT * FROM kelompok WHERE id=? AND terhapus=0', [req.params.id]);
   if (!k) return gagal(res, 404, 'Kelompok tidak ditemukan.');
   const b = body(req);
   if (!b.mulai || !b.selesai || !b.alasan?.trim()) return gagal(res, 400, 'Tanggal mulai/selesai dan alasan wajib diisi.');
@@ -389,7 +471,7 @@ masterRouter.post('/kelompok/alihkan/:id', peran('admin', 'sekretaris', 'super_a
   }
   if (!b.target_kelompok_id) return gagal(res, 400, 'Kelompok tujuan wajib diisi.');
   if (b.target_kelompok_id === k.id) return gagal(res, 400, 'Kelompok tujuan tidak boleh kelompok yang sama.');
-  const t = get('SELECT * FROM kelompok WHERE id=?', [b.target_kelompok_id]);
+  const t = get('SELECT * FROM kelompok WHERE id=? AND terhapus=0', [b.target_kelompok_id]);
   if (!t) return gagal(res, 404, 'Kelompok tujuan tidak ditemukan.');
   const penerimaId = t.muhaffidh_id || null;
   if (!penerimaId) return gagal(res, 400, 'Kelompok tujuan belum punya muhaffidh.');
@@ -434,9 +516,15 @@ masterRouter.post('/kelompok/import', peran('admin', 'super_admin'), asyncHandle
     }
     if (item.wilayah && !get('SELECT nama FROM wilayah WHERE nama=?', [item.wilayah])) item.errors.push(`Wilayah "${item.wilayah}" tidak ada di daftar.`);
     if (mh.orang) {
-      const own = get('SELECT nomor FROM kelompok WHERE muhaffidh_id=? AND aktif=1 ORDER BY nomor DESC LIMIT 1', [mh.orang.id]);
+      const own = get('SELECT id, nomor, jenis, program FROM kelompok WHERE muhaffidh_id=? AND aktif=1 ORDER BY nomor DESC LIMIT 1', [mh.orang.id]);
       item.action = own ? 'upd' : 'new';
       item.nomor = own?.nomor || null;
+      if (own && item.program) {
+        const tidakCocok = all("SELECT nis, nama, program FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0", [own.id])
+          .filter((s) => !programKelompokCocok(s.program, item));
+        if (tidakCocok.length)
+          item.errors.push(`Program kelompok tidak dapat diubah karena ${tidakCocok.length} santri aktif berbeda program: ${tidakCocok.slice(0, 5).map((s) => `${s.nama} (${s.program || '—'})`).join(', ')}.`);
+      }
     }
     return item;
   });
@@ -498,6 +586,7 @@ masterRouter.post('/penempatan/import', peran('admin', 'sekretaris', 'operator',
     if (mh.err) item.errors.push(mh.err);
     const kel = mh.orang && ta ? get('SELECT * FROM kelompok WHERE muhaffidh_id=? AND tahun_id=? AND aktif=1', [mh.orang.id, ta.id]) : null;
     if (mh.orang && !kel) item.errors.push(`Muhaffidh ${item.muhaffidh} belum mengasuh kelompok di tahun ini.`);
+    if (s && kel && !programKelompokCocok(s.program, kel)) item.errors.push(pesanProgramKelompok(s.program, kel));
     let murId = null;
     if (item.mursyid) {
       const ms = cariOrang(item.mursyid, 'mursyid');

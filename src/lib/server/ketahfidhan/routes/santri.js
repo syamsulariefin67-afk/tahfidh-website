@@ -1,6 +1,6 @@
 import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log } from '../db/index.js';
-import { parseKelas, PILIHAN_PROGRAM, PILIHAN_KATEGORI, PILIHAN_STATUS_SANTRI } from '../lib/data-induk.js';
+import { parseKelas, PILIHAN_PROGRAM, PILIHAN_KATEGORI, PILIHAN_STATUS_SANTRI, programKelompokCocok, pesanProgramKelompok } from '../lib/data-induk.js';
 import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/csv.js';
 import { tahunAktif, tahunDipakai } from '../lib/tahun.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
@@ -44,12 +44,16 @@ function validasi(b, { baru = true } = {}) {
   return { errors, kelas };
 }
 
-function validasiRelasi(b) {
+function validasiRelasi(b, { cekProgram = true } = {}) {
   const err = [];
   const kel = b.kelompok_id || null;
   const thn = b.tahun_id || null;
   const mur = b.mursyid_id || null;
-  if (kel && !get('SELECT id FROM kelompok WHERE id=?', [kel])) err.push(`Kelompok "${kel}" tidak ditemukan. Pilih ulang kelompok.`);
+  if (kel) {
+    const group = get('SELECT id, kode, nama, jenis, program FROM kelompok WHERE id=? AND terhapus=0', [kel]);
+    if (!group) err.push(`Kelompok "${kel}" tidak ditemukan. Pilih ulang kelompok.`);
+    else if (cekProgram && b.program && !programKelompokCocok(b.program, group)) err.push(pesanProgramKelompok(b.program, group));
+  }
   if (thn && !get('SELECT id FROM tahun_ajaran WHERE id=?', [thn])) err.push(`Tahun ajaran "${thn}" tidak ditemukan. Pilih ulang tahun ajaran.`);
   if (mur && !get('SELECT id FROM orang WHERE id=?', [mur])) err.push(`Mursyid "${mur}" tidak ditemukan. Pilih ulang mursyid.`);
   return err;
@@ -152,9 +156,10 @@ santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin'
     if (tahun) b.tahun_id = tahun.id;
   }
   const { errors, kelas } = validasi(b, { baru: false });
-  const relasi = validasiRelasi(b);
-  if (errors.length || relasi.length) return gagal(res, 400, [...errors, ...relasi].join(' '));
   const kelompokBerubah = lama.kelompok_id !== (b.kelompok_id || null);
+  const programBerubah = String(lama.program || '').toLowerCase() !== String(b.program || '').toLowerCase();
+  const relasi = validasiRelasi(b, { cekProgram: kelompokBerubah || programBerubah });
+  if (errors.length || relasi.length) return gagal(res, 400, [...errors, ...relasi].join(' '));
   transaksi(() => {
     simpan(b, kelas);
     if (kelompokBerubah && b.tahun_id) catatPenempatan(b.nis, b.tahun_id, b.kelompok_id, b.mursyid_id, 'Ubah data santri', req.user.nama);
@@ -219,7 +224,7 @@ santriRouter.post('/hapus', peran('admin', 'super_admin'), asyncHandler((req, re
 function cariKelompokImport(teks, tahunId) {
   const cari = normCell(teks).toLowerCase();
   if (!cari) return null;
-  const daftar = all('SELECT id, kode, nama, nomor FROM kelompok WHERE tahun_id=? ORDER BY nomor', [tahunId]);
+  const daftar = all('SELECT id, kode, nama, nomor, jenis, program FROM kelompok WHERE tahun_id=? AND terhapus=0 ORDER BY nomor', [tahunId]);
   return daftar.find((g) => [g.kode, g.nama, String(g.nomor)].some((v) => normCell(v).toLowerCase() === cari))
     || daftar.find((g) => normCell(g.nama).toLowerCase().includes(cari) || cari.includes(normCell(g.nama).toLowerCase()))
     || null;
@@ -253,8 +258,11 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
       const k = parseKelas(kelasSumber);
       if (!k.ok) item.errors.push('Kelas wajib diisi (format bebas).');
       if (!item.nama && !lama) item.errors.push('Nama kosong untuk santri baru.');
-      const pr = normProgram(item.program || lama?.program || 'Biasa');
-      if (!pr) item.errors.push(`Program "${item.program}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`);
+      const programSumber = item.program || lama?.program || '';
+      const pr = normProgram(programSumber);
+      if (!pr) item.errors.push(programSumber
+        ? `Program "${programSumber}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`
+        : 'Program wajib diisi. Pilih: Biasa, Takhassus, MAK.');
       const kt = normKategori(item.kategori || lama?.kategori || 'Reguler');
       if (!kt) item.errors.push(`Kategori "${item.kategori}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
       const st = normStatusSantri(item.status || lama?.status || 'Aktif');
@@ -266,10 +274,16 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
       if (item.kelompok) {
         const g = cariKelompokImport(item.kelompok, tahun.id);
         if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
-        else { item.kelompok_id = g.id; item.kelompok_nama = g.nama || g.kode; }
+        else {
+          item.kelompok_id = g.id; item.kelompok_nama = g.nama || g.kode;
+          if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
+        }
       } else if (lama?.kelompok_id) {
-        const g = get('SELECT id, nama, tahun_id FROM kelompok WHERE id=?', [lama.kelompok_id]);
-        if (g && String(g.tahun_id) === String(tahun.id)) { item.kelompok_id = g.id; item.kelompok_nama = g.nama; }
+        const g = get('SELECT id, nama, tahun_id, jenis, program FROM kelompok WHERE id=? AND terhapus=0', [lama.kelompok_id]);
+        if (g && String(g.tahun_id) === String(tahun.id)) {
+          item.kelompok_id = g.id; item.kelompok_nama = g.nama;
+          if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
+        }
       }
       item.belum_kelompok = st === 'Aktif' && !item.kelompok_id;
       if (!item.errors.length) item.action = lama ? 'upd' : 'new';
@@ -278,8 +292,10 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
       if (!item.nama) item.errors.push('Nama kosong.');
       const k = parseKelas(item.kelas);
       if (!k.ok) item.errors.push('Kelas wajib diisi (format bebas).');
-      const pr = item.program ? normProgram(item.program) : 'Biasa';
-      if (!pr) item.errors.push(`Program "${item.program}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`);
+      const pr = normProgram(item.program);
+      if (!pr) item.errors.push(item.program
+        ? `Program "${item.program}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`
+        : 'Program wajib diisi. Pilih: Biasa, Takhassus, MAK.');
       const kt = item.kategori ? normKategori(item.kategori) : 'Reguler';
       if (!kt) item.errors.push(`Kategori "${item.kategori}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
       if (!item.errors.length) {
@@ -297,11 +313,20 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
         if (!k.ok && st === 'Aktif') item.errors.push('Kelas wajib diisi (format bebas).');
         if (!item.errors.length) {
           item.kelas = kelasSumber;
-          const pr = item.program ? normProgram(item.program) : lama.program;
-          const kt = item.kategori ? normKategori(item.kategori) : lama.kategori;
-          if (!pr || !kt) item.errors.push(`Program/Kategori "${item.program} / ${item.kategori}" tidak dikenal.`);
-          else {
+          const programSumber = item.program || lama.program || '';
+          const pr = normProgram(programSumber);
+          const kategoriSumber = item.kategori || lama.kategori || 'Reguler';
+          const kt = normKategori(kategoriSumber);
+          if (!pr) item.errors.push(programSumber
+            ? `Program "${programSumber}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`
+            : 'Program wajib diisi. Pilih: Biasa, Takhassus, MAK.');
+          if (!kt) item.errors.push(`Kategori "${kategoriSumber}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
+          if (!item.errors.length) {
             item.program = pr; item.kategori = kt; item.asal = lama.asal || '';
+            if (lama.kelompok_id) {
+              const g = get('SELECT id, nama, kode, jenis, program FROM kelompok WHERE id=? AND terhapus=0', [lama.kelompok_id]);
+              if (g && !programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
+            }
             item.action = 'upd';
           }
         }
@@ -354,7 +379,7 @@ santriRouter.get('/contoh/csv', asyncHandler((req, res) => {
   const csv = mode === 'baru'
     ? '\uFEFF' + keCsv([['NIS', 'Nama', 'Kelas', 'Program', 'Kategori', 'Asal'],
         ['32024005500', 'Fulan bin fulan', '1A', 'Biasa', 'Reguler', 'Sumenep'],
-        ['32024005501', 'Fulanah binti fulan', '1B', '', '', 'Pamekasan']])
+        ['32024005501', 'Fulanah binti fulan', '1B', 'Biasa', 'Reguler', 'Pamekasan']])
     : '\uFEFF' + keCsv([['NIS', 'Kelas', 'Status', 'Program', 'Kategori'],
         ['32024005481', '4A', 'Aktif', '', ''],
         ['32024005482', '4 MA B', 'Aktif', 'Takhassus', ''],
@@ -366,7 +391,9 @@ santriRouter.post('/pindah', peran('admin', 'sekretaris', 'operator', 'super_adm
   const { nis, kelompok_id, sesuaikan_mursyid = false, alasan = 'Pindah kelompok' } = body(req);
   const s = get('SELECT * FROM santri WHERE nis=?', [nis]);
   if (!s) return gagal(res, 404, 'Santri tidak ditemukan.');
-  const kel = kelompok_id ? get('SELECT * FROM kelompok WHERE id=?', [kelompok_id]) : null;
+  const kel = kelompok_id ? get('SELECT * FROM kelompok WHERE id=? AND terhapus=0', [kelompok_id]) : null;
+  if (kelompok_id && !kel) return gagal(res, 404, 'Kelompok tujuan tidak ditemukan.');
+  if (kel && !programKelompokCocok(s.program, kel)) return gagal(res, 400, pesanProgramKelompok(s.program, kel));
   const mursyidId = sesuaikan_mursyid ? null : s.mursyid_id;
   transaksi(() => {
     run('UPDATE santri SET kelompok_id=?, mursyid_id=?, updated_at=? WHERE nis=?', [kelompok_id || null, mursyidId || null, now(), nis]);

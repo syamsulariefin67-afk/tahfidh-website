@@ -419,7 +419,7 @@
 
 <svelte:window onclick={(event) => { if (!(event.target instanceof Element) || !event.target.closest('.calendar-day')) tanggalDitandai = ''; }} />
 
-<div class="mb-5"><h2 class="text-xl font-semibold text-ink">{title[module]}</h2><p class="mt-1 text-sm text-muted">Atur tahun ajaran, periode, kalender efektif, dan pelaksanaan UHQ.</p></div>
+<div class="mb-5"><h2 class="text-xl font-semibold text-white">{title[module]}</h2><p class="mt-1 text-sm text-white">Atur tahun ajaran, periode, kalender efektif, dan pelaksanaan UHQ.</p></div>
 {#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
 {#if module === 'tahun'}

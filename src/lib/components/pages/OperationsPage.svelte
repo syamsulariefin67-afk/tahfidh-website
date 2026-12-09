@@ -257,7 +257,7 @@
 	}
 </script>
 
-<div class="mb-5"><h2 class="text-xl font-semibold text-ink">{titles[module]}</h2><p class="mt-1 text-sm text-muted">Catat kegiatan dan pantau tindak lanjut berdasarkan data aplikasi.</p></div>
+<div class="mb-5"><h2 class="text-xl font-semibold text-white">{titles[module]}</h2><p class="mt-1 text-sm text-white">Catat kegiatan dan pantau tindak lanjut berdasarkan data aplikasi.</p></div>
 {#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}
 {#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
@@ -308,7 +308,7 @@
 			<label class="text-sm font-medium">Sampai tanggal<input type="date" bind:value={sampai} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label>
 			<div class="flex items-end"><Button class="w-full" onclick={() => void muatRekap()} disabled={loading || !dari || !sampai}>{loading ? 'Memuat…' : 'Tampilkan'}</Button></div>
 		</div>
-		<p class="mt-3 text-xs leading-5 text-muted">Ketentuan BMTK: program Biasa minimal 2 halaman; Takhassus dan MAK minimal 5 halaman pada rentang yang dipilih.</p>
+		<p class="mt-3 text-xs leading-5 text-muted">Ketentuan BMTK: program Biasa minimal 2 halaman; Takhassus dan MAK minimal 5 halaman pada rentang yang dipilih. Santri kelompok Khotimin hanya menyetor murajaah sehingga tidak dihitung dalam rekap capaian ini.</p>
 	</section>
 
 	{#if rekap}
