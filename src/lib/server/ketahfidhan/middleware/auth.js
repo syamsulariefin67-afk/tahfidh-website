@@ -11,6 +11,7 @@ export async function wajibLogin(req, res, next) {
     req.user = {
       id: akun.id, orang_id: akun.orang_id, username: akun.username,
       nama: akun.nama, email: akun.email, telepon: akun.telepon, peran,
+      sesi_token: String(req.cookies?.[COOKIE_SESSI] || ''),
     };
     const dikecualikan = ['/auth/ganti-sandi', '/auth/logout', '/auth/me'];
     if (akun.must_change_password && !dikecualikan.includes(req.path)) {

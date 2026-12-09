@@ -3,6 +3,7 @@ import { all, get, run, now, transaksi, log } from '../db/index.js';
 import { parseKelas, PILIHAN_PROGRAM, PILIHAN_KATEGORI, PILIHAN_STATUS_SANTRI, programKelompokCocok, pesanProgramKelompok } from '../lib/data-induk.js';
 import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/csv.js';
 import { tahunAktif, tahunDipakai } from '../lib/tahun.js';
+import { subqueryRollingTerbaru } from '../lib/rolling.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 
@@ -92,8 +93,8 @@ santriRouter.get('/', asyncHandler((req, res) => {
   const hanyaMursyid = !bisaSemua && peranUser.includes('mursyid');
   const hanyaMuhaffidh = !bisaSemua && !hanyaMursyid && peranUser.includes('muhaffidh');
   let sql = `SELECT s.*, k.nomor AS nomor_kelompok, k.jenis AS jenis_kelompok, o.nama AS nama_mursyid, om.nama AS nama_muhaffidh,
-            (SELECT r.posisi_sampai FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_posisi,
-            (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_tanggal,
+            ${subqueryRollingTerbaru('s', 'posisi_sampai')} AS roling_posisi,
+            ${subqueryRollingTerbaru('s', 'tanggal')} AS roling_tanggal,
             (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Awal') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_terakhir_input_tanggal,
             (SELECT sh.tanggal FROM setoran_harian sh WHERE sh.nis = s.nis ORDER BY sh.tanggal DESC, sh.id DESC LIMIT 1) AS hafalan_tanggal,
             (SELECT sh.updated_at FROM setoran_harian sh WHERE sh.nis = s.nis ORDER BY sh.tanggal DESC, sh.id DESC LIMIT 1) AS hafalan_diperbarui

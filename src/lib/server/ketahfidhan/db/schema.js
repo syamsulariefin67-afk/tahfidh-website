@@ -233,6 +233,7 @@ CREATE TABLE IF NOT EXISTS permintaan_edit_setoran (
   id                INT AUTO_INCREMENT PRIMARY KEY,
   tanggal           VARCHAR(16) NOT NULL,
   kelompok_id       VARCHAR(32) NOT NULL,
+  sesi              VARCHAR(16) NULL,
   alasan            TEXT NOT NULL,
   diajukan_oleh     VARCHAR(255) NOT NULL,
   diajukan_username VARCHAR(64),
@@ -241,6 +242,10 @@ CREATE TABLE IF NOT EXISTS permintaan_edit_setoran (
   diputuskan_at     VARCHAR(40),
   catatan           TEXT,
   digunakan_at      VARCHAR(40),
+  dilihat_sesi      VARCHAR(64) NULL,
+  dilihat_at        VARCHAR(40) NULL,
+  dibuka_at         VARCHAR(40) NULL,
+  selesai_at        VARCHAR(40) NULL,
   created_at        VARCHAR(40) NOT NULL,
   KEY idx_permintaan_edit (tanggal, kelompok_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

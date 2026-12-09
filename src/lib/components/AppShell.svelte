@@ -31,7 +31,7 @@
 				{ id: 'roling', name: 'Roling Mursyid', href: '/app/roling', icon: '↗', roles: ['mursyid', 'admin', 'super_admin'] },
 				{ id: 'pantau', name: 'Pantau Input', href: '/app/pantau', icon: '◷', roles: ['admin', 'sekretaris', 'super_admin'] },
 				{ id: 'rekap', name: 'Rekap BMTK', href: '/app/rekap', icon: '◉', roles: [] },
-				{ id: 'alihkan', name: 'Alihkan', href: '/app/alihkan', icon: '⇄', roles: ['admin', 'sekretaris', 'super_admin'] }
+				{ id: 'alihkan', name: 'Alihkan', href: '/app/alihkan', icon: '⇄', roles: ['admin', 'sekretaris', 'operator', 'super_admin'] }
 			]
 		},
 		{
@@ -309,6 +309,14 @@
 	.halaman[data-halaman='setoran']:has(> :global(section.initial-data)) { display:flex; flex-direction:column; }
 	.halaman[data-halaman='setoran'] > :global(section.initial-data) { flex:0 0 auto; min-height:0; display:flex; flex-direction:column; }
 	.halaman[data-halaman='setoran'] > :global(section.initial-data > .space-y-3) { min-height:0; overflow:visible; }
+	/* Pantau Input: kartu-kartu mengisi tepat satu layar; tabel menggulir di dalam kartunya. */
+	.halaman[data-halaman='pantau'] { display:flex; flex-direction:column; min-height:0; overflow:hidden; scrollbar-gutter:auto; }
+	.halaman[data-halaman='pantau'] > :global(:not(.pantau-cards)) { flex:0 0 auto; }
+	.halaman[data-halaman='pantau'] > :global(.pantau-cards) { flex:1 1 auto; min-height:0; }
+	@media (max-width:1023px) {
+		.halaman[data-halaman='pantau'] { display:block; overflow:auto; }
+		.halaman[data-halaman='pantau'] > :global(.pantau-cards) { display:block; }
+	}
 	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
 	:global(html[data-tema='gelap']) .shell::before {
 		background:linear-gradient(112deg, #163553 0%, #164451 47%, #17513f 100%);

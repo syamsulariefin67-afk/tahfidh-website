@@ -7,6 +7,8 @@ import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { kelompokKhotimin } from '../lib/data-induk.js';
 import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
+import { subqueryRollingTerbaru } from '../lib/rolling.js';
+import { pesanRentangMurojaah } from '#lib/murojaah.js';
 
 export const operasionalRouter = Router();
 const HADIR = ['H','A','I','S'];
@@ -21,12 +23,19 @@ function hariIniJakarta() {
   return `${ambil('year')}-${ambil('month')}-${ambil('day')}`;
 }
 
-/** Persetujuan admin untuk mengedit setoran pada tanggal + kelompok tertentu. */
-function persetujuanEditAktif(tanggal, kelompokId) {
+/**
+ * Persetujuan admin yang masih berlaku untuk sesi login ini.
+ * Izin edit hanya berlaku pada sesi login tempat pengajuan dibuka; setelah
+ * pengguna logout dan login ulang (token baru), izin lama tidak berlaku lagi.
+ */
+function persetujuanEditAktif(tanggal, kelompokId, user) {
   if (!tanggal || !kelompokId) return null;
+  const token = String(user?.sesi_token || '');
+  if (!token) return null;
   return get(`SELECT * FROM permintaan_edit_setoran
               WHERE tanggal=? AND kelompok_id=? AND status='disetujui'
-              ORDER BY id DESC LIMIT 1`, [tanggal, kelompokId]) || null;
+                AND selesai_at IS NULL AND dilihat_sesi=?
+              ORDER BY id DESC LIMIT 1`, [tanggal, kelompokId, token]) || null;
 }
 
 function bebasBatasHarian(user) {
@@ -37,22 +46,54 @@ function bebasBatasHarian(user) {
 function pesanBatasHarian(tanggal, kelompokId, user) {
   if (bebasBatasHarian(user)) return null;
   if (tanggal === hariIniJakarta()) return null;
-  if (persetujuanEditAktif(tanggal, kelompokId)) return null;
+  if (persetujuanEditAktif(tanggal, kelompokId, user)) return null;
   return `Muhaffidh hanya dapat mengisi setoran untuk hari ini (${hariIniJakarta()}). Untuk tanggal ${tanggal}, tekan “Ajukan edit” lalu tunggu persetujuan admin.`;
 }
 
 /** Catat kapan persetujuan edit dipakai untuk audit. */
 function tandaiIzinDipakai(tanggal, kelompokId, user) {
   if (bebasBatasHarian(user) || tanggal === hariIniJakarta()) return;
-  const izin = persetujuanEditAktif(tanggal, kelompokId);
+  const izin = persetujuanEditAktif(tanggal, kelompokId, user);
   if (izin && !izin.digunakan_at)
     run('UPDATE permintaan_edit_setoran SET digunakan_at=? WHERE id=?', [now(), izin.id]);
+}
+
+/** Alihan aktif pada tanggal tertentu, beserta nama penerimanya. */
+function alihanAktif(kelompokId, tanggal) {
+  return get(`SELECT a.*, o.nama AS nama_penerima
+                FROM alihan_kelompok a
+                LEFT JOIN orang o ON o.id = a.penerima_id
+               WHERE a.kelompok_id=? AND a.status='Aktif' AND a.mulai<=? AND a.selesai>=?
+               ORDER BY a.created_at DESC, a.id DESC LIMIT 1`, [kelompokId, tanggal, tanggal]) || null;
+}
+
+/**
+ * Hak membuka/mengisi setoran sebuah kelompok.
+ * - Peran pengelola (super admin/admin/sekretaris/operator) bebas.
+ * - Muhaffidh: kelompok sendiri, atau kelompok yang dialihkan kepadanya.
+ * - Pemilik asal hanya boleh melihat (mode baca) selama kelompoknya dialihkan.
+ */
+function aksesKelompokSetoran(user, kelompokId, tanggal, mode = 'tulis') {
+  const alihan = alihanAktif(kelompokId, tanggal);
+  if (user.peran.some((p) => PERAN_BEBAS_SETORAN.includes(p))) return { boleh: true, alihan };
+  const kelompok = get('SELECT muhaffidh_id FROM kelompok WHERE id=?', [kelompokId]);
+  if (!kelompok) return { boleh: false, alasan: 'Kelompok tidak ditemukan.' };
+  const pemilik = String(kelompok.muhaffidh_id) === String(user.orang_id);
+  const penerima = Boolean(alihan) && String(alihan.penerima_id) === String(user.orang_id);
+  if (penerima) return { boleh: true, alihan };
+  if (pemilik) {
+    if (mode === 'baca') return { boleh: true, alihan };
+    if (alihan)
+      return { boleh: false, alasan: `Kelompok sedang dialihkan kepada ${alihan.nama_penerima || 'muhaffidh lain'} sampai ${alihan.selesai}. Input setoran tidak dapat dilakukan selama masa alihan.` };
+    return { boleh: true, alihan: null };
+  }
+  return { boleh: false, alasan: 'Muhaffidh hanya dapat membuka kelompok sendiri atau kelompok yang dialihkan kepadanya.' };
 }
 
 /** Admin bebas; pengguna lain boleh mengedit tanggal lama selama Mid-nya masih aktif atau sudah disetujui admin. */
 function bolehEditTanggalLama(tanggal, user, kelompokId = null) {
   if (user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return true;
-  if (kelompokId && persetujuanEditAktif(tanggal, kelompokId)) return true;
+  if (kelompokId && persetujuanEditAktif(tanggal, kelompokId, user)) return true;
   const periode = periodeUntukTanggal(tanggal);
   return periode?.jenis === 'mid' && periode?.status === 'terbuka';
 }
@@ -94,27 +135,12 @@ function santriBelumDataAwal(kelompokId) {
 operasionalRouter.get('/setoran', asyncHandler((req, res) => {
   const { tanggal, kelompok } = req.query;
   if (!tanggal) return gagal(res, 400, 'Tanggal wajib diisi.');
-  const santri = (all(
-    `SELECT s.nis, s.nama, s.kelas, s.kelompok_id, s.posisi_kini_k,
-            k.jenis AS jenis_kelompok, k.program AS program_kelompok,
-            (SELECT r.posisi_sampai FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_posisi,
-            (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_tanggal,
-            sh.hadir_pagi, sh.hadir_sore, sh.hadir_malam, sh.ziyadah, sh.ziyadah_pagi, sh.ziyadah_sore, sh.ziyadah_malam,
-            sh.murajaah, sh.murajaah_pagi, sh.murajaah_sore, sh.murajaah_malam, sh.absen_pagi, sh.absen_sore, sh.absen_malam,
-            sh.dicatat_oleh, sh.updated_at
-       FROM santri s
-       LEFT JOIN kelompok k ON k.id = s.kelompok_id
-       LEFT JOIN setoran_harian sh ON sh.nis = s.nis AND sh.tanggal = ?
-      WHERE s.status = 'Aktif' AND s.terhapus = 0 ${kelompok ? 'AND s.kelompok_id = ?' : ''}
-      ORDER BY s.nis`,
-    kelompok ? [tanggal, kelompok] : [tanggal]
-  )).map((s) => ({
-    ...s, hadir_pagi: s.hadir_pagi || 'H', hadir_sore: s.hadir_sore || 'H', hadir_malam: s.hadir_malam || 'H',
-    ziyadah: s.ziyadah || 0, ziyadah_pagi: s.ziyadah_pagi || 0, ziyadah_sore: s.ziyadah_sore || 0, ziyadah_malam: s.ziyadah_malam || 0,
-    murajaah: s.murajaah || '', murajaah_pagi: s.murajaah_pagi || '', murajaah_sore: s.murajaah_sore || '', murajaah_malam: s.murajaah_malam || '',
-    absen_pagi: s.absen_pagi || 0, absen_sore: s.absen_sore || 0, absen_malam: s.absen_malam || 0,
-    terisi: !!s.updated_at,
-  }));
+  if (kelompok) {
+    const akses = aksesKelompokSetoran(req.user, kelompok, tanggal, 'baca');
+    if (!akses.boleh) return gagal(res, 403, akses.alasan);
+  } else if (!req.user.peran.some((p) => PERAN_BEBAS_SETORAN.includes(p))) {
+    return gagal(res, 400, 'Pilih kelompok terlebih dahulu.');
+  }
   const config = getSesiConfig();
   const kalenderTersimpan = get('SELECT * FROM kalender_efektif WHERE tanggal=?', [tanggal]);
   const sesiOtomatis = sesiUntukTanggal(tanggal, config);
@@ -128,7 +154,57 @@ operasionalRouter.get('/setoran', asyncHandler((req, res) => {
     keterangan: null,
     sumber: 'otomatis',
   };
-  return sukses(res, { tanggal, kelompok: kelompok || null, kalender, config, santri });
+  const sesiAktif = Number(kalender.efektif) === 1
+    ? ['pagi', 'sore', 'malam'].filter((sesi) => Number(kalender[`sesi_${sesi}`]) === 1)
+    : [];
+
+  const santriMentah = all(
+    `SELECT s.nis, s.nama, s.kelas, s.kelompok_id, s.posisi_kini_k, s.posisi_awal_k,
+            GREATEST(0, COALESCE(s.posisi_kini_k, 0) - COALESCE((
+              SELECT SUM(sh2.ziyadah) FROM setoran_harian sh2
+               WHERE sh2.nis = s.nis AND sh2.tanggal >= ?
+            ), 0)) AS posisi_awal_hari,
+            k.jenis AS jenis_kelompok, k.program AS program_kelompok,
+            ${subqueryRollingTerbaru('s', 'posisi_sampai')} AS roling_posisi,
+            ${subqueryRollingTerbaru('s', 'tanggal')} AS roling_tanggal,
+            sh.hadir_pagi, sh.hadir_sore, sh.hadir_malam, sh.ziyadah, sh.ziyadah_pagi, sh.ziyadah_sore, sh.ziyadah_malam,
+            sh.murajaah, sh.murajaah_pagi, sh.murajaah_sore, sh.murajaah_malam, sh.absen_pagi, sh.absen_sore, sh.absen_malam,
+            sh.dicatat_oleh, sh.updated_at
+       FROM santri s
+       LEFT JOIN kelompok k ON k.id = s.kelompok_id
+       LEFT JOIN setoran_harian sh ON sh.nis = s.nis AND sh.tanggal = ?
+      WHERE s.status = 'Aktif' AND s.terhapus = 0 ${kelompok ? 'AND s.kelompok_id = ?' : ''}
+      ORDER BY s.nis`,
+    kelompok ? [tanggal, tanggal, kelompok] : [tanggal, tanggal]
+  );
+
+  // Acuan sesi Pagi: posisi hafalan pada awal hari. Nilai ini dihitung dari
+  // posisi terkini dikurangi ziyadah tanggal ini dan sesudahnya. Bila hari
+  // sebelumnya tidak memiliki hafalan baru (atau sesi terakhirnya belum
+  // dicatat), posisi tetap berasal dari data hafalan terakhir yang tersimpan
+  // sehingga tidak lagi berhenti pada "Belum tersedia".
+  //
+  // Rolling sepenuhnya berasal dari input Mursyid (tabel roling). Halaman
+  // Setoran hanya membaca satu nilai rolling terbaru per santri (lihat
+  // lib/rolling.js); tidak ada penulisan rolling dari sini.
+  const santri = santriMentah.map((s) => {
+    const posisiAwalHari = Math.max(0, Number(s.posisi_awal_hari || 0));
+    return {
+      ...s,
+      posisi_awal_hari: posisiAwalHari,
+      hafalan_lama: posisiAwalHari,
+      pagi_tersedia: posisiAwalHari > 0 ? 1 : 0,
+      roling_posisi: s.roling_posisi,
+      roling_tanggal: s.roling_tanggal,
+      hadir_pagi: s.hadir_pagi || 'H', hadir_sore: s.hadir_sore || 'H', hadir_malam: s.hadir_malam || 'H',
+      // Ziyadah 0 berarti tidak ada setoran; tampilan mengubahnya menjadi "-".
+      ziyadah: s.ziyadah ?? 0, ziyadah_pagi: s.ziyadah_pagi ?? 0, ziyadah_sore: s.ziyadah_sore ?? 0, ziyadah_malam: s.ziyadah_malam ?? 0,
+      murajaah: s.murajaah ?? '', murajaah_pagi: s.murajaah_pagi ?? '', murajaah_sore: s.murajaah_sore ?? '', murajaah_malam: s.murajaah_malam ?? '',
+      absen_pagi: s.absen_pagi || 0, absen_sore: s.absen_sore || 0, absen_malam: s.absen_malam || 0,
+      terisi: !!s.updated_at,
+    };
+  });
+  return sukses(res, { tanggal, kelompok: kelompok || null, kalender, config, sesi_aktif: sesiAktif, santri });
 }));
 
 /**
@@ -152,8 +228,8 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
   const soreAktif = hari ? Number(hari.sesi_sore) === 1 : sesiOtomatis.sore;
   if (!pagiAktif || !soreAktif) return gagal(res, 409, 'Simpan satu sesi pada satu waktu. Kalender tanggal ini tidak memiliki sesi pagi dan sore sekaligus.');
   if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
-  if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
-    return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
+  if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);
   if (b.alasan?.trim()) log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${kelompok_id}`, aksi: 'alasan_input', alasan: b.alasan, oleh: req.user.username });
@@ -164,17 +240,19 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
     return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
   const khotimin = kelompokKhotimin(get('SELECT jenis, program FROM kelompok WHERE id=?', [kelompok_id]));
   for (const e of entries) {
-    if (!get("SELECT nis FROM santri WHERE nis=? AND kelompok_id=? AND status='Aktif'", [e.nis, kelompok_id]))
+    const santri = get("SELECT nis, posisi_kini_k FROM santri WHERE nis=? AND kelompok_id=? AND status='Aktif'", [e.nis, kelompok_id]);
+    if (!santri)
       return gagal(res, 400, `Santri ${e.nis} tidak aktif di kelompok yang dipilih.`);
     if (!HADIR.includes(e.hadir_pagi ?? 'H') || !HADIR.includes(e.hadir_sore ?? 'H'))
       return gagal(res, 400, `Kode kehadiran tidak valid untuk NIS ${e.nis}.`)
-    const zi = khotimin ? 0 : Number(e.ziyadah || 0);
+    const ziMentah = String(e.ziyadah ?? '').trim();
+    const zi = khotimin || ziMentah === '' ? 0 : Number(ziMentah);
     if (!khotimin && zi > 0 && e.hadir_pagi !== 'H')
       return gagal(res, 400, `Ziyadah hanya boleh bila hadir pagi H (NIS ${e.nis}).`);
-    if (!khotimin && zi < 0) return gagal(res, 400, `Ziyadah tidak boleh negatif (NIS ${e.nis}).`);
+    if (!khotimin && (zi < 0 || !Number.isFinite(zi))) return gagal(res, 400, `Ziyadah tidak boleh negatif (NIS ${e.nis}).`);
     const mur = String(e.murajaah || '').trim();
-    if (mur && !/^\d{1,2}\.\d{2}\s*-\s*\d{1,2}\.\d{2}$/.test(mur))
-      return gagal(res, 400, `Format murajaah tidak valid untuk NIS ${e.nis}. Gunakan format Juz.Hal - Juz.Hal, contoh 1.01 - 1.05.`);
+    const murGalat = pesanRentangMurojaah(mur, Number(santri.posisi_kini_k || 0));
+    if (murGalat) return gagal(res, 400, `${murGalat} NIS ${e.nis}.`);
   }
   const atasNama = req.user.peran.includes('muhaffidh') ? req.user.nama : (b.dicatat_oleh || req.user.nama);
   const periodeId = midTerbukaUntukTanggal(tanggal)?.id || null;
@@ -184,7 +262,8 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(tanggal, nis) DO UPDATE SET periode_id=excluded.periode_id, hadir_pagi=excluded.hadir_pagi, hadir_sore=excluded.hadir_sore,
              ziyadah=excluded.ziyadah, murajaah=excluded.murajaah, dicatat_oleh=excluded.dicatat_oleh, updated_at=excluded.updated_at`,
-        [tanggal, periodeId, e.nis, kelompok_id, e.hadir_pagi || 'H', e.hadir_sore || 'H', khotimin ? 0 : Number(e.ziyadah || 0),
+        [tanggal, periodeId, e.nis, kelompok_id, e.hadir_pagi || 'H', e.hadir_sore || 'H',
+         khotimin || String(e.ziyadah ?? '').trim() === '' ? 0 : (Number(e.ziyadah) || 0),
          e.murajaah || null, atasNama, now(), now()]);
     }
     log({ tabel: 'setoran_harian', ref_id: `${tanggal}/${kelompok_id}`, aksi: 'simpan', detail: { jumlah: entries.length, oleh: atasNama }, oleh: req.user.username });
@@ -201,7 +280,8 @@ operasionalRouter.post('/setoran/satu', peran('muhaffidh', 'operator', 'sekretar
     return gagal(res, 400, 'Tanggal, NIS, kelompok, dan sesi (pagi/sore/malam) wajib diisi.');
   const pesanMid = pesanMidBelumDibuka(tanggal);
   if (pesanMid) return gagal(res, 409, pesanMid);
-  if (!get("SELECT nis FROM santri WHERE nis=? AND kelompok_id=? AND status='Aktif'", [nis, kelompok_id]))
+  const santriAktif = get("SELECT nis, posisi_kini_k FROM santri WHERE nis=? AND kelompok_id=? AND status='Aktif'", [nis, kelompok_id]);
+  if (!santriAktif)
     return gagal(res, 400, 'Santri aktif tidak ditemukan di kelompok yang dipilih.');
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
   if (belumDataAwal.length) return gagal(res, 409, `Lengkapi hafalan akhir dan roling awal untuk semua santri kelompok terlebih dahulu. Belum lengkap: ${belumDataAwal.slice(0, 5).map((s) => s.nis).join(', ')}.`);
@@ -214,17 +294,22 @@ operasionalRouter.post('/setoran/satu', peran('muhaffidh', 'operator', 'sekretar
     : sesiUntukTanggal(tanggal, getSesiConfig()).ids.includes(sesi);
   if (!sesiTerjadwal) return gagal(res, 409, `Sesi ${sesi} tidak ada pada tanggal ${tanggal} menurut kalender. Entri ditolak.`);
   if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
-  if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
-    return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
+  if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);
   const kodeHadir = ['H','A','I','S'].includes(hadir) ? hadir : 'H';
   const khotimin = kelompokKhotimin(get('SELECT jenis, program FROM kelompok WHERE id=?', [kelompok_id]));
-  const zi = khotimin ? 0 : Math.max(0, Number(ziyadah || 0));
+  // Ziyadah tidak wajib: kosong (atau 0) berarti tidak ada setoran dan ditampilkan "-".
+  const ziMentah = String(ziyadah ?? '').trim();
+  const ziNilai = ziMentah === '' ? null : Number(ziMentah);
+  if (!khotimin && ziNilai !== null && (!Number.isFinite(ziNilai) || ziNilai < 0 || !Number.isInteger(ziNilai)))
+    return gagal(res, 400, 'Ziyadah harus bilangan bulat 0 atau lebih.');
+  const zi = khotimin || ziNilai === null ? 0 : ziNilai;
   if (!khotimin && zi > 0 && kodeHadir !== 'H') return gagal(res, 400, `Ziyadah hanya boleh bila hadir ${sesi} H.`);
   const mur = String(murajaah || '').trim();
-  if (mur && !/^\d{1,2}\.\d{2}\s*-\s*\d{1,2}\.\d{2}$/.test(mur))
-    return gagal(res, 400, "Format murajaah harus seperti 1.01 - 1.05 (juz.halaman - juz.halaman).");
+  const murGalat = pesanRentangMurojaah(mur, Number(santriAktif.posisi_kini_k || 0));
+  if (murGalat) return gagal(res, 400, murGalat);
 
   const ada = get('SELECT * FROM setoran_harian WHERE tanggal=? AND nis=?', [tanggal, nis]);
   const sesiLain = (id) => ada?.[`hadir_${id}`] || 'H';
@@ -279,10 +364,8 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
   if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user, kelompok_id)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
-  if (get("SELECT id FROM alihan_kelompok WHERE kelompok_id=? AND status='Aktif' AND mulai<=? AND selesai>=?", [kelompok_id, tanggal, tanggal]))
-    return gagal(res, 409, 'Kelompok sedang dialihkan pada tanggal tersebut.');
-  if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
-    return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
+  if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
@@ -296,7 +379,8 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
     : sesiUntukTanggal(tanggal, config).ids.includes(sesi));
   if (!sesiAktif.length) return gagal(res, 409, `Tidak ada sesi aktif pada tanggal ${tanggal}.`);
 
-  const roster = all("SELECT nis FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [kelompok_id]);
+  const roster = all("SELECT nis, posisi_kini_k FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [kelompok_id]);
+  const posisiSantri = new Map(roster.map((student) => [String(student.nis), Number(student.posisi_kini_k || 0)]));
   const nisEntri = entries.map((entry) => String(entry.nis));
   if (new Set(nisEntri).size !== nisEntri.length || roster.length !== nisEntri.length || roster.some((student) => !nisEntri.includes(student.nis)))
     return gagal(res, 400, 'Daftar harus memuat setiap santri aktif kelompok tepat satu kali. Muat ulang data sebelum menyimpan.');
@@ -304,11 +388,13 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
     for (const sesi of sesiAktif) {
       const hadir = entry[`hadir_${sesi}`];
       if (!HADIR.includes(hadir)) return gagal(res, 400, `Pilih kehadiran sesi ${sesi} untuk NIS ${entry.nis}.`);
-      const zi = khotimin ? 0 : Number(entry[`ziyadah_${sesi}`] ?? 0);
+      const ziMentah = String(entry[`ziyadah_${sesi}`] ?? '').trim();
+      const zi = khotimin || ziMentah === '' ? 0 : Number(ziMentah);
       if (!khotimin && (!Number.isFinite(zi) || zi < 0)) return gagal(res, 400, `Ziyadah sesi ${sesi} harus berupa angka nol atau lebih untuk NIS ${entry.nis}.`);
       if (!khotimin && zi > 0 && hadir !== 'H') return gagal(res, 400, `Ziyadah sesi ${sesi} hanya boleh bila hadir H (NIS ${entry.nis}).`);
       const mur = String(entry[`murajaah_${sesi}`] || '').trim();
-      if (mur && !/^\d{1,2}\.\d{2}\s*-\s*\d{1,2}\.\d{2}$/.test(mur)) return gagal(res, 400, `Format murajaah sesi ${sesi} tidak valid untuk NIS ${entry.nis}.`);
+      const murGalat = pesanRentangMurojaah(mur, posisiSantri.get(String(entry.nis)));
+      if (murGalat) return gagal(res, 400, `${murGalat} Sesi ${sesi}, NIS ${entry.nis}.`);
     }
   }
 
@@ -360,26 +446,27 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
   if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user, kelompok_id)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
-  if (get("SELECT id FROM alihan_kelompok WHERE kelompok_id=? AND status='Aktif' AND mulai<=? AND selesai>=?", [kelompok_id, tanggal, tanggal]))
-    return gagal(res, 409, 'Kelompok sedang dialihkan pada tanggal tersebut.');
-  if (req.user.peran.includes('muhaffidh') && !get('SELECT id FROM kelompok WHERE id=? AND muhaffidh_id=?', [kelompok_id, req.user.orang_id]))
-    return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
+  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
+  if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
   if (belumDataAwal.length) return gagal(res, 409, `Lengkapi data awal semua santri dulu: ${belumDataAwal.slice(0, 5).map((s) => s.nis).join(', ')}.`);
   const khotimin = kelompokKhotimin(get('SELECT jenis, program FROM kelompok WHERE id=?', [kelompok_id]));
-  const roster = all("SELECT nis FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [kelompok_id]);
+  const roster = all("SELECT nis, posisi_kini_k FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [kelompok_id]);
+  const posisiSantri = new Map(roster.map((student) => [String(student.nis), Number(student.posisi_kini_k || 0)]));
   const nisEntri = entries.map((entry) => String(entry.nis));
   if (new Set(nisEntri).size !== nisEntri.length || roster.length !== nisEntri.length || roster.some((student) => !nisEntri.includes(student.nis)))
     return gagal(res, 400, 'Daftar harus memuat setiap santri aktif kelompok tepat satu kali. Muat ulang data sebelum menyimpan.');
   for (const entry of entries) {
     if (!HADIR.includes(entry.hadir)) return gagal(res, 400, `Pilih kehadiran untuk NIS ${entry.nis}.`);
-    const zi = khotimin ? 0 : Number(entry.ziyadah || 0);
+    const ziMentah = String(entry.ziyadah ?? '').trim();
+    const zi = khotimin || ziMentah === '' ? 0 : Number(ziMentah);
     if (!khotimin && (!Number.isFinite(zi) || zi < 0)) return gagal(res, 400, `Ziyadah harus berupa angka nol atau lebih untuk NIS ${entry.nis}.`);
     if (!khotimin && zi > 0 && entry.hadir !== 'H') return gagal(res, 400, `Ziyadah hanya boleh bila hadir sesi ${sesi} H (NIS ${entry.nis}).`);
     const mur = String(entry.murajaah || '').trim();
-    if (mur && !/^\d{1,2}\.\d{2}\s*-\s*\d{1,2}\.\d{2}$/.test(mur)) return gagal(res, 400, `Format murajaah tidak valid untuk NIS ${entry.nis}.`);
+    const murGalat = pesanRentangMurojaah(mur, posisiSantri.get(String(entry.nis)));
+    if (murGalat) return gagal(res, 400, `${murGalat} NIS ${entry.nis}.`);
   }
   const oleh = req.user.peran.includes('muhaffidh') ? req.user.nama : (b.dicatat_oleh || req.user.nama);
   const periodeId = midTerbukaUntukTanggal(tanggal)?.id || null;
@@ -423,6 +510,14 @@ operasionalRouter.get('/setoran/riwayat', asyncHandler((req, res) => {
 // ---------- Permintaan edit setoran masa lalu ----------
 const PERAN_PUTUS_EDIT = ['admin', 'super_admin'];
 
+/** Jangan bocorkan token sesi login ke klien. */
+function tanpaTokenSesi(rows) {
+  return rows.map((row) => {
+    const { dilihat_sesi, ...sisa } = row;
+    return sisa;
+  });
+}
+
 operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => {
   const admin = req.user.peran.some((p) => PERAN_PUTUS_EDIT.includes(p));
   const { tanggal, kelompok_id, status } = req.query;
@@ -437,13 +532,48 @@ operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => {
   if (kelompok_id) { sql += ' AND p.kelompok_id = ?'; params.push(kelompok_id); }
   if (status) { sql += ' AND p.status = ?'; params.push(status); }
   sql += ' ORDER BY p.id DESC LIMIT 200';
-  return sukses(res, all(sql, params));
+  const rows = all(sql, params);
+  if (admin) return sukses(res, tanpaTokenSesi(rows));
+
+  // Penandaan "sekali tampil" hanya dilakukan saat halaman Setoran meminta
+  // daftar notifikasi, agar permintaan tidak habis dibaca halaman lain.
+  if (String(req.query.notifikasi || '') !== '1') return sukses(res, tanpaTokenSesi(rows));
+
+  // Notifikasi hanya tampil sekali, pada sesi login pertama yang membukanya.
+  // Persetujuan edit melekat pada token sesi tersebut; sesi login berikutnya
+  // tidak melihat notifikasi lama dan tidak mendapat akses edit.
+  const token = String(req.user.sesi_token || '');
+  const tampil = [];
+  for (const row of rows) {
+    if (row.status === 'diajukan') { tampil.push(row); continue; }
+    if (row.status === 'disetujui') {
+      if (row.selesai_at) continue;
+      if (row.dilihat_sesi && row.dilihat_sesi !== token) continue;
+      if (!row.dilihat_sesi) {
+        run('UPDATE permintaan_edit_setoran SET dilihat_sesi=?, dilihat_at=? WHERE id=? AND dilihat_sesi IS NULL',
+          [token, now(), row.id]);
+        row.dilihat_sesi = token;
+      }
+      tampil.push(row);
+      continue;
+    }
+    if (row.status === 'ditolak') {
+      if (row.dilihat_sesi) continue;
+      run('UPDATE permintaan_edit_setoran SET dilihat_sesi=?, dilihat_at=? WHERE id=? AND dilihat_sesi IS NULL',
+        [token, now(), row.id]);
+      row.dilihat_sesi = token;
+      tampil.push(row);
+    }
+  }
+  return sukses(res, tanpaTokenSesi(tampil));
 }));
 
 operasionalRouter.post('/permintaan-edit', peran('muhaffidh'), asyncHandler((req, res) => {
   const b = body(req);
   const tanggal = String(b.tanggal || '').trim();
   const kelompokId = String(b.kelompok_id || '').trim();
+  const sesiMentah = String(b.sesi || '').trim();
+  const sesi = ['pagi', 'sore', 'malam'].includes(sesiMentah) ? sesiMentah : null;
   const alasan = String(b.alasan || '').trim();
   if (!tanggal || !kelompokId || !alasan)
     return gagal(res, 400, 'Tanggal, kelompok, dan alasan pengajuan wajib diisi.');
@@ -455,13 +585,13 @@ operasionalRouter.post('/permintaan-edit', peran('muhaffidh'), asyncHandler((req
   const menunggu = get(`SELECT id FROM permintaan_edit_setoran
                         WHERE tanggal=? AND kelompok_id=? AND status='diajukan'`, [tanggal, kelompokId]);
   if (menunggu) return gagal(res, 409, 'Permintaan edit untuk tanggal dan kelompok ini masih menunggu persetujuan admin.');
-  const disetujui = persetujuanEditAktif(tanggal, kelompokId);
-  if (disetujui) return sukses(res, disetujui, `Edit tanggal ${tanggal} sudah disetujui admin.`);
+  const disetujui = persetujuanEditAktif(tanggal, kelompokId, req.user);
+  if (disetujui) return sukses(res, tanpaTokenSesi([disetujui])[0], `Edit tanggal ${tanggal} sudah disetujui admin.`);
   const id = run(`INSERT INTO permintaan_edit_setoran
-      (tanggal, kelompok_id, alasan, diajukan_oleh, diajukan_username, status, created_at)
-      VALUES (?, ?, ?, ?, ?, 'diajukan', ?)`,
-    [tanggal, kelompokId, alasan, req.user.nama, req.user.username, now()]).lastInsertRowid;
-  log({ tabel: 'permintaan_edit_setoran', ref_id: String(id), aksi: 'ajukan', alasan, detail: { tanggal, kelompok_id: kelompokId }, oleh: req.user.username });
+      (tanggal, kelompok_id, sesi, alasan, diajukan_oleh, diajukan_username, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'diajukan', ?)`,
+    [tanggal, kelompokId, sesi, alasan, req.user.nama, req.user.username, now()]).lastInsertRowid;
+  log({ tabel: 'permintaan_edit_setoran', ref_id: String(id), aksi: 'ajukan', alasan, detail: { tanggal, kelompok_id: kelompokId, sesi }, oleh: req.user.username });
   return sukses(res, get('SELECT * FROM permintaan_edit_setoran WHERE id=?', [Number(id)]), 'Permintaan edit diajukan; menunggu persetujuan admin.');
 }));
 
@@ -471,7 +601,10 @@ operasionalRouter.post('/permintaan-edit/:id/setujui', peran('admin', 'super_adm
   if (p.status !== 'diajukan') return gagal(res, 400, 'Permintaan edit sudah diproses.');
   if (String(p.diajukan_username || '') === String(req.user.username))
     return gagal(res, 403, 'Persetujuan edit harus dilakukan oleh admin lain.');
-  run("UPDATE permintaan_edit_setoran SET status='disetujui', diputuskan_oleh=?, diputuskan_at=? WHERE id=?",
+  run(`UPDATE permintaan_edit_setoran
+       SET status='disetujui', diputuskan_oleh=?, diputuskan_at=?,
+           dilihat_sesi=NULL, dilihat_at=NULL, dibuka_at=NULL, selesai_at=NULL
+       WHERE id=?`,
     [req.user.nama, now(), p.id]);
   log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'setujui', oleh: req.user.username });
   return sukses(res, null, 'Permintaan edit disetujui. Muhaffidh dapat memperbarui setoran pada tanggal tersebut.');
@@ -483,10 +616,48 @@ operasionalRouter.post('/permintaan-edit/:id/tolak', peran('admin', 'super_admin
   if (p.status !== 'diajukan') return gagal(res, 400, 'Permintaan edit sudah diproses.');
   const catatan = String(body(req).catatan || body(req).alasan || '').trim();
   if (!catatan) return gagal(res, 400, 'Alasan penolakan wajib diisi.');
-  run("UPDATE permintaan_edit_setoran SET status='ditolak', catatan=?, diputuskan_oleh=?, diputuskan_at=? WHERE id=?",
+  run(`UPDATE permintaan_edit_setoran
+       SET status='ditolak', catatan=?, diputuskan_oleh=?, diputuskan_at=?,
+           dilihat_sesi=NULL, dilihat_at=NULL, dibuka_at=NULL, selesai_at=NULL
+       WHERE id=?`,
     [catatan, req.user.nama, now(), p.id]);
   log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'tolak', alasan: catatan, oleh: req.user.username });
   return sukses(res, null, 'Permintaan edit ditolak.');
+}));
+
+/** Tandai notifikasi persetujuan sudah dibuka (tombol Edit ditekan). */
+operasionalRouter.post('/permintaan-edit/:id/buka', peran('muhaffidh'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_setoran WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan edit tidak ditemukan.');
+  if (String(p.diajukan_username || '') !== String(req.user.username))
+    return gagal(res, 403, 'Permintaan edit ini bukan milik Anda.');
+  if (p.status !== 'disetujui') return gagal(res, 400, 'Permintaan edit belum disetujui.');
+  if (p.selesai_at) return gagal(res, 400, 'Masa edit sudah selesai.');
+  if (String(p.dilihat_sesi || '') !== String(req.user.sesi_token || ''))
+    return gagal(res, 403, 'Izin edit hanya berlaku pada sesi login saat notifikasi dibuka.');
+  if (!p.dibuka_at) {
+    run('UPDATE permintaan_edit_setoran SET dibuka_at=? WHERE id=?', [now(), p.id]);
+    log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'buka_edit', oleh: req.user.username });
+  }
+  return sukses(res, null, 'Mode edit dibuka.');
+}));
+
+/** Selesaikan masa edit sehingga akses edit ditutup. */
+operasionalRouter.post('/permintaan-edit/:id/selesai', peran('muhaffidh'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_setoran WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan edit tidak ditemukan.');
+  if (String(p.diajukan_username || '') !== String(req.user.username))
+    return gagal(res, 403, 'Permintaan edit ini bukan milik Anda.');
+  if (p.status !== 'disetujui') return gagal(res, 400, 'Hanya persetujuan edit yang dapat diselesaikan.');
+  if (p.selesai_at) return sukses(res, null, 'Edit sudah diselesaikan.');
+  if (String(p.dilihat_sesi || '') !== String(req.user.sesi_token || ''))
+    return gagal(res, 403, 'Izin edit hanya berlaku pada sesi login saat notifikasi dibuka.');
+  const waktu = now();
+  run(`UPDATE permintaan_edit_setoran
+       SET selesai_at=?, dibuka_at=COALESCE(dibuka_at, ?), digunakan_at=COALESCE(digunakan_at, ?)
+       WHERE id=?`, [waktu, waktu, waktu, p.id]);
+  log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'selesai_edit', oleh: req.user.username });
+  return sukses(res, null, 'Edit selesai. Akses edit ditutup.');
 }));
 
 // ---------- Roling ----------
@@ -679,7 +850,10 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
     "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='I' THEN 1 ELSE 0 END),0) AS hadir_i,",
     "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='S' THEN 1 ELSE 0 END),0)",
     "         + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='S' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='S' THEN 1 ELSE 0 END),0) AS hadir_s",
+    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='S' THEN 1 ELSE 0 END),0) AS hadir_s,",
+    "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND COALESCE(sh.ziyadah_pagi,0)=0 THEN 1 ELSE 0 END),0)",
+    "         + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND COALESCE(sh.ziyadah_sore,0)=0 THEN 1 ELSE 0 END),0)",
+    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND COALESCE(sh.ziyadah_malam,0)=0 THEN 1 ELSE 0 END),0) AS sesi_tanpa_ziyadah",
     "  FROM santri s",
     "  LEFT JOIN kelompok k ON k.id = s.kelompok_id",
     "  LEFT JOIN orang o ON o.id = k.muhaffidh_id",
@@ -694,7 +868,14 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
   const santri = rows.map((row) => {
     const target = targetZiyadah(row.program);
     const total = Number(row.total_ziyadah || 0);
-    return { ...row, total_ziyadah: total, target_ziyadah: target, tercapai: total >= target, kurang: Math.max(0, target - total) };
+    return {
+      ...row,
+      total_ziyadah: total,
+      target_ziyadah: target,
+      tercapai: total >= target,
+      kurang: Math.max(0, target - total),
+      sesi_tanpa_ziyadah: Number(row.sesi_tanpa_ziyadah || 0),
+    };
   });
   const tidakTercapai = santri.filter((row) => !row.tercapai);
   return sukses(res, {

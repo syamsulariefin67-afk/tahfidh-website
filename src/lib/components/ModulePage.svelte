@@ -43,7 +43,7 @@
 {:else if module === 'setoran'}
 	<SetoranPage {user} />
 {:else if module === 'pantau'}
-	<PantauPage />
+	<PantauPage {user} />
 {:else if module === 'roling'}
 	<RolingPage {user} />
 {:else if ['rekap', 'koreksi'].includes(module)}

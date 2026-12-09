@@ -122,6 +122,11 @@ export function migrasi() {
 		pastikanKolom('setoran_harian', 'ziyadah_malam', 'INT NOT NULL DEFAULT 0');
 		pastikanKolom('setoran_harian', 'murajaah_malam', 'TEXT NULL');
 		pastikanKolom('setoran_harian', 'absen_malam', 'TINYINT NOT NULL DEFAULT 0');
+		pastikanKolom('permintaan_edit_setoran', 'sesi', 'VARCHAR(16) NULL');
+		pastikanKolom('permintaan_edit_setoran', 'dilihat_sesi', 'VARCHAR(64) NULL');
+		pastikanKolom('permintaan_edit_setoran', 'dilihat_at', 'VARCHAR(40) NULL');
+		pastikanKolom('permintaan_edit_setoran', 'dibuka_at', 'VARCHAR(40) NULL');
+		pastikanKolom('permintaan_edit_setoran', 'selesai_at', 'VARCHAR(40) NULL');
 		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('koreksi_posisi', 'periode_id', 'VARCHAR(32) NULL');

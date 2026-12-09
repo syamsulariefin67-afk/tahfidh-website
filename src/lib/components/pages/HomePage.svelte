@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { formatTanggal, formatTanggalSingkat } from '#lib/tanggal.js';
 	let { user } = $props();
 	let summary = $state<any>(null);
+	let pendingApprovals = $state<any[]>([]);
 	let errorMessage = $state('');
 	let loading = $state(true);
+	const canApprove = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
 	const shortcuts = [
 		{ name: 'Pengguna', description: 'Asatidz, Staf, Santri, dan Kelompok', href: '/app/pengguna', icon: '◍' },
 		{ name: 'Kalender Pendidikan', description: 'Tahun ajaran, Mid, dan hari efektif', href: '/app/tahun', icon: '▤' },
@@ -21,6 +24,10 @@
 				api('/orang'), api('/periode'), api('/uhq').catch(() => [])
 			]);
 			const counts = Object.fromEntries(diagnosis.tabel.map((table: any) => [table.tabel, table.jumlah]));
+			if (canApprove) {
+				const requests = await api('/operasional/permintaan-edit').catch(() => []);
+				pendingApprovals = (Array.isArray(requests) ? requests : []).filter((row: any) => row.status === 'diajukan');
+			}
 			summary = {
 				students: students.length,
 				activeStudents: students.filter((student: any) => student.status === 'Aktif').length,
@@ -71,6 +78,36 @@
 	</div>
 </section>
 
+{#if canApprove}
+	<section class="home-card approval-card" class:has-pending={pendingApprovals.length > 0}>
+		<div class="approval-head">
+			<div>
+				<h3>Persetujuan edit setoran</h3>
+				{#if pendingApprovals.length}
+					<p class="approval-lead"><strong>{pendingApprovals.length} permintaan</strong> menunggu persetujuan Anda.</p>
+				{:else}
+					<p class="approval-lead">Tidak ada permintaan edit yang menunggu.</p>
+				{/if}
+			</div>
+			<a href="/app/pantau" class="approval-manage">Kelola di Pantau Input →</a>
+		</div>
+		{#if pendingApprovals.length}
+			<div class="approval-messages">
+				{#each pendingApprovals as row}
+					<a href="/app/pantau" class="approval-message">
+						<span class="approval-dot" aria-hidden="true">!</span>
+						<span class="approval-message-copy">
+							<strong>{row.nama_kelompok || row.kode_kelompok || '—'} · {formatTanggal(row.tanggal)}</strong>
+							<small>{row.diajukan_oleh || '—'} mengajukan: {row.alasan}</small>
+						</span>
+						<span class="approval-since">{formatTanggalSingkat(row.created_at)}</span>
+					</a>
+				{/each}
+			</div>
+		{/if}
+	</section>
+{/if}
+
 {#if errorMessage}<p role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{errorMessage}</p>{/if}
 <section class="stats">
 	{#each cards as item}
@@ -112,5 +149,20 @@
 	.shortcut strong { display:block; font-size:12.5px; font-weight:600; }
 	.shortcut small { display:block; color:#7b8a81; font-size:10.5px; }
 	.about { color:#7b8a81; font-size:12px; }
+	.approval-card { border-color:#f0d3a4; background:#fffdf7; }
+	.approval-card.has-pending { box-shadow:0 2px 10px rgb(138 90 18 / .08); }
+	.approval-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+	.approval-lead { margin:0; color:#7b8a81; font-size:12px; }
+	.approval-lead strong { color:#8a5a12; }
+	.approval-manage { flex-shrink:0; border:1px solid #f0d3a4; border-radius:8px; background:#fff; padding:6px 10px; font-size:11.5px; font-weight:650; color:#8a5a12; text-decoration:none; }
+	.approval-manage:hover { background:#fdf6e7; }
+	.approval-messages { display:grid; gap:6px; margin-top:10px; max-height:190px; overflow:auto; }
+	.approval-message { display:flex; align-items:flex-start; gap:9px; padding:8px 10px; border:1px solid #f0e0bf; border-radius:9px; background:#fff; color:var(--color-ink); text-decoration:none; }
+	.approval-message:hover { background:#fff9ee; }
+	.approval-dot { display:grid; place-items:center; width:20px; height:20px; flex-shrink:0; border-radius:50%; background:#f7e2b8; color:#8a5a12; font-size:11px; font-weight:800; }
+	.approval-message-copy { min-width:0; flex:1; }
+	.approval-message-copy strong { display:block; font-size:12px; font-weight:650; }
+	.approval-message-copy small { display:block; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#7b8a81; font-size:10.5px; }
+	.approval-since { flex-shrink:0; color:#9a8a70; font-size:10px; }
 	@media (max-width:767px) { .stats { grid-template-columns:repeat(2,1fr); gap:8px; } .home-card { padding:14px; } }
 </style>

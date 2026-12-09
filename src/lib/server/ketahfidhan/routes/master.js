@@ -459,7 +459,7 @@ masterRouter.post('/kelompok/bubarkan/:id', peran('super_admin'), asyncHandler((
   return sukses(res, { dipindah }, 'Kelompok dibubarkan.');
 }));
 
-masterRouter.post('/kelompok/alihkan/:id', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
+masterRouter.post('/kelompok/alihkan/:id', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
   const k = get('SELECT * FROM kelompok WHERE id=? AND terhapus=0', [req.params.id]);
   if (!k) return gagal(res, 404, 'Kelompok tidak ditemukan.');
   const b = body(req);
@@ -487,7 +487,7 @@ masterRouter.get('/alihan', asyncHandler((req, res) => {
   return sukses(res, all(`SELECT a.*, k.nomor, o.nama AS nama_penerima FROM alihan_kelompok a
                             JOIN kelompok k ON k.id=a.kelompok_id LEFT JOIN orang o ON o.id=a.penerima_id ORDER BY a.created_at DESC`));
 }));
-masterRouter.post('/alihan/:id/akhiri', peran('admin', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
+masterRouter.post('/alihan/:id/akhiri', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
   run("UPDATE alihan_kelompok SET status='Selesai' WHERE id=?", [req.params.id]);
   return sukses(res, null, 'Alihan diakhiri.');
 }));
