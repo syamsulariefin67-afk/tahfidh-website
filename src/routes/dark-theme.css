@@ -160,10 +160,6 @@ html[data-tema='gelap'] .halaman table th {
 	background: linear-gradient(180deg, #1a2b22, #17251d) !important;
 }
 
-html[data-tema='gelap'] .halaman table tbody tr[data-baris-kosong] td {
-	border-bottom-color: #22352a !important;
-}
-
 html[data-tema='gelap'] .halaman [data-paginasi] {
 	background: linear-gradient(180deg, #101c16, #122018) !important;
 }

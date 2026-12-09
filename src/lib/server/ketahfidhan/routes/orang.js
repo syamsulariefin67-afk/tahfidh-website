@@ -18,9 +18,7 @@ const labelPeran = {
   operator: 'Operator', super_admin: 'Super Admin',
 };
 
-function denganPeran(baris) {
-  const peranOrang = (all('SELECT peran_kode FROM orang_peran WHERE orang_id = ? ORDER BY peran_kode', [baris.id])).map((x) => x.peran_kode);
-  const akun = get('SELECT id, username, locked, must_change_password, failed_attempts, sistem, sandi_terlihat FROM akun WHERE orang_id = ?', [baris.id]);
+function bentukOrang(baris, peranOrang, akun) {
   return {
     ...baris, peran: peranOrang, akun,
     sandiAwal: !!akun?.must_change_password,
@@ -30,8 +28,25 @@ function denganPeran(baris) {
   };
 }
 
+function denganPeran(baris) {
+  const peranOrang = (all('SELECT peran_kode FROM orang_peran WHERE orang_id = ? ORDER BY peran_kode', [baris.id])).map((x) => x.peran_kode);
+  const akun = get('SELECT id, username, locked, must_change_password, failed_attempts, sistem, sandi_terlihat FROM akun WHERE orang_id = ?', [baris.id]);
+  return bentukOrang(baris, peranOrang, akun);
+}
+
+/** Muat seluruh orang sekaligus dengan 3 query, bukan 2 query per orang. */
 function semuaOrang() {
-  return all('SELECT * FROM orang ORDER BY id').map(denganPeran);
+  const baris = all('SELECT * FROM orang ORDER BY id');
+  const petaPeran = new Map();
+  for (const r of all('SELECT orang_id, peran_kode FROM orang_peran ORDER BY peran_kode')) {
+    if (!petaPeran.has(r.orang_id)) petaPeran.set(r.orang_id, []);
+    petaPeran.get(r.orang_id).push(r.peran_kode);
+  }
+  const petaAkun = new Map(
+    all('SELECT id, orang_id, username, locked, must_change_password, failed_attempts, sistem, sandi_terlihat FROM akun')
+      .map((a) => [a.orang_id, a])
+  );
+  return baris.map((o) => bentukOrang(o, petaPeran.get(o.id) || [], petaAkun.get(o.id)));
 }
 
 /** Daftar untuk layar Pengguna: akun sistem (super admin/admin/sekretaris) disembunyikan. */
@@ -40,14 +55,14 @@ function orangTerlihat() {
 }
 
 /** Aturan peran: yang memegang peran eksklusif harus Aktif; Super Admin tidak boleh digabung. */
-function validasiPeranBaru(peranBaru, orangId, status = 'Aktif') {
+function validasiPeranBaru(peranBaru, orangId, status = 'Aktif', snapshot = null) {
   if (!Array.isArray(peranBaru)) return 'Peran harus berupa daftar.';
   const asing = peranBaru.filter((p) => !SEMUA_PERAN.includes(p));
   if (asing.length) return `Peran tidak dikenal: ${asing.map((p) => labelPeran[p] || p).join(', ')}.`;
   if (!peranBaru.length) return 'Pilih minimal satu peran.';
   const err = validasiPeran([], peranBaru);
   if (err) return err;
-  const daftar = semuaOrang();
+  const daftar = snapshot || semuaOrang();
   for (const p of ['admin', 'super_admin', 'mudir_aam', 'mudir_ketahfidhan']) {
     if (!peranBaru.includes(p)) continue;
     const penduduk = daftar.filter((o) => o.id !== orangId && o.peran.includes(p));
@@ -59,11 +74,12 @@ function validasiPeranBaru(peranBaru, orangId, status = 'Aktif') {
   return null;
 }
 
-function buatAkun(orangId, nama) {
-  const dipakai = new Set((all('SELECT username FROM akun')).map((a) => a.username));
-  const username = usernameDariNama(nama, dipakai);
+function buatAkun(orangId, nama, { dipakai, hash } = {}) {
+  const digunakan = dipakai || new Set((all('SELECT username FROM akun')).map((a) => a.username));
+  const username = usernameDariNama(nama, digunakan);
   run(`INSERT INTO akun (orang_id, username, password_hash, sandi_terlihat, must_change_password, created_at, updated_at)
-       VALUES (?, ?, ?, 'password123', 1, ?, ?)`, [orangId, username, sandiAwalHash(), now(), now()]);
+       VALUES (?, ?, ?, 'password123', 1, ?, ?)`, [orangId, username, hash || sandiAwalHash(), now(), now()]);
+  digunakan.add(username);
   return username;
 }
 
@@ -113,6 +129,60 @@ orangRouter.get('/:id', asyncHandler((req, res) => {
   const baris = get('SELECT * FROM orang WHERE id = ?', [req.params.id]);
   if (!baris) return gagal(res, 404, 'Orang tidak ditemukan.');
   return sukses(res, denganPeran(baris));
+}));
+
+/** Alasan orang tidak boleh dihapus karena masih dirujuk data operasional atau akun sistem. */
+function alasanTidakDapatDihapus(id, user) {
+  if (id === user.orang_id) return 'akun yang sedang dipakai';
+  const akun = get('SELECT sistem FROM akun WHERE orang_id = ?', [id]);
+  if (akun?.sistem) return 'akun sistem';
+  if (get('SELECT 1 AS ada FROM kelompok WHERE muhaffidh_id = ? OR mursyid_id = ? LIMIT 1', [id, id]))
+    return 'masih terhubung dengan kelompok';
+  if (get('SELECT 1 AS ada FROM santri WHERE mursyid_id = ? LIMIT 1', [id]))
+    return 'masih menjadi mursyid santri';
+  if (get('SELECT 1 AS ada FROM roling WHERE mursyid_id = ? LIMIT 1', [id]))
+    return 'memiliki riwayat roling';
+  if (get('SELECT 1 AS ada FROM alihan_kelompok WHERE penerima_id = ? LIMIT 1', [id]))
+    return 'tercatat pada alihan kelompok';
+  if (get('SELECT 1 AS ada FROM uhq_kelompok WHERE penguji_id = ? LIMIT 1', [id]))
+    return 'menjadi penguji UHQ';
+  return null;
+}
+
+/**
+ * Hapus pengguna (orang + akun). Akun sistem, akun yang sedang login, dan orang
+ * yang masih dirujuk kelompok/roling/alihan/UHQ dilewati agar data operasional aman.
+ */
+orangRouter.post('/hapus', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  const semua = b.mode === 'semua';
+  let ids = Array.isArray(b.ids)
+    ? [...new Set(b.ids.map((id) => String(id || '')).filter(Boolean))]
+    : [];
+  if (semua) ids = orangTerlihat().map((orang) => orang.id);
+  if (!ids.length) return gagal(res, 400, 'Tidak ada pengguna yang dipilih untuk dihapus.');
+  const dilewati = [];
+  let dihapus = 0;
+  transaksi(() => {
+    for (const id of ids) {
+      const orang = get('SELECT nama FROM orang WHERE id = ?', [id]);
+      if (!orang) continue;
+      const alasan = alasanTidakDapatDihapus(id, req.user);
+      if (alasan) {
+        dilewati.push({ id, nama: orang.nama, alasan });
+        continue;
+      }
+      run('DELETE FROM akun WHERE orang_id = ?', [id]);
+      run('DELETE FROM orang_peran WHERE orang_id = ?', [id]);
+      run('DELETE FROM orang WHERE id = ?', [id]);
+      dihapus++;
+    }
+    log({ tabel: 'orang', aksi: semua ? 'hapus_semua' : 'hapus', detail: { jumlah: dihapus, dilewati }, oleh: req.user.username });
+  });
+  const pesan = dilewati.length
+    ? `${dihapus} pengguna dihapus. ${dilewati.length} dilewati karena masih terhubung data lain.`
+    : `${dihapus} pengguna berhasil dihapus.`;
+  return sukses(res, { dihapus, dilewati }, pesan);
 }));
 
 orangRouter.post('/', peran('admin', 'super_admin'), asyncHandler((req, res) => {
@@ -171,6 +241,8 @@ orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, re
   if (t.ix.nama < 0) return gagal(res, 400, kolomHilang(t, ['nama']));
   if (t.ix.peran < 0) return gagal(res, 400, kolomHilang(t, ['peran']));
   const seen = {};
+  const snapshotOrang = semuaOrang();
+  const idTerdaffar = new Set(snapshotOrang.map((o) => o.id));
   const hasil = barisKeObjek(t).map((r) => {
     const peranMentah = parsePeran(r.peran);
     const tidakDikenal = peranMentah.filter((p) => typeof p === 'object');
@@ -189,9 +261,9 @@ orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, re
     if (!['Aktif', 'Nonaktif'].includes(item.status)) item.errors.push(`Status "${item.status}" tidak dikenal. Pilih: Aktif, Nonaktif.`);
     if (item.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.email)) item.errors.push('Format email tidak valid.');
     if (!item.errors.length) {
-      const e = validasiPeranBaru(item.peran, item.id || null, item.status);
+      const e = validasiPeranBaru(item.peran, item.id || null, item.status, snapshotOrang);
       if (e) item.errors.push(e);
-      else item.action = get('SELECT id FROM orang WHERE id=?', [item.id]) ? 'upd' : 'new';
+      else item.action = idTerdaffar.has(item.id) ? 'upd' : 'new';
     }
     return item;
   });
@@ -206,6 +278,8 @@ orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, re
   const valid = hasil.filter((x) => !x.errors.length);
   const dibuat = [];
   if (simpan) {
+    const dipakaiUsername = new Set((all('SELECT username FROM akun')).map((a) => a.username));
+    const hashAwal = sandiAwalHash();
     transaksi(() => {
       for (const item of valid) {
         if (item.action === 'upd') {
@@ -217,8 +291,8 @@ orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, re
           run('INSERT INTO orang (id,nama,email,telepon,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
             [item.id, item.nama, item.email || null, item.telepon || null, item.status, now(), now()]);
           for (const p of item.peran) run('INSERT INTO orang_peran (orang_id,peran_kode) VALUES (?,?)', [item.id, p]);
-          buatAkun(item.id, item.nama);
-          dibuat.push({ id: item.id, nama: item.nama, username: (get('SELECT username FROM akun WHERE orang_id=?', [item.id])).username, sandi: 'password123' });
+          const username = buatAkun(item.id, item.nama, { dipakai: dipakaiUsername, hash: hashAwal });
+          dibuat.push({ id: item.id, nama: item.nama, username, sandi: 'password123' });
         }
         log({ tabel: 'orang', ref_id: item.id, aksi: 'impor', oleh: req.user.username });
       }
@@ -229,6 +303,13 @@ orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, re
     baru: valid.filter((x) => x.action === 'new').length,
     diperbarui: valid.filter((x) => x.action === 'upd').length,
     baris: hasil.map((x) => ({ ...x, errors: [...new Set(x.errors)] })), kredensial: dibuat, disimpan: simpan,
+    errorCsv: '\uFEFF' + keCsv([
+      ['Baris', 'NIA', 'Nama', 'Peran', 'Status', 'Email', 'Telepon', 'Galat'],
+      ...hasil.filter((x) => x.errors.length).map((x) => [
+        x.baris, x.id, x.nama, (x.peran || []).join(', '), x.status,
+        x.email || '', x.telepon || '', [...new Set(x.errors)].join(' | '),
+      ]),
+    ]),
   });
 }));
 

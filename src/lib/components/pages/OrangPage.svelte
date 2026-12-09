@@ -4,6 +4,7 @@
 	import ImportData from './ImportData.svelte';
 	import Button from '../ui/Button.svelte';
 	import SearchField from '../ui/SearchField.svelte';
+	import KonfirmasiHapus from '../ui/KonfirmasiHapus.svelte';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { user, initialGroup, judul = '' }: { user: any; initialGroup: string; judul?: string } = $props();
 	let group = $state(initialGroup);
@@ -18,6 +19,7 @@
 	let credentials = $state<any[]>([]);
 	let exportData = $state<any>(null);
 	let importOpen = $state(false);
+	let hapusOpen = $state(false);
 	let error = $state('');
 	let notice = $state('');
 	let loading = $state(true);
@@ -64,7 +66,24 @@
 			form = null; notice = baru === 'Nonaktif' ? 'Pengguna dinonaktifkan.' : 'Pengguna diaktifkan kembali.'; await load();
 		} catch (e) { error = e instanceof Error ? e.message : 'Status pengguna gagal diubah.'; }
 	}
-	async function clearAll() { if (!confirm('Kosongkan SELURUH data aplikasi? Tindakan ini tidak bisa dibatalkan.')) return; try { await api('/master/kosongkan', { method: 'POST', body: {} }); notice = 'Semua data dikosongkan.'; await load(); } catch (e) { error = e instanceof Error ? e.message : 'Data gagal dikosongkan.'; } }
+	async function hapusData(mode: 'semua' | 'tampil') {
+		const daftar = displayed;
+		if (mode === 'tampil' && !daftar.length) throw new Error('Tidak ada pengguna yang tampil untuk dihapus.');
+		error = '';
+		notice = '';
+		const result = await api('/orang/hapus', {
+			method: 'POST',
+			body: mode === 'semua' ? { mode: 'semua' } : { mode: 'tampil', ids: daftar.map((row) => row.id) }
+		});
+		hapusOpen = false;
+		await load();
+		const lewatContoh = (result.dilewati || []).slice(0, 5).map((item: any) => `${item.nama} (${item.alasan})`).join('; ');
+		const dilewati = result.dilewati?.length
+			? ` ${result.dilewati.length} pengguna dilewati${lewatContoh ? `: ${lewatContoh}${result.dilewati.length > 5 ? ', …' : ''}` : ''}.`
+			: '';
+		if (!result.dihapus && dilewati) error = `Tidak ada pengguna yang dapat dihapus.${dilewati}`;
+		else notice = `${result.dihapus} pengguna berhasil dihapus.${dilewati}`;
+	}
 	async function exportAccounts() { try { exportData = await api('/orang/ekspor/akun'); } catch (e) { error = e instanceof Error ? e.message : 'Ekspor gagal.'; } }
 	async function copy(text: string) { try { await navigator.clipboard.writeText(text); notice = 'Disalin ke papan klip.'; } catch { error = 'Gagal menyalin. Pilih teks manual.'; } }
 	function toggleRole(role: string, checked: boolean) { form.peran = checked ? [...form.peran, role] : form.peran.filter((item: string) => item !== role); }
@@ -72,7 +91,7 @@
 </script>
 
 <div class="people-page">
-	<div class="heading"><div><h2>{judul || (group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK')}</h2><p>Satu orang, satu NIA, satu akun. NIA berasal dari data induk dan tidak dibuat otomatis oleh sistem.</p></div><div class="actions"><Button variant="secondary" size="sm" onclick={() => importOpen = true}>Impor</Button><Button variant="secondary" size="sm" onclick={exportAccounts}>Ekspor akun</Button>{#if admin}<Button size="sm" onclick={() => form = { id: '', _edit: false, nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</Button><button class="danger" onclick={clearAll}>Kosongkan</button>{/if}</div></div>
+	<div class="heading"><div><h2>{judul || (group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK')}</h2><p>Satu orang, satu NIA, satu akun. NIA berasal dari data induk dan tidak dibuat otomatis oleh sistem.</p></div><div class="actions"><Button variant="secondary" size="sm" onclick={() => importOpen = true}>Impor</Button><Button variant="secondary" size="sm" onclick={exportAccounts}>Ekspor</Button>{#if admin}{#if group === 'pengguna'}<button class="danger" onclick={() => { hapusOpen = true; error = ''; notice = ''; }}>Hapus data</button>{/if}<Button size="sm" onclick={() => form = { id: '', _edit: false, nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</Button>{/if}</div></div>
 	{#if error}<div class="message error" role="alert">{error} <button class="close-message" onclick={() => error = ''}>×</button></div>{/if}{#if notice}<div class="message info" role="status">{notice}<button class="close-message" onclick={() => notice = ''}>×</button></div>{/if}
 	<div class="stats">{#each stats as [value, label]}<div class="stat"><div class="stat-label">{label}</div><div class="stat-value">{value}</div></div>{/each}</div>
 	{#if group !== 'pengguna'}<div class="tabs"><button class:active={group === 'asatidz'} onclick={() => changeGroup('asatidz')}>Asatidz</button><button class:active={group === 'staf'} onclick={() => changeGroup('staf')}>Staf BMTK</button></div>{/if}
@@ -87,11 +106,22 @@
 			<SearchField bind:value={query} ariaLabel="Cari nama, NIA, atau username" placeholder="Cari nama, NIA, atau username…" oninput={resetHalaman} />
 		</div>
 		<div class="table-scroll" use:paginasiDinamis={{ onSize: aturPageSize, data: displayed.length }}><table class:penuh={pageRows.length >= pageSize}><thead><tr><th>NIA</th><th>Nama</th><th>Peran</th><th>Status</th><th>Kontak</th><th>Akun</th><th>Aksi</th></tr></thead><tbody>
-			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>{row.akun?.username || '—'}</strong><span>Sandi: {row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Ubah</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
+			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>{row.akun?.username || '—'}</strong><span>Sandi: {row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
 		</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-3 py-2 text-xs"><span class="muted">Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0} - {Math.min(page * pageSize, displayed.length)} dari {displayed.length}</span><div class="actions"><button class="secondary small" disabled={page <= 1} onclick={() => page--}>Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span><button class="secondary small" disabled={page >= pageCount} onclick={() => page++}>Berikutnya</button></div></div>
 	</div>
 </div>
-{#if importOpen}<ImportData jenis="orang" years={[]} onclose={() => importOpen = false} onsaved={(result) => { if (result.kredensial?.length) credentials = result.kredensial; else notice = `${result.valid} baris disimpan.`; void load(); }} />{/if}
+{#if importOpen}<ImportData jenis="orang" years={[]} onclose={() => importOpen = false} onsaved={(result) => { notice = `${result.valid} baris disimpan.`; void load(); }} />{/if}
+{#if hapusOpen && group === 'pengguna'}
+	<KonfirmasiHapus
+		judul="Hapus data pengguna"
+		entitas="pengguna"
+		jumlahTampil={displayed.length}
+		labelSemua="Semua pengguna yang dapat dihapus (akun sistem, akun aktif, dan pengguna yang masih terhubung kelompok/roling akan dilewati)"
+		keteranganTampil="Hanya pengguna pada filter/pencarian yang tampil sekarang."
+		onclose={() => hapusOpen = false}
+		onkonfirmasi={hapusData}
+	/>
+{/if}
 {#if form}
 	<div class="backdrop dialog-latar" role="presentation"><div class="modal wide dialog-panel" role="dialog" aria-modal="true" aria-labelledby="person-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => form = null}>×</button><h3 id="person-title">{form.id ? 'Ubah data orang' : 'Tambah orang'}</h3><form onsubmit={save}>
 		<div class="form-grid"><label>NIA<input bind:value={form.id} disabled={form._edit} required placeholder="NIA dari data induk" /><small>NIA wajib diisi; tidak dibuat otomatis oleh sistem.</small></label><label>Status<select bind:value={form.status}><option>Aktif</option><option>Nonaktif</option></select></label><label>Nama lengkap<input bind:value={form.nama} required placeholder="Ust. Fulan bin fulan" /><small>Boleh kembar — NIA yang membedakan. Tulis dengan gelar.</small></label><label>Email · opsional<input type="email" bind:value={form.email} placeholder="nama@email.com" /></label><label>No. HP · opsional<input bind:value={form.telepon} placeholder="08xx xxxx xxxx" /></label></div>
@@ -110,15 +140,15 @@
 	.tabs { display:flex; gap:16px; border-bottom:1px solid #e4ebe7; margin-bottom:8px; }.tabs button { padding:8px 2px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:#7b8a81; font-size:12px; }.tabs button.active { color:#009933; border-bottom-color:#009933; }.muted { color:#7b8a81; font-size:12px; }.amber { color:#a9651f; }
 	.table-card { border:1px solid #e4ebe7; border-radius:10px; background:var(--color-paper); overflow:hidden; }.filters { display:flex; gap:8px; padding:8px 10px; border-bottom:1px solid #e4ebe7; }.filters label,.form-grid label,.field-label { display:block; color:#7b8a81; font-size:11px; font-weight:650; }.filters label:first-child { flex:1; }.filters input,.filters select,.form-grid input,.form-grid select { display:block; width:100%; height:34px; margin-top:3px; padding:0 10px; border:1px solid #d6e3db; border-radius:7px; background:var(--color-paper); color:var(--color-ink); font-size:12px; }.filters select { min-width:140px; }.table-scroll { overflow:auto; }table { width:100%; border-collapse:collapse; text-align:left; font-size:11.5px; }th,td { padding:6px 10px; border-bottom:1px solid #e4ebe7; }th { color:#7b8a81; font-size:9.5px; font-weight:650; text-transform:uppercase; }th button { padding:0; background:transparent; color:inherit; font-size:inherit; text-transform:inherit; }.empty { padding:32px 12px; color:#7b8a81; text-align:center; }.badge { display:inline-block; margin:1px 2px 1px 0; padding:1px 6px; border-radius:4px; background:#f1f5f3; font-size:10px; }.badge.green { background:#e5f5e9; color:#007a29; }.badge.blue { background:#e8f1f8; color:#256387; }.badge.yellow { background:#f9efd9; color:#94621a; }.badge.red { background:#fae8eb; color:#b4233b; }
 	.backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:16px; background:rgba(0,0,0,.45); }.backdrop.top { z-index:110; }.modal { width:100%; max-width:520px; max-height:90vh; overflow:auto; padding:20px; border:1px solid #e4ebe7; border-radius:10px; background:var(--color-paper); box-shadow:0 16px 48px rgba(0,0,0,.22); }.modal.wide { max-width:880px; }.modal h3 { margin:0 0 14px; font-size:17px; font-weight:650; }.form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }.form-grid small,.field-label small { display:block; margin-top:4px; font-size:12px; font-weight:400; }.role-fields { margin-top:14px; }.role-group { margin-bottom:8px; }.role-group strong { display:block; font-weight:700; }.chip { padding:2px 7px; border:1px solid #e4ebe7; border-radius:4px; background:#f5f9f6; font-size:10.5px; cursor:pointer; }.chip.selected { border-color:#009933; }.signature { max-height:48px; margin-top:6px; }.modal-actions { display:flex; justify-content:flex-end; gap:14px; margin-top:18px; }.credential { margin-bottom:12px; }.credential-row { display:flex; justify-content:space-between; align-items:center; margin-top:4px; padding:8px 10px; border-radius:8px; background:#f5f9f6; }pre { max-height:280px; overflow:auto; white-space:pre-wrap; padding:10px; border:1px solid #d6e3db; border-radius:7px; font-size:11px; }.message { margin-bottom:12px; padding:9px 12px; border-radius:6px; font-size:12.5px; }.message.error { background:#fae8eb; color:#b4233b; }.message.info { background:#e5f5e9; color:#007a29; }.close-message { float:right; padding:0; background:transparent; color:inherit; }
-	.people-page { height:100%; min-height:0; display:flex; flex-direction:column; }
+	.people-page { height:auto; min-height:0; display:flex; flex-direction:column; }
 	.heading { align-items:flex-start; }
 	.tabs { gap:4px; margin-bottom:8px; }
 	.tabs button { padding:6px 12px; }
-	.table-card { flex:1; min-height:0; display:flex; flex-direction:column; }
+	.table-card { flex:0 0 auto; min-height:0; display:flex; flex-direction:column; }
 	.filters { margin:8px 12px 0; padding:8px 10px; border:1px solid #e4ebe7; border-radius:7px; }
 	.filters label { flex:1; min-width:0; }
-	.table-scroll { flex:1; min-height:0; }
-	.table-scroll > table.penuh { min-height:100%; }
+	.table-scroll { flex:0 0 auto; min-height:0; }
+	.table-scroll > table.penuh { min-height:0; }
 	.table-scroll tbody tr { height:36.8px; }
 	.table-scroll th, .table-scroll td { text-align:center; padding:8px 10px; }
 	.table-scroll td { vertical-align:top; }

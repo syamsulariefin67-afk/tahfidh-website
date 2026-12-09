@@ -71,7 +71,7 @@ masterRouter.get('/tahun', asyncHandler((req, res) => {
   const daftar = all('SELECT * FROM tahun_ajaran ORDER BY mulai DESC');
   const denganHitung = daftar.map((t) => ({
     ...t,
-    jumlah_santri: (get('SELECT COUNT(*) n FROM santri WHERE tahun_id=?', [t.id])).n,
+    jumlah_santri: (get('SELECT COUNT(*) n FROM santri WHERE tahun_id=? AND terhapus=0', [t.id])).n,
     jumlah_kelompok: (get('SELECT COUNT(*) n FROM kelompok WHERE tahun_id=?', [t.id])).n,
     jumlah_mid: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid'", [t.id])).n,
     mid_selesai: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid' AND status='disetujui'", [t.id])).n,
@@ -95,7 +95,7 @@ masterRouter.post('/tahun', peran('admin', 'sekretaris', 'super_admin'), asyncHa
 /** Siapkan tahun baru: bawa hafalan akhir & roling terakhir santri (berdasarkan NIS). */
 function salinDataTahunLalu(source, target, req) {
   const hariIni = now().slice(0, 10);
-  const daftarSantri = all("SELECT * FROM santri WHERE tahun_id=? AND status='Aktif' ORDER BY nis", [source.id]);
+  const daftarSantri = all("SELECT * FROM santri WHERE tahun_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [source.id]);
   let santriDipindah = 0;
 
   for (const student of daftarSantri) {
@@ -234,7 +234,7 @@ masterRouter.post('/wilayah/hapus', peran('admin', 'super_admin'), asyncHandler(
 // ---------------- Kelompok ----------------
 function kelompokLengkap() {
   return all(`SELECT k.*, m.nama AS nama_muhaffidh, r.nama AS nama_mursyid, t.nama AS nama_tahun,
-                     (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id=k.id AND s.status='Aktif') AS jumlah_santri
+                     (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id=k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah_santri
                 FROM kelompok k LEFT JOIN orang m ON m.id=k.muhaffidh_id LEFT JOIN orang r ON r.id=k.mursyid_id
                 LEFT JOIN tahun_ajaran t ON t.id=k.tahun_id ORDER BY k.nomor, k.kode`);
 }
@@ -300,15 +300,58 @@ masterRouter.put('/kelompok/:id', peran('admin', 'super_admin'), asyncHandler((r
   return sukses(res, (kelompokLengkap()).find((k) => k.id === lama.id), 'Kelompok disimpan.');
 }));
 
+/** Hapus kelompok beserta relasi yang bergantung padanya; santri menjadi belum berkelompok. */
+function hapusKelompokIds(ids) {
+  if (!ids.length) return 0;
+  const tanda = ids.map(() => '?').join(',');
+  run(`UPDATE santri SET kelompok_id=NULL, updated_at=? WHERE kelompok_id IN (${tanda})`, [now(), ...ids]);
+  run(`UPDATE penempatan SET kelompok_id=NULL WHERE kelompok_id IN (${tanda})`, ids);
+  run(`DELETE FROM setoran_harian WHERE kelompok_id IN (${tanda})`, ids);
+  run(`DELETE FROM sesi WHERE kelompok_id IN (${tanda})`, ids);
+  run(`DELETE FROM alihan_kelompok WHERE kelompok_id IN (${tanda})`, ids);
+  run(`DELETE FROM penutupan_kelompok WHERE kelompok_id IN (${tanda})`, ids);
+  return run(`DELETE FROM kelompok WHERE id IN (${tanda})`, ids).changes;
+}
+
+/**
+ * Hapus kelompok dari Data Induk. `mode: 'semua'` menghapus seluruh kelompok
+ * pada tahun yang sedang tampil; `mode: 'tampil'` hanya id yang dikirim.
+ */
+masterRouter.post('/kelompok/hapus', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  const semua = b.mode === 'semua';
+  let ids = Array.isArray(b.ids)
+    ? [...new Set(b.ids.map((id) => String(id || '')).filter(Boolean))]
+    : [];
+  if (semua) {
+    let tahun;
+    if (b.tahun_id) {
+      tahun = get('SELECT * FROM tahun_ajaran WHERE id=?', [b.tahun_id]);
+      if (!tahun) return gagal(res, 404, 'Tahun ajaran tidak ditemukan.');
+    } else {
+      tahun = tahunDipakai();
+    }
+    if (!tahun) return gagal(res, 400, 'Belum ada tahun ajaran.');
+    ids = all('SELECT id FROM kelompok WHERE tahun_id=?', [tahun.id]).map((row) => row.id);
+  }
+  if (!ids.length) return gagal(res, 400, 'Tidak ada kelompok yang dipilih untuk dihapus.');
+  let dihapus = 0;
+  transaksi(() => {
+    for (let i = 0; i < ids.length; i += 400) {
+      dihapus += hapusKelompokIds(ids.slice(i, i + 400));
+    }
+    log({ tabel: 'kelompok', aksi: semua ? 'hapus_semua' : 'hapus', detail: { jumlah: dihapus }, oleh: req.user.username });
+  });
+  return sukses(res, { dihapus }, `${dihapus} kelompok beserta data terkait berhasil dihapus.`);
+}));
+
 masterRouter.post('/kelompok/hapus-semua', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const ta = tahunDipakai(body(req).tahun_id);
   if (!ta) return gagal(res, 400, 'Belum ada tahun ajaran.');
   let n = 0;
   transaksi(() => {
     const ids = (all('SELECT id FROM kelompok WHERE tahun_id=?', [ta.id])).map((x) => x.id);
-    for (const id of ids) run('UPDATE santri SET kelompok_id=NULL WHERE kelompok_id=?', [id]);
-    if (ids.length) run('DELETE FROM kelompok WHERE tahun_id=?', [ta.id]);
-    n = ids.length;
+    n = hapusKelompokIds(ids);
     log({ tabel: 'kelompok', aksi: 'hapus_semua', detail: { tahun: ta.nama, jumlah: n }, oleh: req.user.username });
   });
   return sukses(res, { dihapus: n }, 'Data kelompok tahun ini dikosongkan.');
@@ -420,6 +463,13 @@ masterRouter.post('/kelompok/import', peran('admin', 'super_admin'), asyncHandle
     total: hasil.length, valid: valid.length, galat: hasil.length - valid.length,
     baru: valid.filter((x) => x.action === 'new').length, diperbarui: valid.filter((x) => x.action === 'upd').length,
     baris: hasil, disimpan: simpan,
+    errorCsv: '\uFEFF' + keCsv([
+      ['Baris', 'Jenis', 'Kelas', 'Program', 'Muhaffidh', 'Mursyid', 'Wilayah', 'Galat'],
+      ...hasil.filter((x) => x.errors.length).map((x) => [
+        x.baris, x.jenis, x.kelas || '', x.program || '', x.muhaffidh || '', x.mursyid || '',
+        x.wilayah || '', x.errors.join(' | '),
+      ]),
+    ]),
   });
 }));
 
@@ -473,6 +523,12 @@ masterRouter.post('/penempatan/import', peran('admin', 'sekretaris', 'operator',
   return sukses(res, {
     total: hasil.length, valid: valid.length, galat: hasil.length - valid.length,
     baris: hasil, disimpan: simpan,
+    errorCsv: '\uFEFF' + keCsv([
+      ['Baris', 'NIS', 'Muhaffidh', 'Mursyid', 'Galat'],
+      ...hasil.filter((x) => x.errors.length).map((x) => [
+        x.baris, x.nis, x.muhaffidh || '', x.mursyid || '', x.errors.join(' | '),
+      ]),
+    ]),
   });
 }));
 
@@ -522,7 +578,7 @@ masterRouter.post('/kosongkan', peran('super_admin'), asyncHandler((req, res) =>
  * diterapkan sebagai posisi absolut pada urutan waktunya.
  */
 function bandingkanPosisiRiwayat() {
-  const santri = all("SELECT nis, nama, posisi_awal_k, posisi_kini_k FROM santri WHERE status='Aktif'");
+  const santri = all("SELECT nis, nama, posisi_awal_k, posisi_kini_k FROM santri WHERE status='Aktif' AND terhapus=0");
   const setoran = all('SELECT nis, tanggal, SUM(ziyadah) AS ziyadah FROM setoran_harian GROUP BY nis, tanggal');
   const koreksi = all("SELECT nis, posisi_baru, created_at FROM koreksi_posisi WHERE status='disetujui' ORDER BY created_at, id");
 
@@ -603,7 +659,7 @@ masterRouter.get('/diagnosa', asyncHandler((req, res) => {
   const posisi = get(`SELECT COUNT(*) AS total,
       SUM(CASE WHEN posisi_kini_k BETWEEN 1 AND 600 THEN 1 ELSE 0 END) AS valid,
       SUM(CASE WHEN posisi_kini_k IS NULL OR posisi_kini_k < 1 OR posisi_kini_k > 600 THEN 1 ELSE 0 END) AS anomali
-    FROM santri WHERE status='Aktif'`);
+    FROM santri WHERE status='Aktif' AND terhapus=0`);
   const database = get('SELECT VERSION() AS versi');
   return sukses(res, {
     versi: '2.0.0', berkas, database: database?.versi || 'MySQL/MariaDB', tabel,

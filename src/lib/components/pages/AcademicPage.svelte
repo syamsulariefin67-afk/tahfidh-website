@@ -18,7 +18,11 @@
 	let uhqDate = $state(new Date().toISOString().slice(0, 10));
 	let date = $state(new Date().toISOString().slice(0, 10));
 	let month = $state(new Date().toISOString().slice(0, 7));
-	let monthPicker = $state<HTMLInputElement | null>(null);
+	let monthPickerOpen = $state(false);
+	let pickerYear = $state(new Date().getFullYear());
+	let monthBtnEl = $state<HTMLButtonElement | null>(null);
+	let pickerStyle = $state('');
+	let tanggalDitandai = $state('');
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
@@ -47,6 +51,11 @@
 	const sekretaris = $derived(user.peran.some((role: string) => ['sekretaris', 'admin', 'super_admin'].includes(role)));
 	const admin = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
 	const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+	const namaBulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+	const hariIni = $derived.by(() => {
+		const sekarang = new Date();
+		return `${sekarang.getFullYear()}-${String(sekarang.getMonth() + 1).padStart(2, '0')}-${String(sekarang.getDate()).padStart(2, '0')}`;
+	});
 	const monthSafe = $derived(/^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7));
 	const monthStart = $derived(`${monthSafe}-01`);
 	const monthEnd = $derived(`${monthSafe}-${new Date(Number(monthSafe.slice(0, 4)), Number(monthSafe.slice(5, 7)), 0).getDate()}`);
@@ -247,19 +256,30 @@
 	}
 
 	function bukaPemilihBulan() {
-		if (!monthPicker) return;
-		try {
-			if (typeof monthPicker.showPicker === 'function') monthPicker.showPicker();
-			else monthPicker.click();
-		} catch {
-			monthPicker.click();
-		}
+		if (monthPickerOpen) { monthPickerOpen = false; return; }
+		pickerYear = Number(monthSafe.slice(0, 4)) || new Date().getFullYear();
+		const kotak = monthBtnEl?.getBoundingClientRect();
+		const lebar = 276;
+		const kiri = kotak
+			? Math.min(Math.max(8, kotak.left + kotak.width / 2 - lebar / 2), window.innerWidth - lebar - 8)
+			: 8;
+		const atas = kotak ? Math.max(8, Math.min(kotak.bottom + 8, window.innerHeight - 300)) : 80;
+		pickerStyle = `top:${atas}px;left:${kiri}px;`;
+		monthPickerOpen = true;
+	}
+
+	function pilihBulan(nomor: number) {
+		month = `${pickerYear}-${String(nomor).padStart(2, '0')}`;
+		monthPickerOpen = false;
+		tanggalDitandai = '';
+		void muat();
 	}
 
 	async function geserBulan(delta: number) {
 		const [year, monthNumber] = monthSafe.split('-').map(Number);
 		const next = new Date(year, monthNumber - 1 + delta, 1);
 		month = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
+		tanggalDitandai = '';
 		await muat();
 	}
 
@@ -273,6 +293,7 @@
 	/** Pilih tanggal; untuk pengguna berhak langsung buka dialog kelola tanggal. */
 	async function pilihTanggal(tanggal: string) {
 		date = tanggal;
+		tanggalDitandai = tanggal;
 		if (!sekretaris) return;
 		await muatTanggal();
 		dayDialogOpen = true;
@@ -396,6 +417,8 @@
 	}
 </script>
 
+<svelte:window onclick={(event) => { if (!(event.target instanceof Element) || !event.target.closest('.calendar-day')) tanggalDitandai = ''; }} />
+
 <div class="mb-5"><h2 class="text-xl font-semibold text-ink">{title[module]}</h2><p class="mt-1 text-sm text-muted">Atur tahun ajaran, periode, kalender efektif, dan pelaksanaan UHQ.</p></div>
 {#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
@@ -443,20 +466,37 @@
 			</div>
 			<div class="academic-calendar-body">
 				<div class="calendar-block">
-					<div class="mb-3 flex items-center justify-center gap-2">
+					<div class="calendar-toolbar">
 						<button type="button" aria-label="Bulan sebelumnya" onclick={() => geserBulan(-1)} class="month-nav">‹</button>
-						<label class="month-picker-label" title="Pilih bulan" onclick={(event) => { event.preventDefault(); bukaPemilihBulan(); }}>
-							<strong class="min-w-36 text-center capitalize text-ink">{monthLabel || 'Pilih bulan'}</strong>
-							<input bind:this={monthPicker} aria-label="Pilih bulan" type="month" bind:value={month} onchange={() => { if (month) void muat(); }} class="month-picker-input" />
-						</label>
+						<div class="month-picker-wrap">
+							<button bind:this={monthBtnEl} type="button" class="month-picker-label" title="Pilih bulan" aria-haspopup="dialog" aria-expanded={monthPickerOpen} onclick={bukaPemilihBulan}>
+								<strong>{monthLabel || 'Pilih bulan'}</strong>
+								<span class="month-caret" aria-hidden="true">▾</span>
+							</button>
+						</div>
 						<button type="button" aria-label="Bulan berikutnya" onclick={() => geserBulan(1)} class="month-nav">›</button>
 					</div>
-					<div class="calendar-grid calendar-weekdays">{#each dayNames as dayName}<div>{dayName.slice(0, 3)}</div>{/each}</div>
+					{#if monthPickerOpen}
+						<button type="button" class="month-pop-backdrop" aria-label="Tutup pemilih bulan" onclick={() => (monthPickerOpen = false)}></button>
+						<div class="month-pop" style={pickerStyle} role="dialog" aria-label="Pilih bulan">
+							<div class="month-pop-head">
+								<button type="button" aria-label="Tahun sebelumnya" onclick={() => (pickerYear -= 1)}>‹</button>
+								<strong>{pickerYear}</strong>
+								<button type="button" aria-label="Tahun berikutnya" onclick={() => (pickerYear += 1)}>›</button>
+							</div>
+							<div class="month-pop-grid">
+								{#each namaBulan as nama, i}
+									<button type="button" class="month-pop-item" class:aktif={monthSafe === `${pickerYear}-${String(i + 1).padStart(2, '0')}`} onclick={() => pilihBulan(i + 1)}>{nama}</button>
+								{/each}
+							</div>
+						</div>
+					{/if}
+					<div class="calendar-grid calendar-weekdays">{#each dayNames as dayName}<div>{dayName}</div>{/each}</div>
 					<div class="calendar-grid calendar-days">
 						{#each calendarCells as dayDate}
 							{#if dayDate}
 								{@const dayRecord = calendar.find((item) => item.tanggal === dayDate)}
-								<button type="button" aria-label={dayNameForDate(dayDate)} aria-pressed={dayDate === date} title={dayRecord?.keterangan || dayNameForDate(dayDate)} onclick={() => pilihTanggal(dayDate)} class={"calendar-day " + (dayDate === date ? 'selected' : '') + (dayRecord?.efektif ? ' effective' : '') + (dayRecord?.sumber === 'manual' ? ' manual' : '')}>
+								<button type="button" aria-label={dayNameForDate(dayDate)} aria-pressed={dayDate === tanggalDitandai} title={dayRecord?.keterangan || dayNameForDate(dayDate)} onclick={() => pilihTanggal(dayDate)} class={"calendar-day" + (dayDate === tanggalDitandai ? ' selected' : '') + (dayDate === hariIni ? ' today' : '') + (dayRecord?.efektif ? ' effective' : '') + (dayRecord?.sumber === 'manual' ? ' manual' : '') + (new Date(`${dayDate}T00:00:00`).getDay() === 0 ? ' weekend' : '')}>
 									<span class="calendar-day-number">{Number(dayDate.slice(-2))}</span>
 									{#if dayRecord?.efektif}
 										<span class="calendar-day-sessions">{#each [['pagi','P'],['sore','S'],['malam','M']] as [id,label]}{#if Number(dayRecord['sesi_' + id])}<i>{label}</i>{/if}{/each}</span>
@@ -495,7 +535,7 @@
 
 	{#if yearDialogOpen}
 		<div role="dialog" aria-modal="true" aria-label={"Kelola periode Mid " + (selectedYear?.nama || '')} tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
-			<div class="dialog-panel max-h-[90dvh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-5">
+			<div class="dialog-panel dialog-mid max-h-[90dvh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-5">
 				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={tutupDialogTahun}>&times;</button>
 				<div class="flex flex-wrap items-start justify-between gap-3 pr-10">
 					<div>
@@ -668,25 +708,41 @@
 {#if examEntry}<div role="dialog" aria-modal="true" aria-label="Setoran UHQ" tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><form onsubmit={simpanSetoranUjian} class="dialog-panel max-h-[90dvh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => examEntry = null}>×</button><h3 class="font-semibold">Setoran UHQ - {examEntry.nama}</h3>{#if errorMessage}<p role="alert" class="mt-3 text-sm text-rose-700">{errorMessage}</p>{/if}<div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm">Sesi<select bind:value={examEntry.sesi} class="exam-field"><option value="P">Pagi</option><option value="S">Sore</option><option value="M">Malam</option></select></label><label class="text-sm">Jenis<select bind:value={examEntry.jenis} class="exam-field"><option>Ujian</option><option>Latihan</option></select></label>{#each [['a','Kelancaran'],['b','Fashohah'],['c','Tajwid']] as [key,label]}<label class="text-sm">{label}<select bind:value={examEntry[key]} class="exam-field"><option>A</option><option>B</option><option>C</option></select></label>{/each}<label class="text-sm">Halaman dari<input bind:value={examEntry.halaman_dari} class="exam-field" /></label><label class="text-sm">Halaman sampai<input bind:value={examEntry.halaman_sampai} class="exam-field" /></label></div><div class="mt-4 flex justify-end gap-2"><Button type="submit" size="sm">Simpan</Button></div></form></div>{/if}
 <style>
 	.exam-field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
-	.month-nav { display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); color:var(--color-ink); font-size:20px; line-height:1; }
-	.month-nav:hover { background:var(--color-cream); }
-	.month-picker-label { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:10rem; padding:6px 10px; border-radius:8px; cursor:pointer; }
-	.month-picker-label:hover { background:var(--color-cream); }
-	.month-picker-input { position:absolute; inset:0; width:100%; height:100%; opacity:0; pointer-events:none; }
-	.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
-	.calendar-weekdays { margin-bottom:4px; color:var(--color-muted); text-align:center; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
-	.calendar-weekdays > div { padding:7px 2px; }
-	.calendar-day,.calendar-empty { position:relative; min-width:0; min-height:56px; padding:6px; border:1px solid transparent; border-radius:8px; }
-	.calendar-day { display:flex; flex-direction:column; align-items:flex-start; gap:5px; background:var(--color-paper); color:var(--color-ink); text-align:left; transition:background .12s,border-color .12s,box-shadow .12s; }
-	.calendar-day:hover { border-color:#cfe5d8; background:#f6faf7; }
-	.calendar-day.effective { background:#f0f8f3; }
-	.calendar-day.manual { background:#fff8e9; }
-	.calendar-day.selected { border-color:var(--color-leaf); box-shadow:0 0 0 1px var(--color-leaf); }
+	.month-nav { display:grid; place-items:center; width:34px; height:34px; border:1px solid var(--color-line); border-radius:999px; background:var(--color-paper); color:var(--color-ink); font-size:20px; line-height:1; cursor:pointer; transition:background .15s,border-color .15s,transform .15s; }
+	.month-nav:hover { background:var(--color-cream); border-color:var(--color-leaf); }
+	.month-nav:active { transform:scale(.94); }
+	.calendar-toolbar { display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:12px; }
+	.month-picker-wrap { position:relative; display:flex; justify-content:center; }
+	.month-picker-label { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:11rem; padding:7px 14px; border:1px solid var(--color-line); border-radius:999px; background:var(--color-paper); color:var(--color-ink); font-size:13px; cursor:pointer; text-transform:capitalize; transition:background .15s,border-color .15s; }
+	.month-picker-label:hover { background:var(--color-cream); border-color:var(--color-leaf); }
+	.month-caret { color:var(--color-muted); font-size:9px; line-height:1; }
+	.month-pop-backdrop { position:fixed; inset:0; z-index:55; border:0; background:transparent; cursor:default; }
+	.month-pop { position:fixed; z-index:56; width:276px; padding:12px; border:1px solid var(--color-line); border-radius:14px; background:var(--color-paper); box-shadow:0 18px 48px rgba(20,50,34,.18); }
+	.month-pop-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+	.month-pop-head strong { font-size:14px; font-weight:700; color:var(--color-ink); }
+	.month-pop-head button { display:grid; place-items:center; width:28px; height:28px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); color:var(--color-ink); font-size:18px; line-height:1; cursor:pointer; }
+	.month-pop-head button:hover { background:var(--color-cream); }
+	.month-pop-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+	.month-pop-item { padding:8px 4px; border:1px solid transparent; border-radius:8px; background:var(--color-cream); color:var(--color-ink); font-size:11px; font-weight:600; cursor:pointer; transition:background .12s,border-color .12s; }
+	.month-pop-item:hover { border-color:var(--color-leaf); background:#f1f8f3; }
+	.month-pop-item.aktif { border-color:var(--color-leaf); background:#e6f5ec; color:#0b5d33; font-weight:700; }
+	.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; }
+	.calendar-weekdays { margin-bottom:6px; padding:4px 2px; border:1px solid #edf2ee; border-radius:10px; background:#f7faf8; color:#64746b; text-align:center; font-size:10px; font-weight:650; letter-spacing:.01em; }
+	.calendar-weekdays > div { padding:5px 2px; }
+	.calendar-day,.calendar-empty { position:relative; min-width:0; min-height:58px; padding:7px; border:1px solid transparent; border-radius:10px; }
+	.calendar-day { display:flex; flex-direction:column; align-items:flex-start; gap:5px; border-color:#edf2ee; background:var(--color-paper); color:var(--color-ink); text-align:left; cursor:pointer; transition:background .12s,border-color .12s,box-shadow .12s,transform .12s; }
+	.calendar-day:hover { border-color:#cfe5d8; background:#f6faf7; box-shadow:0 2px 8px rgba(31,109,78,.07); transform:translateY(-1px); }
+	.calendar-day.effective { background:#f1f9f4; }
+	.calendar-day.manual { background:#fff9ec; }
+	.calendar-day.weekend .calendar-day-number { color:#b45309; }
+	.calendar-day.selected { border-color:var(--color-leaf); background:#eef8f2; box-shadow:0 0 0 2px rgba(0,153,51,.18); }
+	.calendar-day.today .calendar-day-number { display:inline-grid; place-items:center; min-width:19px; height:19px; padding:0 4px; border-radius:999px; background:var(--color-leaf); color:#fff; font-weight:700; }
+	.calendar-day.today.weekend .calendar-day-number { color:#fff; }
 	.calendar-day-number { font-size:11px; font-weight:650; line-height:1; }
 	.calendar-day-sessions { display:flex; flex-wrap:wrap; gap:2px; }
-	.calendar-day-sessions i { display:grid; place-items:center; min-width:15px; height:14px; padding:0 3px; border-radius:4px; background:#dcefe4; color:#27744f; font-size:8px; font-style:normal; font-weight:700; line-height:1; }
-	.calendar-day-holiday { color:var(--color-muted); font-size:8px; }
-	.calendar-manual-dot { position:absolute; top:5px; right:5px; width:5px; height:5px; border-radius:50%; background:#d9942d; }
+	.calendar-day-sessions i { display:grid; place-items:center; min-width:15px; height:14px; padding:0 3px; border-radius:4px; background:#dcefe4; color:#1f6d4e; font-size:8px; font-style:normal; font-weight:700; line-height:1; }
+	.calendar-day-holiday { color:#8a9a90; font-size:8px; font-weight:600; }
+	.calendar-manual-dot { position:absolute; top:6px; right:6px; width:5px; height:5px; border-radius:50%; background:#d9942d; box-shadow:0 0 0 2px #fff8e9; }
 	.calendar-editor { align-self:stretch; padding:15px; border:1px solid var(--color-line); border-radius:10px; background:#fbfdfb; }
 	.calendar-status { padding:4px 8px; border-radius:999px; font-size:9px; font-weight:700; }
 	.active-status { background:#e4f4ea; color:#27744f; }
@@ -720,6 +776,8 @@
 	.mid-tab:hover { background:var(--color-cream); }
 	.mid-tab.aktif { border-color:var(--color-leaf); background:color-mix(in srgb,var(--color-leaf) 8%,var(--color-paper)); color:var(--color-ink); }
 	.mid-panel { padding-top:14px; }
+	/* Tinggi tetap agar dialog tidak berubah ukuran saat berpindah tab Mid. */
+	.dialog-mid { height:480px; }
 	.academic-calendar-body { display:flex; flex-direction:column; padding:12px; flex:1; min-height:0; overflow:hidden; }
 	.calendar-block { display:flex; flex-direction:column; flex:1; min-height:0; padding:14px; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); overflow:auto; }
 	.calendar-days { flex:1; min-height:0; grid-auto-rows:minmax(56px,1fr); }
@@ -728,9 +786,9 @@
 		.academic-calendar-body { padding:12px; }
 	}
 	@media (max-width:640px) {
-		.calendar-day,.calendar-empty { min-height:44px; padding:4px; }
+		.calendar-day,.calendar-empty { min-height:50px; padding:5px; }
 		.calendar-day-sessions i { min-width:13px; height:12px; font-size:7px; }
-		.month-input { width:118px; }
+		.month-picker-label { min-width:9rem; padding:6px 10px; font-size:12px; }
 		.calendar-editor { padding:12px; }
 	}
 </style>

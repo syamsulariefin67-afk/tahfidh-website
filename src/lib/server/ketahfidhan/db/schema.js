@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS santri (
   mursyid_id      VARCHAR(16),
   posisi_awal_k   INT NOT NULL DEFAULT 0,
   posisi_kini_k   INT NOT NULL DEFAULT 0,
+  terhapus        TINYINT NOT NULL DEFAULT 0,
   created_at      VARCHAR(40) NOT NULL,
   updated_at      VARCHAR(40) NOT NULL,
   FOREIGN KEY (kelompok_id) REFERENCES kelompok(id),

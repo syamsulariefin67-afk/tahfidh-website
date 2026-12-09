@@ -6,6 +6,7 @@
 	import Button from '../ui/Button.svelte';
 	import SearchField from '../ui/SearchField.svelte';
 	import StatusBadge from '../ui/StatusBadge.svelte';
+	import KonfirmasiHapus from '../ui/KonfirmasiHapus.svelte';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { module, user } = $props();
 	let rows = $state<any[]>([]);
@@ -40,6 +41,7 @@
 	let errorMessage = $state('');
 	let notice = $state('');
 	let formOpen = $state(false);
+	let hapusOpen = $state(false);
 	let form = $state<any>({ peran: [], status: 'Aktif' });
 	let credentials = $state<any[]>([]);
 	let exportData = $state<any>(null);
@@ -105,7 +107,34 @@
 		return groupView === 'mursyid' ? [...result].sort((a, b) => Number(!b.roling_tanggal || b.roling_tanggal < rollingThreshold) - Number(!a.roling_tanggal || a.roling_tanggal < rollingThreshold) || String(a.nama).localeCompare(String(b.nama), 'id')) : result;
 	});
 
-	onMount(() => { void muat(); });
+	onMount(() => {
+		void muat();
+		if (module !== 'santri') return;
+		// Data hafalan (setoran muhaffidh) dan rolling (roling mursyid) harus
+		// mengikuti input terbaru tanpa memuat ulang halaman.
+		let sedangSegarkan = false;
+		const segarkan = async () => {
+			if (sedangSegarkan || document.visibilityState === 'hidden') return;
+			sedangSegarkan = true;
+			try {
+				rows = await api('/santri');
+			} catch {
+				// Penyegaran latar gagal: biarkan data lama tetap tampil.
+			} finally {
+				sedangSegarkan = false;
+			}
+		};
+		const timer = setInterval(segarkan, 15000);
+		const saatFokus = () => { void segarkan(); };
+		const saatTerlihat = () => { if (document.visibilityState === 'visible') void segarkan(); };
+		window.addEventListener('focus', saatFokus);
+		document.addEventListener('visibilitychange', saatTerlihat);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener('focus', saatFokus);
+			document.removeEventListener('visibilitychange', saatTerlihat);
+		};
+	});
 
 	async function muat() {
 		loading = true;
@@ -219,10 +248,32 @@
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Wilayah belum dapat diubah.'; }
 	}
 
-	async function hapusKelompokTahun() {
-		if (!confirm('Semua kelompok tahun berjalan akan dihapus dan santri menjadi belum berkelompok. Lanjutkan?')) return;
-		try { await api('/master/kelompok/hapus-semua', { method: 'POST', body: {} }); notice = 'Kelompok tahun berjalan dihapus.'; await muat(); }
-		catch (error) { errorMessage = error instanceof Error ? error.message : 'Kelompok belum dapat dihapus.'; }
+	async function hapusData(mode: 'semua' | 'tampil') {
+		const daftar = visibleRows;
+		if (mode === 'tampil' && !daftar.length) throw new Error('Tidak ada data yang tampil untuk dihapus.');
+		errorMessage = '';
+		notice = '';
+		if (module === 'santri') {
+			const result = await api('/santri/hapus', {
+				method: 'POST',
+				body: mode === 'semua' ? { mode: 'semua' } : { mode: 'tampil', nis: daftar.map((row) => row.nis) }
+			});
+			hapusOpen = false;
+			await muat();
+			notice = mode === 'tampil'
+				? `${result.dihapus} santri disembunyikan dari daftar. Riwayat setoran, roling, dan penempatan tetap tersimpan.`
+				: `${result.dihapus} santri tahun ajaran ${result.tahun || ''} beserta setoran/roling terkait berhasil dihapus.`;
+		} else if (module === 'kelompok') {
+			const result = await api('/master/kelompok/hapus', {
+				method: 'POST',
+				body: mode === 'semua'
+					? { mode: 'semua', tahun_id: rows[0]?.tahun_id || undefined }
+					: { mode: 'tampil', ids: daftar.map((row) => row.id) }
+			});
+			hapusOpen = false;
+			await muat();
+			notice = `${result.dihapus} kelompok berhasil dihapus. Santri terkait menjadi belum berkelompok.`;
+		}
 	}
 
 	async function simpanPengaturan(event: SubmitEvent) {
@@ -282,7 +333,7 @@
 
 	function columns() {
 		if (module === 'asatidz' || module === 'staf') return [['id', 'ID'], ['nama', 'Nama'], ['peran', 'Peran'], ['status', 'Status'], ['email', 'Kontak'], ['akun.username', 'Akun']];
-		if (module === 'santri') return [['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas'], ['program', 'Program'], ['kategori', 'Kategori'], ['nomor_kelompok', 'Kelompok'], ['nama_mursyid', 'Mursyid'], ['status', 'Status']];
+		if (module === 'santri') return [['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas'], ['program', 'Program'], ['kategori', 'Kategori'], ['nomor_kelompok', 'Kelompok'], ['nama_mursyid', 'Mursyid'], ['posisi_kini_k', 'Data Hafalan'], ['roling_posisi', 'Rolling Santri'], ['status', 'Status']];
 		if (module === 'kelompok') return [['nomor', 'No'], ['nama', 'Nama'], ['tingkat', 'Kelas'], ['program', 'Program'], ['nama_muhaffidh', 'Muhaffidh'], ['nama_mursyid', 'Mursyid'], ['wilayah', 'Wilayah'], ['jumlah_santri', 'Santri'], ['aktif', 'Status']];
 		return [['id', 'ID'], ['nama_penerima', 'Penerima'], ['mulai', 'Mulai'], ['selesai', 'Selesai'], ['sesi', 'Sesi'], ['status', 'Status']];
 	}
@@ -292,8 +343,22 @@
 		if (Array.isArray(value)) return value.map((role) => role.replaceAll('_', ' ')).join(', ');
 		if (key === 'aktif') return value ? 'Aktif' : 'Nonaktif';
 		if (key === 'nomor_kelompok' && module === 'santri' && !row.kelompok_id) return 'Belum dapat kelompok';
-		if (key === 'posisi_kini_k' || key === 'roling_posisi') return formatPosisi(value);
+		if (key === 'posisi_kini_k') {
+			const posisi = formatPosisi(value);
+			return posisi === '—' ? 'Belum ada setoran' : `${posisi}${row.hafalan_tanggal ? ` · ${formatTanggalSingkat(row.hafalan_tanggal)}` : ''}`;
+		}
+		if (key === 'roling_posisi') {
+			if (!Number(value)) return 'Belum roling';
+			return `${formatPosisi(value)}${row.roling_tanggal ? ` · ${formatTanggalSingkat(row.roling_tanggal)}` : ''}`;
+		}
 		return value ?? '—';
+	}
+
+	function formatTanggalSingkat(value: unknown) {
+		const teks = String(value || '').slice(0, 10);
+		const [tahun, bulan, hari] = teks.split('-').map(Number);
+		if (!tahun || !bulan || !hari) return teks || '—';
+		return new Date(tahun, bulan - 1, hari).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
 	}
 
 	function formatPosisi(value: unknown) {
@@ -324,16 +389,19 @@
 	{#if ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
 
 		<div class="flex flex-wrap gap-2">
-			{#if module === 'santri'}<Button variant="secondary" size="sm" onclick={() => importDialog = 'santri'}>⇩ Impor Excel</Button>
-			{:else if module === 'kelompok'}<Button variant="secondary" size="sm" onclick={() => importDialog = 'kelompok'}>⇩ Impor kelompok</Button><Button variant="secondary" size="sm" onclick={() => importDialog = 'penempatan'}>⇩ Impor penempatan</Button>{#if user.peran.some((role: string) => ['admin','super_admin'].includes(role))}<Button variant="secondary" size="sm" type="button" onclick={hapusKelompokTahun}>Hapus semua</Button>{/if}
-			{:else}<Button variant="secondary" size="sm" onclick={() => importDialog = 'orang'}>⇩ Impor</Button>{/if}
-			{#if module !== 'kelompok'}<Button variant="secondary" size="sm" onclick={ekspor}>⇧ {module === 'santri' ? 'Ekspor' : 'Ekspor akun'}</Button>{/if}
+			{#if module === 'santri'}<Button variant="secondary" size="sm" onclick={() => importDialog = 'santri'}>Impor</Button>
+			{:else if module === 'kelompok'}<Button variant="secondary" size="sm" onclick={() => importDialog = 'kelompok'}>Impor kelompok</Button><Button variant="secondary" size="sm" onclick={() => importDialog = 'penempatan'}>Impor penempatan</Button>
+			{:else}<Button variant="secondary" size="sm" onclick={() => importDialog = 'orang'}>Impor</Button>{/if}
+			{#if module !== 'kelompok'}<Button variant="secondary" size="sm" onclick={ekspor}>Ekspor</Button>{/if}
+			{#if ['santri', 'kelompok'].includes(module) && user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))}
+				<button type="button" class="tombol-hapus" onclick={() => { hapusOpen = true; errorMessage = ''; notice = ''; }}>Hapus data</button>
+			{/if}
 			<Button onclick={() => formOpen ? formOpen = false : baru()}>{formOpen ? 'Tutup form' : module === 'santri' ? '+ Santri' : module === 'kelompok' ? '+ Kelompok' : peopleGroup === 'staf' ? '+ Staf' : '+ Asatidz'}</Button>
 		</div>
 	{/if}
 </div>
 
-{#if importDialog}<ImportData jenis={importDialog} {years} onclose={() => importDialog = ''} onsaved={(result) => { credentials = result.kredensial || []; notice = importDialog === 'santri' ? `${result.valid || 0} baris diproses: ${result.baru || 0} baru, ${result.diperbarui || 0} disinkronkan${result.belumKelompok ? `, ${result.belumKelompok} belum dapat kelompok` : ''}.` : `${result.valid || 0} baris disimpan.`; void muat(); }} />{/if}
+{#if importDialog}<ImportData jenis={importDialog} {years} onclose={() => importDialog = ''} onsaved={(result) => { notice = importDialog === 'santri' ? `${result.valid || 0} baris diproses: ${result.baru || 0} baru, ${result.diperbarui || 0} disinkronkan${result.belumKelompok ? `, ${result.belumKelompok} belum dapat kelompok` : ''}.` : `${result.valid || 0} baris disimpan.`; void muat(); }} />{/if}
 {#if exportData}
 	<div class="dialog-latar fixed inset-0 z-[100] grid place-items-center bg-black/45 p-4" role="presentation">
 		<div role="dialog" aria-modal="true" aria-labelledby="export-title" class="dialog-panel w-full max-w-[880px] rounded-xl border border-line bg-white p-5 shadow-xl">
@@ -533,6 +601,20 @@
 	</form></div>
 {/if}
 
+{#if hapusOpen && ['santri', 'kelompok'].includes(module)}
+	<KonfirmasiHapus
+		judul={`Hapus data ${activeTitle}`}
+		entitas={module === 'santri' ? 'santri' : 'kelompok'}
+		jumlahTampil={visibleRows.length}
+		labelSemua={module === 'santri' ? 'Semua santri tahun ajaran yang sedang dipakai, beserta setoran dan roling' : 'Semua kelompok beserta setoran dan riwayat terkait'}
+		keteranganTampil={module === 'santri' ? 'Hanya menyembunyikan santri pada filter yang tampil dari daftar. Setoran harian, roling, dan penempatan tetap tersimpan.' : 'Hanya kelompok pada filter yang tampil sekarang, beserta setoran dan riwayat terkait.'}
+		keteranganSemua={module === 'santri' ? 'Hanya santri pada tahun ajaran yang dipakai sekarang. Setoran dan roling mereka ikut dihapus permanen.' : ''}
+		softTampil={module === 'santri'}
+		onclose={() => hapusOpen = false}
+		onkonfirmasi={hapusData}
+	/>
+{/if}
+
 {#if ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
 	{#if module !== 'kelompok' || groupView === 'kelompok'}
 	<section class="master-data-table rounded-2xl border border-line bg-white">
@@ -561,12 +643,31 @@
 				<SearchField bind:value={search} ariaLabel={`Cari ${activeTitle.toLowerCase()}`} placeholder="Cari nama, kode, atau kelas…" oninput={() => santriPage = 1} />
 			</div>
 		</div>
-		<div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { santriPageSize = n; if (santriPage > santriPageCount) santriPage = santriPageCount; }, data: visibleRows.length }}><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each tableRows as row}<tr class="hover:bg-cream/70">{#each columns() as column}<td class="max-w-64 px-4 py-3 text-ink" class:text-amber-700={module === 'santri' && column[0] === 'nomor_kelompok' && !row.kelompok_id}>{#if column[0] === 'status' || column[0] === 'aktif'}<StatusBadge value={column[0] === 'aktif' ? (row.aktif ? 'Aktif' : 'Nonaktif') : row.status} />{:else}{cell(row, column[0])}{/if}</td>{/each}<td class="px-4 py-3"><div class="flex gap-2">{#if module === 'santri'}<button onclick={() => lihatRiwayat(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Riwayat</button>{/if}<button onclick={() => { edit(row); if (module === 'santri') form._ada = true; }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Ubah</button>{#if module === 'kelompok'}<button onclick={() => groupDialog = { type: 'pindah', nis: students.find((student) => student.kelompok_id === row.id)?.nis || '', target: row.id, sesuaikan: false }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Buka</button><button onclick={() => groupDialog = { type: 'alihkan', id: row.id, target: '', mulai: '', selesai: '', sesi: 'pagi,sore', alasan: '' }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Alihkan</button><button onclick={() => groupDialog = { type: 'bubar', id: row.id, alasan: '', pindahan: {} }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Bubarkan</button>{/if}{#if module === 'asatidz' || module === 'staf'}<button onclick={() => ubahStatus(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</button><button onclick={() => resetSandi(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Reset sandi</button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="px-4 py-12 text-center text-sm text-muted">{loading ? 'Memuat data…' : 'Belum ada data untuk ditampilkan.'}</td></tr>{/each}</tbody></table></div>
+		<div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { santriPageSize = n; if (santriPage > santriPageCount) santriPage = santriPageCount; }, data: visibleRows.length }}><table class="w-full min-w-[1080px] text-left text-sm"><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each tableRows as row}<tr class="hover:bg-cream/70">{#each columns() as column}<td class="max-w-64 px-4 py-3 text-ink" class:text-amber-700={module === 'santri' && column[0] === 'nomor_kelompok' && !row.kelompok_id}>{#if column[0] === 'status' || column[0] === 'aktif'}<StatusBadge value={column[0] === 'aktif' ? (row.aktif ? 'Aktif' : 'Nonaktif') : row.status} />{:else}{cell(row, column[0])}{/if}</td>{/each}<td class="px-4 py-3"><div class="flex gap-2">{#if module === 'santri'}<button onclick={() => lihatRiwayat(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Riwayat</button>{/if}<button onclick={() => { edit(row); if (module === 'santri') form._ada = true; }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Edit</button>{#if module === 'kelompok'}<button onclick={() => groupDialog = { type: 'pindah', nis: students.find((student) => student.kelompok_id === row.id)?.nis || '', target: row.id, sesuaikan: false }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Buka</button><button onclick={() => groupDialog = { type: 'alihkan', id: row.id, target: '', mulai: '', selesai: '', sesi: 'pagi,sore', alasan: '' }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Alihkan</button><button onclick={() => groupDialog = { type: 'bubar', id: row.id, alasan: '', pindahan: {} }} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">Bubarkan</button>{/if}{#if module === 'asatidz' || module === 'staf'}<button onclick={() => ubahStatus(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</button><button onclick={() => resetSandi(row)} class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-sand">Reset sandi</button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="px-4 py-12 text-center text-sm text-muted">{loading ? 'Memuat data…' : 'Belum ada data untuk ditampilkan.'}</td></tr>{/each}</tbody></table></div>
 		<div data-paginasi class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {visibleRows.length ? (santriPage - 1) * santriPageSize + 1 : 0} - {Math.min(santriPage * santriPageSize, visibleRows.length)} dari {visibleRows.length} data</span><div class="flex items-center gap-2"><button type="button" disabled={santriPage <= 1} onclick={() => santriPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {santriPage} / {santriPageCount}</span><button type="button" disabled={santriPage >= santriPageCount} onclick={() => santriPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
 	{/if}
 
 {/if}
+
+<style>
+	.tombol-hapus {
+		background: #b4233b;
+		border: 1px solid #8f1b2e;
+		color: #fff;
+		font-weight: 650;
+		cursor: pointer;
+	}
+
+	.tombol-hapus:hover:not(:disabled) {
+		background: #8f1b2e;
+	}
+
+	.tombol-hapus:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+</style>
 
 {#if module === 'alihkan'}
 	<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="overflow-x-auto"><table class="w-full min-w-[720px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Penerima</th><th class="px-4 py-3">Periode</th><th class="px-4 py-3">Sesi</th><th class="px-4 py-3">Status</th><th class="px-4 py-3"></th></tr></thead><tbody class="divide-y divide-line">{#each rows as row}<tr><td class="px-4 py-3">{row.nama || row.nomor || row.kelompok_id}</td><td class="px-4 py-3">{row.nama_penerima}</td><td class="px-4 py-3">{row.mulai} – {row.selesai}</td><td class="px-4 py-3">{row.sesi}</td><td class="px-4 py-3"><StatusBadge value={row.status} /></td><td class="px-4 py-3">{#if row.status === 'Aktif'}<button onclick={() => akhiri(row)} class="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold">Akhiri</button>{/if}</td></tr>{:else}<tr><td colspan="6" class="p-8 text-center text-muted">Belum ada alihan kelompok.</td></tr>{/each}</tbody></table></div></section>

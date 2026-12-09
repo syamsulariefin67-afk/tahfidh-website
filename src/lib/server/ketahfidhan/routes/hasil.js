@@ -64,7 +64,7 @@ hasilRouter.post('/hitung', peran('admin', 'sekretaris', 'super_admin'), asyncHa
   let dihitung = 0;
 
   transaksi(() => {
-    for (const s of all("SELECT * FROM santri WHERE status = 'Aktif' ORDER BY nis")) {
+    for (const s of all("SELECT * FROM santri WHERE status = 'Aktif' AND terhapus = 0 ORDER BY nis")) {
       const ziyadah = (get(`SELECT COALESCE(SUM(ziyadah),0) AS n FROM setoran_harian WHERE nis=? AND ${filterSetoran.sql}`,
         [s.nis, ...filterSetoran.params])).n;
       const targetDefaultSantri = targetDefault[s.program] ?? 10;

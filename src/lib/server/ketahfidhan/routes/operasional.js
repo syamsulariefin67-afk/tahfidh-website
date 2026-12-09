@@ -39,7 +39,7 @@ function pesanMidBelumDibuka(tanggal) {
 
 function santriBelumDataAwal(kelompokId) {
   return all(`SELECT s.nis, s.nama FROM santri s
-              WHERE s.kelompok_id=? AND s.status='Aktif'
+              WHERE s.kelompok_id=? AND s.status='Aktif' AND s.terhapus=0
                 AND (COALESCE(s.posisi_kini_k,0)<=0 OR NOT EXISTS (
                   SELECT 1 FROM roling r WHERE r.nis=s.nis AND (r.hasil IS NULL OR r.hasil<>'Tidak Lulus')
                 ))
@@ -59,7 +59,7 @@ operasionalRouter.get('/setoran', asyncHandler((req, res) => {
             sh.dicatat_oleh, sh.updated_at
        FROM santri s
        LEFT JOIN setoran_harian sh ON sh.nis = s.nis AND sh.tanggal = ?
-      WHERE s.status = 'Aktif' ${kelompok ? 'AND s.kelompok_id = ?' : ''}
+      WHERE s.status = 'Aktif' AND s.terhapus = 0 ${kelompok ? 'AND s.kelompok_id = ?' : ''}
       ORDER BY s.nis`,
     kelompok ? [tanggal, kelompok] : [tanggal]
   )).map((s) => ({
@@ -234,7 +234,7 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
     : sesiUntukTanggal(tanggal, config).ids.includes(sesi));
   if (!sesiAktif.length) return gagal(res, 409, `Tidak ada sesi aktif pada tanggal ${tanggal}.`);
 
-  const roster = all("SELECT nis FROM santri WHERE kelompok_id=? AND status='Aktif' ORDER BY nis", [kelompok_id]);
+  const roster = all("SELECT nis FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [kelompok_id]);
   const nisEntri = entries.map((entry) => String(entry.nis));
   if (new Set(nisEntri).size !== nisEntri.length || roster.length !== nisEntri.length || roster.some((student) => !nisEntri.includes(student.nis)))
     return gagal(res, 400, 'Daftar harus memuat setiap santri aktif kelompok tepat satu kali. Muat ulang data sebelum menyimpan.');
@@ -303,7 +303,7 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
     return gagal(res, 403, 'Muhaffidh hanya dapat menyimpan setoran kelompoknya sendiri.');
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
   if (belumDataAwal.length) return gagal(res, 409, `Lengkapi data awal semua santri dulu: ${belumDataAwal.slice(0, 5).map((s) => s.nis).join(', ')}.`);
-  const roster = all("SELECT nis FROM santri WHERE kelompok_id=? AND status='Aktif' ORDER BY nis", [kelompok_id]);
+  const roster = all("SELECT nis FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [kelompok_id]);
   const nisEntri = entries.map((entry) => String(entry.nis));
   if (new Set(nisEntri).size !== nisEntri.length || roster.length !== nisEntri.length || roster.some((student) => !nisEntri.includes(student.nis)))
     return gagal(res, 400, 'Daftar harus memuat setiap santri aktif kelompok tepat satu kali. Muat ulang data sebelum menyimpan.');
@@ -409,7 +409,7 @@ operasionalRouter.post('/target/bangkitkan', peran('admin', 'sekretaris', 'super
   const targetDefault = getPengaturan('aturan_nilai', {}).target_default || { Biasa: 10, Takhassus: 20, MAK: 20 };
   let n = 0;
   transaksi(() => {
-    for (const s of all("SELECT nis, program FROM santri WHERE status = 'Aktif'")) {
+    for (const s of all("SELECT nis, program FROM santri WHERE status = 'Aktif' AND terhapus = 0")) {
       run(`INSERT OR IGNORE INTO target_santri (nis, periode_id, target) VALUES (?, ?, ?)`, [s.nis, periode_id, targetDefault[s.program] || 10]);
       n++;
     }
@@ -547,7 +547,7 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
     "  LEFT JOIN kelompok k ON k.id = s.kelompok_id",
     "  LEFT JOIN orang o ON o.id = k.muhaffidh_id",
     "  LEFT JOIN setoran_harian sh ON sh.nis = s.nis AND sh.tanggal BETWEEN ? AND ?",
-    " WHERE s.status = 'Aktif'",
+    " WHERE s.status = 'Aktif' AND s.terhapus = 0",
     " GROUP BY s.nis, s.nama, s.kelas, s.program, k.nama, o.nama",
     " ORDER BY s.nama"
   ].join('\n'), [dari, sampai]);
@@ -575,7 +575,7 @@ operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
   const tanggal = req.query.tanggal || new Date().toISOString().slice(0, 10);
   const belum = (all(
     `SELECT k.id, k.kode, k.nama, k.muhaffidh_id, o.nama AS nama_muhaffidh,
-            (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id = k.id AND s.status='Aktif') AS jumlah,
+            (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id = k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah,
             (SELECT COUNT(*) FROM setoran_harian sh WHERE sh.kelompok_id = k.id AND sh.tanggal = ?) AS terisi
        FROM kelompok k LEFT JOIN orang o ON o.id = k.muhaffidh_id WHERE k.aktif = 1 ORDER BY k.kode`, [tanggal]
   )).map((k) => ({ ...k, belum: Math.max(0, k.jumlah - k.terisi) }));
@@ -589,6 +589,6 @@ operasionalRouter.get('/pantau/roling', asyncHandler((req, res) => {
     `SELECT s.nis, s.nama, s.kelas, k.kode AS kode_kelompok, o.nama AS nama_mursyid,
             (SELECT COUNT(*) FROM roling r WHERE r.nis = s.nis AND r.tanggal BETWEEN ? AND ?) AS jumlah_roling
        FROM santri s LEFT JOIN kelompok k ON k.id = s.kelompok_id LEFT JOIN orang o ON o.id = k.mursyid_id
-      WHERE s.status = 'Aktif' ORDER BY s.nis`, [dari, sampai]
+      WHERE s.status = 'Aktif' AND s.terhapus = 0 ORDER BY s.nis`, [dari, sampai]
   )).filter((s) => s.jumlah_roling === 0));
 }));

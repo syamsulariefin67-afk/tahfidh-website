@@ -67,7 +67,8 @@ function simpan(b, kelas) {
          jurusan=excluded.jurusan, rombel=excluded.rombel, asal=excluded.asal, program=excluded.program,
          kategori=excluded.kategori, status=excluded.status, kelompok_id=excluded.kelompok_id,
          tahun_id=excluded.tahun_id, mursyid_id=excluded.mursyid_id,
-         posisi_awal_k=excluded.posisi_awal_k, posisi_kini_k=excluded.posisi_kini_k, updated_at=excluded.updated_at`,
+         posisi_awal_k=excluded.posisi_awal_k, posisi_kini_k=excluded.posisi_kini_k,
+         terhapus=0, updated_at=excluded.updated_at`,
     [b.nis, b.nama, b.kelas, kelas.tingkat, kelas.jurusan || null, kelas.rombel || null, b.asal || null,
      b.program, b.kategori, b.status, b.kelompok_id || null, b.tahun_id || null, b.mursyid_id || null,
      Number(b.posisi_awal_k || 0), Number(b.posisi_kini_k || 0), now(), now()]);
@@ -89,9 +90,11 @@ santriRouter.get('/', asyncHandler((req, res) => {
   let sql = `SELECT s.*, k.nomor AS nomor_kelompok, k.jenis AS jenis_kelompok, o.nama AS nama_mursyid, om.nama AS nama_muhaffidh,
             (SELECT r.posisi_sampai FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_posisi,
             (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Tidak Lulus') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_tanggal,
-            (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Awal') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_terakhir_input_tanggal
+            (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Awal') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_terakhir_input_tanggal,
+            (SELECT sh.tanggal FROM setoran_harian sh WHERE sh.nis = s.nis ORDER BY sh.tanggal DESC, sh.id DESC LIMIT 1) AS hafalan_tanggal,
+            (SELECT sh.updated_at FROM setoran_harian sh WHERE sh.nis = s.nis ORDER BY sh.tanggal DESC, sh.id DESC LIMIT 1) AS hafalan_diperbarui
        FROM santri s`;
-  sql += ' LEFT JOIN kelompok k ON k.id = s.kelompok_id LEFT JOIN orang o ON o.id = COALESCE(s.mursyid_id, k.mursyid_id) LEFT JOIN orang om ON om.id = k.muhaffidh_id WHERE 1=1';
+  sql += ' LEFT JOIN kelompok k ON k.id = s.kelompok_id LEFT JOIN orang o ON o.id = COALESCE(s.mursyid_id, k.mursyid_id) LEFT JOIN orang om ON om.id = k.muhaffidh_id WHERE s.terhapus = 0';
   const p = [];
   if (hanyaMursyid) { sql += ' AND (k.mursyid_id = ? OR s.mursyid_id = ?)'; p.push(req.user.orang_id, req.user.orang_id); }
   if (hanyaMuhaffidh) {
@@ -158,6 +161,59 @@ santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin'
     log({ tabel: 'santri', ref_id: lama.nis, aksi: 'ubah', oleh: req.user.username });
   });
   return sukses(res, get('SELECT * FROM santri WHERE nis = ?', [lama.nis]), 'Data santri disimpan.');
+}));
+
+/** Tabel yang bergantung pada santri; harus dibersihkan sebelum baris santri dihapus. */
+const DEPENDEN_SANTRI = [
+  'uhq_peserta', 'hasil_periode', 'koreksi_posisi', 'penilaian_mid',
+  'target_santri', 'roling', 'setoran_harian', 'penempatan',
+];
+
+function hapusSantriDaftar(daftar) {
+  if (!daftar.length) return 0;
+  const tanda = daftar.map(() => '?').join(',');
+  for (const tabel of DEPENDEN_SANTRI) run(`DELETE FROM ${tabel} WHERE nis IN (${tanda})`, daftar);
+  return run(`DELETE FROM santri WHERE nis IN (${tanda})`, daftar).changes;
+}
+
+/**
+ * Hapus santri beserta setoran, roling, penempatan, target, dan hasil terkait.
+ * `mode: 'semua'` menghapus santri pada tahun ajaran yang sedang dipakai saja.
+ * `mode: 'tampil'` hanya menyembunyikan santri dari daftar (soft delete) tanpa
+ * menghapus setoran harian, roling, penempatan, atau riwayat lain.
+ */
+santriRouter.post('/hapus', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  const semua = b.mode === 'semua';
+  const daftar = Array.isArray(b.nis)
+    ? [...new Set(b.nis.map((nis) => String(nis || '')).filter(Boolean))]
+    : [];
+  if (!semua && !daftar.length) return gagal(res, 400, 'Tidak ada santri yang dipilih untuk dihapus.');
+  let dihapus = 0;
+  if (!semua) {
+    transaksi(() => {
+      for (let i = 0; i < daftar.length; i += 400) {
+        const bagian = daftar.slice(i, i + 400);
+        const tanda = bagian.map(() => '?').join(',');
+        dihapus += run(`UPDATE santri SET terhapus=1, updated_at=? WHERE terhapus=0 AND nis IN (${tanda})`,
+          [now(), ...bagian]).changes;
+      }
+      log({ tabel: 'santri', aksi: 'sembunyikan', detail: { nis: daftar, jumlah: dihapus }, oleh: req.user.username });
+    });
+    return sukses(res, { dihapus, mode: 'tampil' },
+      `${dihapus} santri disembunyikan dari daftar. Riwayat setoran, roling, dan penempatan tetap tersimpan.`);
+  }
+  const tahun = tahunDipakai(b.tahun_id);
+  if (!tahun) return gagal(res, 400, 'Belum ada tahun ajaran. Buat tahun ajaran dulu sebelum menghapus.');
+  transaksi(() => {
+    const target = all('SELECT nis FROM santri WHERE tahun_id=?', [tahun.id]).map((s) => s.nis);
+    for (let i = 0; i < target.length; i += 400) {
+      dihapus += hapusSantriDaftar(target.slice(i, i + 400));
+    }
+    log({ tabel: 'santri', aksi: 'hapus_semua', detail: { tahun: tahun.nama, jumlah: dihapus }, oleh: req.user.username });
+  });
+  return sukses(res, { dihapus, mode: 'semua', tahun: tahun.nama },
+    `${dihapus} santri tahun ajaran ${tahun.nama} beserta setoran/roling terkait berhasil dihapus.`);
 }));
 
 function cariKelompokImport(teks, tahunId) {
@@ -285,7 +341,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
 }));
 
 santriRouter.get('/ekspor/csv', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
-  const daftar = all('SELECT * FROM santri ORDER BY nis');
+  const daftar = all('SELECT * FROM santri WHERE terhapus=0 ORDER BY nis');
   const csv = '\uFEFF' + keCsv([
     ['NIS', 'Nama', 'Kelas', 'Program', 'Kategori', 'Asal', 'Status'],
     ...daftar.map((s) => [s.nis, s.nama, s.kelas, s.program, s.kategori, s.asal || '', s.status]),

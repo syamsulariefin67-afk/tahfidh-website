@@ -310,25 +310,24 @@
 		.utama:has(> .konten > .halaman[data-halaman='tahun']) > .konten { flex:0 0 auto; min-height:auto; overflow:visible; }
 		.halaman[data-halaman='tahun'] { display:block; overflow:visible; }
 	}
-	.halaman:has(> :global(.people-page)) { overflow:hidden; }
 	.halaman:has(> :global(section > .overflow-x-auto > table)),
 	.halaman:has(> :global(section.overflow-x-auto > table)) { display:flex; flex-direction:column; }
 	.halaman:has(> :global(section > .overflow-x-auto > table)) > :global(:not(section:has(> .overflow-x-auto > table))),
 	.halaman:has(> :global(section.overflow-x-auto > table)) > :global(:not(section.overflow-x-auto:has(> table))) { flex-shrink:0; }
-	.halaman > :global(section:has(> .overflow-x-auto > table)) { display:flex; flex-direction:column; flex:1 1 0; min-height:160px; overflow:hidden; }
-	.halaman > :global(section > .overflow-x-auto:has(> table)) { flex:1 1 auto; min-height:0; overflow:auto; }
-	.halaman > :global(section.overflow-x-auto:has(> table)) { flex:1 1 0; min-height:160px; overflow:auto; }
+	/* Kartu tabel mengikuti tinggi isinya; halaman yang memegang scroll bila isinya panjang. */
+	.halaman > :global(section:has(> .overflow-x-auto > table)) { display:flex; flex-direction:column; flex:0 0 auto; min-height:0; overflow:hidden; }
+	.halaman > :global(section > .overflow-x-auto:has(> table)) { flex:0 0 auto; min-height:0; overflow:auto; }
+	.halaman > :global(section.overflow-x-auto:has(> table)) { flex:0 0 auto; min-height:0; overflow:auto; }
 	.halaman > :global(section > .overflow-x-auto > table > thead th),
 	.halaman > :global(section.overflow-x-auto > table > thead th) { position:sticky; top:0; z-index:1; background:var(--color-cream); }
 	.halaman[data-halaman='rubrik'] { display:flex; flex-direction:column; }
 	.halaman[data-halaman='rubrik'] > :global(:not(section.space-y-4)) { flex-shrink:0; }
-	.halaman[data-halaman='rubrik'] > :global(section.space-y-4) { flex:1; min-height:0; overflow:auto; }
-	.halaman[data-halaman='kelompok'] > :global(section.daftar-kelompok) { max-height:45dvh; overflow:auto; }
-	.halaman[data-halaman='uhq'] :global(.overflow-x-auto:has(> table)) { max-height:40dvh; overflow:auto; }
+	.halaman[data-halaman='rubrik'] > :global(section.space-y-4) { flex:0 0 auto; min-height:0; overflow:visible; }
+	.halaman[data-halaman='uhq'] :global(.overflow-x-auto:has(> table)) { overflow:auto; }
 	.halaman[data-halaman='uhq'] :global(.overflow-x-auto > table > thead th) { position:sticky; top:0; z-index:1; background:var(--color-cream); }
 	.halaman[data-halaman='setoran']:has(> :global(section.initial-data)) { display:flex; flex-direction:column; }
-	.halaman[data-halaman='setoran'] > :global(section.initial-data) { flex:1; min-height:160px; display:flex; flex-direction:column; }
-	.halaman[data-halaman='setoran'] > :global(section.initial-data > .space-y-3) { min-height:0; overflow:auto; }
+	.halaman[data-halaman='setoran'] > :global(section.initial-data) { flex:0 0 auto; min-height:0; display:flex; flex-direction:column; }
+	.halaman[data-halaman='setoran'] > :global(section.initial-data > .space-y-3) { min-height:0; overflow:visible; }
 	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
 	:global(html[data-tema='gelap']) .shell::before {
 		background:linear-gradient(112deg, #163553 0%, #164451 47%, #17513f 100%);
