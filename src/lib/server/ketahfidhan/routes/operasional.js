@@ -137,23 +137,37 @@ function tanggalMundur(tanggal, hari) {
   return dt.toISOString().slice(0, 10);
 }
 
+const LABEL_SESI_ALIHAN = { pagi: 'Pagi', sore: 'Sore', 'pagi,sore': 'Pagi & Sore' };
+
+/** Apakah alihan mencakup sesi yang diminta. Sesi kosong berarti semua sesi. */
+function sesiAlihanMencakup(nilai, sesi) {
+  if (!sesi) return true;
+  return String(nilai || 'pagi,sore').split(',').map((item) => item.trim()).includes(sesi);
+}
+
+function labelSesiAlihan(nilai) {
+  return LABEL_SESI_ALIHAN[nilai] || 'Pagi & Sore';
+}
+
 /** Alihan aktif pada tanggal tertentu, beserta nama penerimanya. */
-function alihanAktif(kelompokId, tanggal) {
-  return get(`SELECT a.*, o.nama AS nama_penerima
-                FROM alihan_kelompok a
-                LEFT JOIN orang o ON o.id = a.penerima_id
-               WHERE a.kelompok_id=? AND a.status='Aktif' AND a.mulai<=? AND a.selesai>=?
-               ORDER BY a.created_at DESC, a.id DESC LIMIT 1`, [kelompokId, tanggal, tanggal]) || null;
+function alihanAktif(kelompokId, tanggal, sesi = null) {
+  const baris = all(`SELECT a.*, o.nama AS nama_penerima
+                       FROM alihan_kelompok a
+                       LEFT JOIN orang o ON o.id = a.penerima_id
+                      WHERE a.kelompok_id=? AND a.status='Aktif' AND a.mulai<=? AND a.selesai>=?
+                      ORDER BY a.created_at DESC, a.id DESC`, [kelompokId, tanggal, tanggal]);
+  return baris.find((item) => sesiAlihanMencakup(item.sesi, sesi)) || null;
 }
 
 /**
- * Hak membuka/mengisi setoran sebuah kelompok.
+ * Hak membuka/mengisi setoran sebuah kelompok pada satu sesi.
  * - Peran pengelola (super admin/admin/sekretaris/operator) bebas.
  * - Muhaffidh: kelompok sendiri, atau kelompok yang dialihkan kepadanya.
- * - Pemilik asal hanya boleh melihat (mode baca) selama kelompoknya dialihkan.
+ * - Alihan hanya berlaku pada sesi yang dipilih saat membuat alihan.
+ * - Pemilik asal hanya boleh melihat (mode baca) pada sesi yang dialihkan.
  */
-function aksesKelompokSetoran(user, kelompokId, tanggal, mode = 'tulis') {
-  const alihan = alihanAktif(kelompokId, tanggal);
+function aksesKelompokSetoran(user, kelompokId, tanggal, mode = 'tulis', sesi = null) {
+  const alihan = alihanAktif(kelompokId, tanggal, sesi);
   if (user.peran.some((p) => PERAN_BEBAS_SETORAN.includes(p))) return { boleh: true, alihan };
   const kelompok = get('SELECT muhaffidh_id FROM kelompok WHERE id=?', [kelompokId]);
   if (!kelompok) return { boleh: false, alasan: 'Kelompok tidak ditemukan.' };
@@ -163,10 +177,22 @@ function aksesKelompokSetoran(user, kelompokId, tanggal, mode = 'tulis') {
   if (pemilik) {
     if (mode === 'baca') return { boleh: true, alihan };
     if (alihan)
-      return { boleh: false, alasan: `Kelompok sedang dialihkan kepada ${alihan.nama_penerima || 'muhaffidh lain'} sampai ${alihan.selesai}. Input setoran tidak dapat dilakukan selama masa alihan.` };
+      return { boleh: false, alasan: `Kelompok sedang dialihkan kepada ${alihan.nama_penerima || 'muhaffidh lain'} untuk sesi ${labelSesiAlihan(alihan.sesi)} sampai ${alihan.selesai}. Input sesi tersebut tidak dapat dilakukan selama masa alihan.` };
     return { boleh: true, alihan: null };
   }
+  const alihanHari = alihanAktif(kelompokId, tanggal);
+  if (alihanHari && String(alihanHari.penerima_id) === String(user.orang_id))
+    return { boleh: false, alasan: `Alihan yang Anda terima hanya mencakup sesi ${labelSesiAlihan(alihanHari.sesi)}.` };
   return { boleh: false, alasan: 'Muhaffidh hanya dapat membuka kelompok sendiri atau kelompok yang dialihkan kepadanya.' };
+}
+
+/** Semua sesi yang akan ditulis harus boleh diakses; pesan menyebut sesinya. */
+function aksesSemuaSesi(user, kelompokId, tanggal, daftarSesi) {
+  for (const sesi of daftarSesi) {
+    const akses = aksesKelompokSetoran(user, kelompokId, tanggal, 'tulis', sesi);
+    if (!akses.boleh) return { ...akses, alasan: `Sesi ${labelSesiAlihan(sesi)}: ${akses.alasan}` };
+  }
+  return { boleh: true };
 }
 
 /** Admin bebas; pengguna lain boleh mengedit tanggal lama selama Mid-nya masih aktif atau sudah disetujui admin. */
@@ -307,7 +333,7 @@ operasionalRouter.post('/setoran/simpan', peran('muhaffidh', 'operator', 'sekret
   const soreAktif = hari ? Number(hari.sesi_sore) === 1 : sesiOtomatis.sore;
   if (!pagiAktif || !soreAktif) return gagal(res, 409, 'Simpan satu sesi pada satu waktu. Kalender tanggal ini tidak memiliki sesi pagi dan sore sekaligus.');
   if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
-  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
+  const akses = aksesSemuaSesi(req.user, kelompok_id, tanggal, ['pagi', 'sore']);
   if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);
@@ -373,7 +399,7 @@ operasionalRouter.post('/setoran/satu', peran('muhaffidh', 'operator', 'sekretar
     : sesiUntukTanggal(tanggal, getSesiConfig()).ids.includes(sesi);
   if (!sesiTerjadwal) return gagal(res, 409, `Sesi ${sesi} tidak ada pada tanggal ${tanggal} menurut kalender. Entri ditolak.`);
   if (tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
-  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
+  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal, 'tulis', sesi);
   if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);
@@ -443,8 +469,6 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
   if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user, kelompok_id)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
-  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
-  if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);
   const belumDataAwal = santriBelumDataAwal(kelompok_id);
@@ -457,6 +481,8 @@ operasionalRouter.post('/setoran/simpan-hari', peran('muhaffidh', 'operator', 's
     ? Number(jadwal.efektif) === 1 && Number(jadwal[`sesi_${sesi}`]) === 1
     : sesiUntukTanggal(tanggal, config).ids.includes(sesi));
   if (!sesiAktif.length) return gagal(res, 409, `Tidak ada sesi aktif pada tanggal ${tanggal}.`);
+  const akses = aksesSemuaSesi(req.user, kelompok_id, tanggal, sesiAktif);
+  if (!akses.boleh) return gagal(res, 403, akses.alasan);
 
   const roster = all("SELECT nis, posisi_kini_k FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0 ORDER BY nis", [kelompok_id]);
   const posisiSantri = new Map(roster.map((student) => [String(student.nis), Number(student.posisi_kini_k || 0)]));
@@ -525,7 +551,7 @@ operasionalRouter.post('/setoran/grup', peran('muhaffidh', 'operator', 'sekretar
   const jendela = Number(aturan.jendela_input_hari || 7);
   const batas = new Date(Date.now() - jendela * 86400000).toISOString().slice(0, 10);
   if (tanggal < batas && !bolehEditTanggalLama(tanggal, req.user, kelompok_id)) return gagal(res, 400, `Tanggal di luar jendela ${jendela} hari. Gunakan operator/admin.`);
-  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal);
+  const akses = aksesKelompokSetoran(req.user, kelompok_id, tanggal, 'tulis', sesi);
   if (!akses.boleh) return gagal(res, 403, akses.alasan);
   const batasHarian = pesanBatasHarian(tanggal, kelompok_id, req.user);
   if (batasHarian) return gagal(res, 403, batasHarian);

@@ -271,13 +271,13 @@
 	.avatar { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:50%; background:var(--color-leaf); color:#fff; font-size:11px; font-weight:750; }
 	.account-trigger .avatar { border:2px solid #ffffff; background:var(--color-leaf); color:#ffffff; box-shadow:0 2px 7px rgb(0 102 41 / .22); }
 	.account-copy strong,.account-copy small { display:block; max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-	.account-trigger .account-copy strong { color:#123c29; font-size:11px; font-weight:650; }
+	.account-trigger .account-copy strong { color:#123c29; font-size:11px; font-weight: 600; }
 	.account-trigger .account-copy small { margin-top:1px; color:#648072; font-size:9.5px; }
 	.account-chevron { margin-left:3px; color:#517566; font-size:11px; }
 	.account-menu { position:absolute; top:calc(100% + 9px); right:0; z-index:80; width:230px; padding:8px; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); box-shadow:0 12px 32px rgb(23 40 30 / .13); }
 	.account-menu-heading { display:flex; align-items:center; gap:9px; padding:7px; }
 	.account-menu-heading strong,.account-menu-heading small { display:block; max-width:155px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-	.account-menu-heading strong { color:var(--color-ink); font-size:11px; font-weight:650; }
+	.account-menu-heading strong { color:var(--color-ink); font-size:11px; font-weight: 600; }
 	.account-menu-heading small { margin-top:2px; color:var(--color-muted); font-size:10px; }
 	.menu-divider { height:1px; margin:5px 0; background:var(--color-line); }
 	.account-menu > button,.account-menu > a { display:flex; align-items:center; gap:9px; width:100%; padding:9px; border:0; border-radius:0; background:transparent; color:var(--color-ink); text-align:left; text-decoration:none; font-size:11.5px; cursor:pointer; }

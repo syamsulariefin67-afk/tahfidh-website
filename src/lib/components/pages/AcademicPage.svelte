@@ -715,7 +715,7 @@
 	.month-nav:active { transform:scale(.94); }
 	.calendar-toolbar { display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:12px; }
 	.month-picker-wrap { position:relative; display:flex; justify-content:center; }
-	.month-picker-label { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:11rem; padding:7px 14px; border:1px solid var(--color-line); border-radius:999px; background:var(--color-paper); color:var(--color-ink); font-size:13px; cursor:pointer; text-transform:capitalize; transition:background .15s,border-color .15s; }
+	.month-picker-label { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:11rem; padding:7px 14px; border:1px solid var(--color-line); border-radius:999px; background:var(--color-paper); color:var(--color-ink); font-size:12px; font-weight: 600; cursor:pointer; text-transform:capitalize; transition:background .15s,border-color .15s; }
 	.month-picker-label:hover { background:var(--color-cream); border-color:var(--color-leaf); }
 	.month-caret { color:var(--color-muted); font-size:9px; line-height:1; }
 	.month-pop-backdrop { position:fixed; inset:0; z-index:55; border:0; background:transparent; cursor:default; }
@@ -725,11 +725,11 @@
 	.month-pop-head button { display:grid; place-items:center; width:28px; height:28px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); color:var(--color-ink); font-size:18px; line-height:1; cursor:pointer; }
 	.month-pop-head button:hover { background:var(--color-cream); }
 	.month-pop-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
-	.month-pop-item { padding:8px 4px; border:1px solid transparent; border-radius:8px; background:var(--color-cream); color:var(--color-ink); font-size:11px; font-weight:600; cursor:pointer; transition:background .12s,border-color .12s; }
+	.month-pop-item { padding:8px 4px; border:1px solid transparent; border-radius:8px; background:var(--color-cream); color:var(--color-ink); font-size:12px; font-weight: 600; cursor:pointer; transition:background .12s,border-color .12s; }
 	.month-pop-item:hover { border-color:var(--color-leaf); background:#f1f8f3; }
 	.month-pop-item.aktif { border-color:var(--color-leaf); background:#e6f5ec; color:#0b5d33; font-weight:700; }
 	.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; }
-	.calendar-weekdays { margin-bottom:6px; padding:4px 2px; border:1px solid #edf2ee; border-radius:10px; background:#f7faf8; color:#64746b; text-align:center; font-size:10px; font-weight:650; letter-spacing:.01em; }
+	.calendar-weekdays { margin-bottom:6px; padding:4px 2px; border:1px solid #edf2ee; border-radius:10px; background:#f7faf8; color:#64746b; text-align:center; font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
 	.calendar-weekdays > div { padding:5px 2px; }
 	.calendar-day,.calendar-empty { position:relative; min-width:0; min-height:58px; padding:7px; border:1px solid transparent; border-radius:10px; }
 	.calendar-day { display:flex; flex-direction:column; align-items:flex-start; gap:5px; border-color:#edf2ee; background:var(--color-paper); color:var(--color-ink); text-align:left; cursor:pointer; transition:background .12s,border-color .12s,box-shadow .12s,transform .12s; }
@@ -740,7 +740,7 @@
 	.calendar-day.selected { border-color:var(--color-leaf); background:#eef8f2; box-shadow:0 0 0 2px rgba(0,153,51,.18); }
 	.calendar-day.today .calendar-day-number { display:inline-grid; place-items:center; min-width:19px; height:19px; padding:0 4px; border-radius:999px; background:var(--color-leaf); color:#fff; font-weight:700; }
 	.calendar-day.today.weekend .calendar-day-number { color:#fff; }
-	.calendar-day-number { font-size:11px; font-weight:650; line-height:1; }
+	.calendar-day-number { font-size:11px; font-weight: 600; line-height:1; }
 	.calendar-day-sessions { display:flex; flex-wrap:wrap; gap:2px; }
 	.calendar-day-sessions i { display:grid; place-items:center; min-width:15px; height:14px; padding:0 3px; border-radius:4px; background:#dcefe4; color:#1f6d4e; font-size:8px; font-style:normal; font-weight:700; line-height:1; }
 	.calendar-day-holiday { color:#8a9a90; font-size:8px; font-weight:600; }
@@ -750,7 +750,7 @@
 	.active-status { background:#e4f4ea; color:#27744f; }
 	.manual-status { background:#fff0d4; color:#9b641a; }
 	.neutral-status { background:var(--color-cream); color:var(--color-muted); }
-	.session-choice { display:flex; align-items:center; gap:6px; min-height:34px; padding:6px 8px; border:1px solid var(--color-line); border-radius:7px; background:var(--color-paper); color:var(--color-ink); font-size:10px; }
+	.session-choice { display:flex; align-items:center; gap:6px; min-height:34px; padding:6px 8px; border:1px solid var(--color-line); border-radius:7px; background:var(--color-paper); color:var(--color-ink); font-size:11.5px; font-weight:600; }
 	.session-choice input { accent-color:var(--color-leaf); }
 	.legend-dot { display:inline-block; width:7px; height:7px; margin-right:4px; border-radius:50%; }
 	.effective-dot { background:#6bb889; }
@@ -763,18 +763,18 @@
 	.academic-card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--color-line); }
 	.academic-icon-btn { display:grid; place-items:center; width:32px; height:32px; flex:0 0 auto; border:1px solid var(--color-line); border-radius:9px; background:var(--color-paper); color:var(--color-ink); font-size:20px; font-weight:600; line-height:1; cursor:pointer; }
 	.academic-icon-btn:hover { background:var(--color-cream); border-color:var(--color-leaf); }
-	.academic-manage-btn { flex:0 0 auto; padding:7px 12px; border:1px solid var(--color-line); border-radius:9px; background:var(--color-paper); color:var(--color-ink); font-size:11px; font-weight:650; cursor:pointer; }
+	.academic-manage-btn { flex:0 0 auto; padding:7px 12px; border:1px solid var(--color-line); border-radius:9px; background:var(--color-paper); color:var(--color-ink); font-size:12px; font-weight: 600; cursor:pointer; }
 	.academic-manage-btn:hover { background:var(--color-cream); border-color:var(--color-leaf); }
 	.academic-year-list { display:flex; flex-direction:column; gap:8px; padding:12px; flex:1; min-height:0; overflow-y:auto; }
 	.academic-year { flex:0 0 auto; overflow:hidden; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); transition:border-color .15s ease, box-shadow .15s ease; }
 	.academic-year:hover { border-color:#cfe5d8; }
 	.academic-year-head { display:block; width:100%; padding:12px 14px 8px; border:0; background:transparent; color:var(--color-ink); text-align:left; cursor:pointer; }
 	.academic-year-head:hover { background:color-mix(in srgb,var(--color-leaf) 5%,var(--color-paper)); }
-	.academic-year-name { font-size:14px; font-weight:700; line-height:1.2; }
-	.academic-year-meta { display:block; margin-top:3px; color:var(--color-muted); font-size:11px; line-height:1.35; }
+	.academic-year-name { font-size:15px; font-weight: 600; line-height:1.2; }
+	.academic-year-meta { display:block; margin-top:3px; color:var(--color-muted); font-size:11.5px; line-height:1.35; }
 	.academic-year-actions { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 12px; }
 	.mid-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-top:16px; padding-bottom:12px; border-bottom:1px solid var(--color-line); }
-	.mid-tab { display:inline-flex; align-items:center; gap:7px; padding:7px 11px; border:1px solid var(--color-line); background:var(--color-paper); color:var(--color-muted); font-size:11px; font-weight:650; cursor:pointer; }
+	.mid-tab { display:inline-flex; align-items:center; gap:7px; padding:7px 11px; border:1px solid var(--color-line); background:var(--color-paper); color:var(--color-muted); font-size:12px; font-weight: 600; cursor:pointer; }
 	.mid-tab:hover { background:var(--color-cream); }
 	.mid-tab.aktif { border-color:var(--color-leaf); background:color-mix(in srgb,var(--color-leaf) 8%,var(--color-paper)); color:var(--color-ink); }
 	.mid-panel { padding-top:14px; }

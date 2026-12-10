@@ -143,36 +143,36 @@
 <style>
 	.home-card { margin-bottom:14px; padding:18px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); box-shadow:0 1px 2px rgba(20,35,27,.035); }
 	.greeting :global(h2) { font-size:20px; font-weight:700; }
-	.greeting :global(p) { font-size:12.5px; }
+	.greeting :global(p) { font-size:13px; }
 	.stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
 	.stat { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:14px 16px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); }
-	.stat p { color:#7b8a81; font-size:9.5px; font-weight:650; text-transform:uppercase; letter-spacing:.06em; }
-	.stat strong { display:block; margin-top:4px; color:var(--color-ink); font-size:21px; font-weight:650; }
+	.stat p { color:#7b8a81; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
+	.stat strong { display:block; margin-top:4px; color:#009933; font-size:19px; font-weight: 600; }
 	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; font-size:15px; }
-	h3 { margin:0 0 12px; font-size:14px; font-weight:650; }
+	h3 { margin:0 0 12px; font-size:15px; font-weight: 600; }
 	.shortcuts { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:8px; }
 	.shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid #e4ebe7; border-radius:10px; color:var(--color-ink); transition:background .15s ease, border-color .15s ease; }
 	.shortcut:hover { background:#f5f9f6; border-color:#d6e3db; }
 	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; }
 	.shortcut-copy { min-width:0; flex:1; }
-	.shortcut strong { display:block; font-size:12.5px; font-weight:600; }
-	.shortcut small { display:block; color:#7b8a81; font-size:10.5px; }
-	.about { color:#7b8a81; font-size:12px; }
+	.shortcut strong { display:block; font-size:13px; font-weight: 600; }
+	.shortcut small { display:block; color:#7b8a81; font-size:11.5px; }
+	.about { color:#7b8a81; font-size:13px; }
 	.approval-card { border-color:#f0d3a4; background:#fffdf7; }
 	.approval-card.has-pending { box-shadow:0 2px 10px rgb(138 90 18 / .08); }
 	.approval-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-	.approval-lead { margin:0; color:#7b8a81; font-size:12px; }
+	.approval-lead { margin:0; color:#7b8a81; font-size:13px; }
 	.approval-lead strong { color:#8a5a12; }
-	.approval-manage { flex-shrink:0; border:1px solid #f0d3a4; border-radius:8px; background:#fff; padding:6px 10px; font-size:11.5px; font-weight:650; color:#8a5a12; text-decoration:none; }
+	.approval-manage { flex-shrink:0; border:1px solid #f0d3a4; border-radius:var(--ds-radius-control); background:#fff; padding:6px 10px; font-size:12px; font-weight: 600; color:#8a5a12; text-decoration:none; }
 	.approval-manage:hover { background:#fdf6e7; }
 	.approval-messages { display:grid; gap:6px; margin-top:10px; max-height:190px; overflow:auto; }
 	.approval-message { display:flex; align-items:flex-start; gap:9px; padding:8px 10px; border:1px solid #f0e0bf; border-radius:9px; background:#fff; color:var(--color-ink); text-decoration:none; }
 	.approval-message:hover { background:#fff9ee; }
 	.approval-dot { display:grid; place-items:center; width:20px; height:20px; flex-shrink:0; border-radius:50%; background:#f7e2b8; color:#8a5a12; font-size:11px; font-weight:800; }
 	.approval-message-copy { min-width:0; flex:1; }
-	.approval-message-copy strong { display:block; font-size:12px; font-weight:650; }
-	.approval-message-copy small { display:block; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#7b8a81; font-size:10.5px; }
-	.approval-since { flex-shrink:0; color:#9a8a70; font-size:10px; }
+	.approval-message-copy strong { display:block; font-size:13px; font-weight: 600; }
+	.approval-message-copy small { display:block; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#7b8a81; font-size:11.5px; }
+	.approval-since { flex-shrink:0; color:#9a8a70; font-size:11px; }
 	@media (max-width:1023px) {
 		.stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
 	}

@@ -130,6 +130,7 @@ export function migrasi() {
 		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'sesi', 'VARCHAR(16) NULL');
+		pastikanKolom('alihan_kelompok', 'sesi', "VARCHAR(16) NOT NULL DEFAULT 'pagi,sore'");
 		// Konsep bentuk rolling (Maju/Duduk) sudah dihapus.
 		if (get("SELECT 1 AS ada FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'roling' AND column_name = 'bentuk'")) {
 			run('ALTER TABLE roling DROP COLUMN bentuk');

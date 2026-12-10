@@ -430,11 +430,11 @@
 	<div><h2 class="text-xl font-semibold text-white">{activeTitle}</h2><p class="mt-1 text-sm text-white">Kelola data secara terpusat dan lihat perubahan terbaru.</p></div>
 	{#if ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
 
-		<div class="master-page-actions flex flex-wrap gap-2">
-			{#if module === 'santri'}<Button variant="secondary" size="sm" onclick={() => importDialog = 'santri'}>Impor</Button>
-			{:else if module === 'kelompok'}<Button variant="secondary" size="sm" onclick={() => importDialog = 'kelompok'}>Impor kelompok</Button><Button variant="secondary" size="sm" onclick={() => importDialog = 'penempatan'}>Impor penempatan</Button>
-			{:else}<Button variant="secondary" size="sm" onclick={() => importDialog = 'orang'}>Impor</Button>{/if}
-			{#if module !== 'kelompok'}<Button variant="secondary" size="sm" onclick={ekspor}>Ekspor</Button>{:else}<Button variant="secondary" size="sm" onclick={ekspor}>Ekspor kelompok</Button>{/if}
+		<div class="master-page-actions flex flex-wrap items-center gap-2">
+			{#if module === 'santri'}<Button variant="secondary" onclick={() => importDialog = 'santri'}>Impor</Button>
+			{:else if module === 'kelompok'}<Button variant="secondary" onclick={() => importDialog = 'kelompok'}>Impor kelompok</Button><Button variant="secondary" onclick={() => importDialog = 'penempatan'}>Impor penempatan</Button>
+			{:else}<Button variant="secondary" onclick={() => importDialog = 'orang'}>Impor</Button>{/if}
+			{#if module !== 'kelompok'}<Button variant="secondary" onclick={ekspor}>Ekspor</Button>{:else}<Button variant="secondary" onclick={ekspor}>Ekspor kelompok</Button>{/if}
 			{#if ['santri', 'kelompok'].includes(module) && user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))}
 				<button type="button" class="tombol-hapus" onclick={() => { hapusOpen = true; errorMessage = ''; notice = ''; }}>Hapus data</button>
 			{/if}
@@ -542,7 +542,7 @@
 							</table>
 						</div>
 						{#if anggotaKelompok.some((student) => kelasTidakSesuai(student, kelompokDialog)) || anggotaKelompok.some((student) => programTidakSesuai(student, kelompokDialog))}
-							<p class="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Baris kuning memiliki kelas atau program yang berbeda dari kelompok. Program santri wajib sama dengan program kelompok, kecuali kelompok Khotimin. Sesuaikan penempatan bila perlu.</p>
+							<p class="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Baris kuning memiliki kelas atau program yang berbeda dari kelompok. Program santri wajib sama dengan program kelompok, kecuali kelompok Khatimin. Sesuaikan penempatan bila perlu.</p>
 						{/if}
 					{:else}
 						<p class="mt-4 rounded-lg bg-sand p-4 text-sm text-muted">Belum ada santri aktif di kelompok ini.</p>
@@ -584,7 +584,7 @@
 		</section></div>
 	{/if}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-		{#each [['Total kelompok', rows.length], ['Aktif', rows.filter((row) => row.aktif).length], ["Tasmi'", rows.filter((row) => row.jenis === "Tasmi'").length], ['Khotimin', rows.filter((row) => row.jenis === 'Khotimin').length], ['Santri ditempatkan', students.filter((row) => row.kelompok_id).length], ['Belum berkelompok', students.filter((row) => !row.kelompok_id).length]] as [label, value]}
+		{#each [['Total kelompok', rows.length], ['Aktif', rows.filter((row) => row.aktif).length], ["Tasmi'", rows.filter((row) => row.jenis === "Tasmi'").length], ['Khatimin', rows.filter((row) => row.jenis === 'Khotimin').length], ['Santri ditempatkan', students.filter((row) => row.kelompok_id).length], ['Belum berkelompok', students.filter((row) => !row.kelompok_id).length]] as [label, value]}
 			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>
 		{/each}
 	</div>{/if}
@@ -833,7 +833,7 @@
 		background: #b4233b;
 		border: 1px solid #8f1b2e;
 		color: #fff;
-		font-weight: 650;
+		font-weight: 600;
 		cursor: pointer;
 	}
 
@@ -860,7 +860,7 @@
 	}
 	.master-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 	.master-card-title { min-width: 0; }
-	.master-card-title strong { display: block; color: var(--color-ink); font-size: 14px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+	.master-card-title strong { display: block; color: var(--color-ink); font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 	.master-card-title span { display: block; margin-top: 2px; color: var(--color-muted); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
 	.master-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
 	.master-card-grid div { min-width: 0; }
@@ -874,9 +874,12 @@
 	@media (max-width: 1023px) {
 		.master-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0 0 4px; }
 	}
+	.master-page-actions { margin-left: auto; align-items: center; }
+	.master-page-actions :global(button),
+	.master-page-actions :global(.ui-button) { height: var(--ds-button-height-md, 40px); }
 	@media (max-width: 767px) {
 		.master-cards { grid-template-columns: 1fr; }
-		.master-page-actions { width: 100%; }
+		.master-page-actions { width: 100%; margin-left: 0; }
 		.master-page-actions :global(button),
 		.master-page-actions :global(.ui-button) { flex: 1 1 calc(50% - 4px); min-height: 42px; justify-content: center; }
 	}

@@ -38,7 +38,7 @@
 		gap: 7px;
 		border: 1px solid transparent;
 		font: inherit;
-		font-weight: 650;
+		font-weight: 600;
 		line-height: 1.2;
 		text-align: center;
 		text-decoration: none;

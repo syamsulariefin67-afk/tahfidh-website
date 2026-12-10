@@ -490,8 +490,18 @@ masterRouter.post('/kelompok/alihkan/:id', peran('admin', 'sekretaris', 'operato
   if (b.target_kelompok_id === k.id) return gagal(res, 400, 'Kelompok tujuan tidak boleh kelompok yang sama.');
   const t = get('SELECT * FROM kelompok WHERE id=? AND terhapus=0', [b.target_kelompok_id]);
   if (!t) return gagal(res, 404, 'Kelompok tujuan tidak ditemukan.');
+  const jenisTarget = String(t.jenis || '').trim();
+  if (jenisTarget && !['Tasmi', "Tasmi'"].includes(jenisTarget))
+    return gagal(res, 400, "Kelompok tujuan harus kelompok tasmi'.");
   const penerimaId = t.muhaffidh_id || null;
   if (!penerimaId) return gagal(res, 400, 'Kelompok tujuan belum punya muhaffidh.');
+  if (k.muhaffidh_id && String(penerimaId) === String(k.muhaffidh_id))
+    return gagal(res, 400, 'Kelompok tujuan memiliki muhaffidh yang sama dengan kelompok asal. Pilih kelompok dengan muhaffidh berbeda.');
+  const bentrok = get(`SELECT mulai, selesai FROM alihan_kelompok
+                        WHERE kelompok_id=? AND status='Aktif' AND mulai<=? AND selesai>=?
+                        ORDER BY mulai LIMIT 1`, [k.id, b.selesai, b.mulai]);
+  if (bentrok)
+    return gagal(res, 409, `Kelompok ini sudah dialihkan pada ${bentrok.mulai} sampai ${bentrok.selesai}. Akhiri alihan tersebut lebih dulu.`);
   const sesi = ['pagi', 'sore', 'pagi,sore'].includes(b.sesi) ? b.sesi : 'pagi,sore';
   run(`INSERT INTO alihan_kelompok (id,kelompok_id,penerima_id,mulai,selesai,alasan,oleh,tahun_id,status,sesi,created_at)
        VALUES (?,?,?,?,?,?,?,?,'Aktif',?,?)`,
@@ -504,7 +514,7 @@ masterRouter.get('/alihan', asyncHandler((req, res) => {
                             JOIN kelompok k ON k.id=a.kelompok_id LEFT JOIN orang o ON o.id=a.penerima_id ORDER BY a.created_at DESC`));
 }));
 masterRouter.post('/alihan/:id/akhiri', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
-  run("UPDATE alihan_kelompok SET status='Selesai' WHERE id=?", [req.params.id]);
+  run("UPDATE alihan_kelompok SET status='Selesai' WHERE id=? AND status='Aktif'", [req.params.id]);
   return sukses(res, null, 'Alihan diakhiri.');
 }));
 

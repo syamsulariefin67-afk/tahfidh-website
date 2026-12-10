@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
-	import { BARIS_PER_HALAMAN, paginasiDinamis, paginasiTinggi } from '#lib/actions/paginasi.js';
+	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	import Button from '../ui/Button.svelte';
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
@@ -10,6 +10,7 @@
 	import { formatBulan, formatTanggalSingkat, hariIni, hariIniJakarta, pekanBmtk, daftarPekanBmtk, tambahHari } from '#lib/tanggal.js';
 	let { module, user } = $props();
 	const today = hariIni();
+	const BARIS_REKAP = 6;
 	function tanggalKey(value: Date) {
 		return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 	}
@@ -25,11 +26,14 @@
 	let pekanList = $state<any[]>([]);
 	let rekapToken = 0;
 	let rekapDetailBusy = $state(false);
+	let exportOpen = $state(false);
+	let exportEl = $state<HTMLDetailsElement | null>(null);
 	let freeMid = $state('');
 	let bulanBebas = $state(today.slice(0, 7));
 	let rekapPage = $state(1);
 	let rekapSearch = $state('');
-	let rekapPageSize = $state(BARIS_PER_HALAMAN);
+	/** Rekap BMTK sengaja dibatasi 6 baris agar bagian filter/ringkasan tetap lega. */
+	const rekapPageSize = BARIS_REKAP;
 	let dari = $state(pekanAwal.dari);
 	let sampai = $state(pekanAwal.sampai);
 	let date = $state(today);
@@ -228,6 +232,9 @@
 	const rekapPageRows = $derived(rekapFilteredRows.slice((rekapPage - 1) * rekapPageSize, rekapPage * rekapPageSize));
 	const rekapPageCount = $derived(Math.max(1, Math.ceil(rekapFilteredRows.length / rekapPageSize)));
 	const rekapRowCount = $derived(rekapFilteredRows.length);
+	$effect(() => {
+		if (rekapPage > rekapPageCount) rekapPage = rekapPageCount;
+	});
 	const pekanIndex = $derived(pekanList.findIndex((item: any) => item.dari === dari));
 	const midList = $derived((periods || []).filter((item: any) => item.jenis === 'mid' && item.tanggal_mulai && item.tanggal_selesai));
 	const tabAktifRekap = $derived(rekapMode === 'bebas' ? ['semua', 'alpa'] : ['kurang', 'semua', 'alpa', 'muhaffidh']);
@@ -443,11 +450,20 @@
 	}
 
 	function kelasTab(tab: string) {
-		return 'rounded-lg px-3 py-2 text-xs font-semibold ' + (tabRekap === tab ? 'bg-leaf text-white' : 'border border-line text-ink');
+		return 'rekap-tab' + (tabRekap === tab ? ' is-active' : '');
 	}
+
+	$effect(() => {
+		if (!exportOpen) return;
+		function tutup(event: MouseEvent) {
+			if (exportEl && !exportEl.contains(event.target as Node)) exportOpen = false;
+		}
+		document.addEventListener('click', tutup);
+		return () => document.removeEventListener('click', tutup);
+	});
 </script>
 
-<div class={module === 'rekap' ? 'mb-3' : 'mb-5'}><h2 class="text-xl font-semibold text-white">{titles[module]}</h2><p class="mt-1 text-sm text-white">Catat kegiatan dan pantau tindak lanjut berdasarkan data aplikasi.</p></div>
+<div class={module === 'rekap' ? 'mb-2' : 'mb-5'}><h2 class="text-xl font-semibold text-white">{titles[module]}</h2><p class="mt-1 text-sm text-white">Catat kegiatan dan pantau tindak lanjut berdasarkan data aplikasi.</p></div>
 {#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}
 {#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
@@ -488,95 +504,107 @@
 
 {#if module === 'rekap'}
 	<div class="rekap-layout">
-	<div class="rekap-mode" role="tablist" aria-label="Mode rekap BMTK">
-		<button type="button" class:is-active={rekapMode === 'mingguan'} onclick={() => pilihModeRekap('mingguan')}>Mingguan BMTK (Sabtu–Kamis)</button>
-		<button type="button" class:is-active={rekapMode === 'bebas'} onclick={() => pilihModeRekap('bebas')}>Rentang Bebas</button>
-	</div>
-
-	<section class="rekap-filter rounded-2xl border border-line bg-white p-2">
-		{#if rekapMode === 'mingguan'}
-			<div class="rekap-filter-row">
-				<div class="rekap-week-nav">
-					<button type="button" class="rekap-nav" aria-label="Pekan sebelumnya" disabled={pekanIndex <= 0} onclick={() => geserPekan(-1)}>‹</button>
-					<select class="rekap-select" value={dari} onchange={(event) => pilihPekan((event.currentTarget as HTMLSelectElement).value)} aria-label="Pilih pekan BMTK">
-						{#each pekanList as pekan}
-							<option value={pekan.dari}>{pekan.label}</option>
-						{/each}
-					</select>
-					<button type="button" class="rekap-nav" aria-label="Pekan berikutnya" disabled={pekanIndex < 0 || pekanIndex >= pekanList.length - 1} onclick={() => geserPekan(1)}>›</button>
-				</div>
-				<div class="rekap-presets">
-					<button type="button" class="rekap-preset" onclick={() => presetPekan('ini')}>Pekan ini</button>
-					<button type="button" class="rekap-preset" onclick={() => presetPekan('lalu')}>Pekan lalu</button>
-				</div>
+	<section class="rekap-topbar border border-line bg-white">
+		<div class="rekap-topbar-main">
+			<div class="rekap-mode" role="tablist" aria-label="Mode rekap BMTK">
+				<button type="button" class:is-active={rekapMode === 'mingguan'} onclick={() => pilihModeRekap('mingguan')}>Mingguan BMTK</button>
+				<button type="button" class:is-active={rekapMode === 'bebas'} onclick={() => pilihModeRekap('bebas')}>Rentang bebas</button>
 			</div>
-		{:else}
-			<div class="rekap-filter-row">
-				<div class="rekap-presets">
-					<button type="button" class="rekap-preset" onclick={() => presetBebas('7hari')}>7 hari terakhir</button>
-					<button type="button" class="rekap-preset" onclick={() => presetBebas('bulan')}>Bulan ini</button>
-				</div>
-				<label class="rekap-date">Bulan<input type="month" class="rekap-input" bind:value={bulanBebas} onchange={pakaiBulan} /></label>
-				<label class="rekap-date">Mid<select class="rekap-select" bind:value={freeMid} onchange={pakaiMid}><option value="">Pilih Mid…</option>{#each midList as mid}<option value={mid.id}>{mid.nama} · {formatTanggalSingkat(mid.tanggal_mulai)}–{formatTanggalSingkat(mid.tanggal_selesai)}</option>{/each}</select></label>
-				<label class="rekap-date">Dari tanggal<DateField bind:value={dari} /></label>
-				<label class="rekap-date">Sampai tanggal<DateField bind:value={sampai} /></label>
-				<Button onclick={() => void muatRekap()} disabled={loading || !dari || !sampai}>{loading ? 'Memuat…' : 'Tampilkan'}</Button>
-			</div>
-		{/if}
-		<p class="rekap-hint">
 			{#if rekapMode === 'mingguan'}
-				Pekan baku BMTK: Sabtu sampai Kamis (Jumat tidak dihitung). Target: Biasa minimal 2 halaman; Takhassus dan MAK minimal 5 halaman per pekan. Khotimin hanya murajaah sehingga tidak dinilai ziyadah. Sesi presensi saja tidak menambah halaman.
+				<div class="rekap-free-fields">
+					<div class="rekap-presets">
+						<button type="button" class="rekap-preset" onclick={() => presetPekan('ini')}>Pekan ini</button>
+						<button type="button" class="rekap-preset" onclick={() => presetPekan('lalu')}>Pekan lalu</button>
+					</div>
+					<div class="rekap-field rekap-field-week">
+						<span>Pekan</span>
+						<div class="rekap-week-nav">
+							<button type="button" class="rekap-nav" aria-label="Pekan sebelumnya" disabled={pekanIndex <= 0} onclick={() => geserPekan(-1)}>‹</button>
+							<select class="rekap-select" value={dari} onchange={(event) => pilihPekan((event.currentTarget as HTMLSelectElement).value)} aria-label="Pilih pekan BMTK">
+								{#each pekanList as pekan}
+									<option value={pekan.dari}>{pekan.label}</option>
+								{/each}
+							</select>
+							<button type="button" class="rekap-nav" aria-label="Pekan berikutnya" disabled={pekanIndex < 0 || pekanIndex >= pekanList.length - 1} onclick={() => geserPekan(1)}>›</button>
+						</div>
+					</div>
+				</div>
 			{:else}
-				Mode informasi akumulasi. Target mingguan tidak dihitung. Pilih bulan, Mid, atau rentang tanggal sendiri; maksimal 366 hari.
+				<div class="rekap-free-fields">
+					<div class="rekap-presets">
+						<button type="button" class="rekap-preset" onclick={() => presetBebas('7hari')}>7 hari terakhir</button>
+						<button type="button" class="rekap-preset" onclick={() => presetBebas('bulan')}>Bulan ini</button>
+					</div>
+					<label class="rekap-field">Bulan<input type="month" class="rekap-input" bind:value={bulanBebas} onchange={pakaiBulan} /></label>
+					<label class="rekap-field">Mid<select class="rekap-select" bind:value={freeMid} onchange={pakaiMid}><option value="">Pilih Mid…</option>{#each midList as mid}<option value={mid.id}>{mid.nama} · {formatTanggalSingkat(mid.tanggal_mulai)}–{formatTanggalSingkat(mid.tanggal_selesai)}</option>{/each}</select></label>
+					<label class="rekap-field">Dari<DateField bind:value={dari} /></label>
+					<label class="rekap-field">Sampai<DateField bind:value={sampai} /></label>
+				</div>
+				<div class="rekap-submit"><Button onclick={() => void muatRekap()} disabled={loading || !dari || !sampai}>{loading ? 'Memuat…' : 'Tampilkan'}</Button></div>
 			{/if}
-		</p>
+		</div>
+		<details class="rekap-info">
+			<summary>Ketentuan & rentang BMTK</summary>
+			<p class="rekap-hint">
+				{#if rekapMode === 'mingguan'}
+					Pekan baku BMTK: Sabtu sampai Kamis (Jumat tidak dihitung). Target: Biasa minimal 2 halaman; Takhassus dan MAK minimal 5 halaman per pekan. Khatimin hanya murajaah sehingga tidak dinilai ziyadah. Sesi presensi saja tidak menambah halaman.
+				{:else}
+					Mode informasi akumulasi. Target mingguan tidak dihitung. Pilih bulan, Mid, atau rentang tanggal sendiri; maksimal 366 hari.
+				{/if}
+			</p>
+		</details>
 	</section>
 
 	{#if rekap}
-		<section class="rekap-summary grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+		<section class="rekap-summary" aria-label="Ringkasan rekap BMTK">
 			{#if rekapMode === 'mingguan'}
 				<div class="rekap-stat"><p>Total santri</p><strong>{rekap.ringkasan.total_santri}</strong></div>
 				<div class="rekap-stat"><p>Dinilai</p><strong>{rekap.ringkasan.dinilai}</strong></div>
 				<div class="rekap-stat"><p>Tercapai</p><strong class="is-ok">{rekap.ringkasan.tercapai}</strong></div>
 				<div class="rekap-stat"><p>Belum tercapai</p><strong class="is-warn">{rekap.ringkasan.tidak_tercapai}</strong></div>
+				<div class="rekap-stat"><p>Total ziyadah</p><strong>{rekap.ringkasan.total_ziyadah}</strong></div>
 				<div class="rekap-stat"><p>Muhaffidh ≥3</p><strong class="is-warn">{rekap.ringkasan.muhaffidh_bermasalah}</strong></div>
 			{:else}
 				<div class="rekap-stat"><p>Total santri</p><strong>{rekap.ringkasan.total_santri}</strong></div>
 				<div class="rekap-stat"><p>Total ziyadah</p><strong>{rekap.ringkasan.total_ziyadah}</strong></div>
 				<div class="rekap-stat"><p>Total alpa</p><strong class="is-warn">{rekap.ringkasan.total_alpa}</strong></div>
 				<div class="rekap-stat"><p>Total izin</p><strong>{rekap.ringkasan.total_izin}</strong></div>
+				<div class="rekap-stat"><p>Total sakit</p><strong>{rekap.ringkasan.total_sakit}</strong></div>
 				<div class="rekap-stat"><p>Santri alpa</p><strong>{rekap.ringkasan.santri_alpa}</strong></div>
 			{/if}
 		</section>
 	{/if}
 
-	<section class="rekap-card overflow-hidden rounded-2xl border border-line bg-white">
+	<section class="rekap-card overflow-hidden border border-line bg-white">
 		<div class="rekap-toolbar">
-			<div class="rekap-tabs">
+			<div class="rekap-tabs" role="tablist" aria-label="Tab rekap BMTK">
 				{#if rekapMode === 'mingguan'}
-					<button type="button" onclick={() => pilihTabRekap('kurang')} class={kelasTab('kurang')}>Tidak mencapai target ({rekap?.tidak_tercapai?.length ?? 0})</button>
-					<button type="button" onclick={() => pilihTabRekap('semua')} class={kelasTab('semua')}>Seluruh santri ({rekap?.santri?.length ?? 0})</button>
-					<button type="button" onclick={() => pilihTabRekap('alpa')} class={kelasTab('alpa')}>Presensi alpa ({rekapAlpaRows.length})</button>
-					<button type="button" onclick={() => pilihTabRekap('muhaffidh')} class={kelasTab('muhaffidh')}>Muhaffidh ≥3 ({rekapMuhaffidhRows.length})</button>
+					<button type="button" role="tab" aria-selected={tabRekap === 'kurang'} onclick={() => pilihTabRekap('kurang')} class={kelasTab('kurang')}>Tidak mencapai target</button>
+					<button type="button" role="tab" aria-selected={tabRekap === 'semua'} onclick={() => pilihTabRekap('semua')} class={kelasTab('semua')}>Seluruh santri</button>
+					<button type="button" role="tab" aria-selected={tabRekap === 'alpa'} onclick={() => pilihTabRekap('alpa')} class={kelasTab('alpa')}>Presensi alpa</button>
+					<button type="button" role="tab" aria-selected={tabRekap === 'muhaffidh'} onclick={() => pilihTabRekap('muhaffidh')} class={kelasTab('muhaffidh')}>Muhaffidh ≥3</button>
 				{:else}
-					<button type="button" onclick={() => pilihTabRekap('semua')} class={kelasTab('semua')}>Akumulasi santri ({rekap?.santri?.length ?? 0})</button>
-					<button type="button" onclick={() => pilihTabRekap('alpa')} class={kelasTab('alpa')}>Presensi alpa ({rekapAlpaRows.length})</button>
+					<button type="button" role="tab" aria-selected={tabRekap === 'semua'} onclick={() => pilihTabRekap('semua')} class={kelasTab('semua')}>Akumulasi santri</button>
+					<button type="button" role="tab" aria-selected={tabRekap === 'alpa'} onclick={() => pilihTabRekap('alpa')} class={kelasTab('alpa')}>Presensi alpa</button>
 				{/if}
 			</div>
 			<div class="rekap-actions">
-				{#if rekapMode === 'mingguan'}
-					<button type="button" onclick={() => void unduhRekap('kurang')} disabled={!rekap?.tidak_tercapai?.length} class="rekap-export">Unduh tidak tercapai</button>
-					<button type="button" onclick={() => void unduhRekap('muhaffidh')} disabled={!rekap?.muhaffidh_tidak_memenuhi?.length} class="rekap-export">Unduh muhaffidh ≥3</button>
-					<button type="button" onclick={() => void unduhRekap('semua')} disabled={!rekap?.santri?.length} class="rekap-export is-muted">Unduh semua</button>
-				{:else}
-					<button type="button" onclick={() => void unduhRekap('akumulasi')} disabled={!rekap?.santri?.length} class="rekap-export">Unduh akumulasi</button>
-				{/if}
-				<button type="button" onclick={() => void unduhRekap('alpa')} disabled={!rekapAlpaRows.length || rekapDetailBusy} class="rekap-export">{rekapDetailBusy ? 'Menyiapkan…' : 'Unduh alpa'}</button>
+				<SearchField bind:value={rekapSearch} ariaLabel="Cari data rekap BMTK" placeholder={tabRekap === 'muhaffidh' ? 'Muhaffidh, kelompok, atau anggota...' : 'NIS, nama, kelas, program...'} oninput={() => rekapPage = 1} />
+				<details class="rekap-download" bind:this={exportEl} bind:open={exportOpen}>
+					<summary aria-label="Buka menu unduhan">Unduh <svg class="rekap-caret" viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
+					<div class="rekap-download-menu" role="menu">
+						{#if rekapMode === 'mingguan'}
+							<button type="button" role="menuitem" class="rekap-download-item" onclick={() => { exportOpen = false; void unduhRekap('kurang'); }} disabled={!rekap?.tidak_tercapai?.length}>Tidak mencapai target</button>
+							<button type="button" role="menuitem" class="rekap-download-item" onclick={() => { exportOpen = false; void unduhRekap('muhaffidh'); }} disabled={!rekap?.muhaffidh_tidak_memenuhi?.length}>Muhaffidh ≥3</button>
+							<button type="button" role="menuitem" class="rekap-download-item" onclick={() => { exportOpen = false; void unduhRekap('semua'); }} disabled={!rekap?.santri?.length}>Seluruh santri</button>
+						{:else}
+							<button type="button" role="menuitem" class="rekap-download-item" onclick={() => { exportOpen = false; void unduhRekap('akumulasi'); }} disabled={!rekap?.santri?.length}>Akumulasi santri</button>
+						{/if}
+						<div class="rekap-download-sep" role="separator"></div>
+						<button type="button" role="menuitem" class="rekap-download-item" onclick={() => { exportOpen = false; void unduhRekap('alpa'); }} disabled={!rekapAlpaRows.length || rekapDetailBusy}>{rekapDetailBusy ? 'Menyiapkan rincian alpa…' : 'Rincian alpa (per kejadian)'}</button>
+					</div>
+				</details>
 			</div>
-		</div>
-		<div class="rekap-search-row flex flex-wrap items-center justify-between gap-3 border-b border-line p-2 pl-4">
-			<span class="text-sm font-medium">Cari data</span>
-			<SearchField bind:value={rekapSearch} ariaLabel="Cari data rekap BMTK" placeholder={tabRekap === 'muhaffidh' ? 'Muhaffidh, kelompok, atau anggota...' : 'NIS, nama, kelas, program...'} oninput={() => rekapPage = 1} />
 		</div>
 		<div class="ops-cards" aria-label="Daftar rekap BMTK">
 			{#each rekapPageRows as row}
@@ -628,7 +656,7 @@
 				<p class="ops-cards-empty">{loading ? 'Memuat rekap…' : rekap ? (tabRekap === 'alpa' ? 'Tidak ada santri dengan alpa pada rentang ini.' : 'Tidak ada data pada tab ini.') : 'Pilih pekan atau rentang tanggal lalu tekan Tampilkan.'}</p>
 			{/each}
 		</div>
-		<div class="rekap-table-scroll ops-table-scroll overflow-x-auto" use:paginasiTinggi={{ onSize: (n) => { rekapPageSize = n; if (rekapPage > rekapPageCount) rekapPage = rekapPageCount; }, min: 4, data: rekapFilteredRows.length }}>
+		<div class="rekap-table-scroll ops-table-scroll overflow-x-auto">
 			<table class="w-full min-w-[980px] text-left text-sm">
 				{#if tabRekap === 'muhaffidh'}
 					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Jumlah</th><th class="px-4 py-3">Anggota tidak memenuhi</th></tr></thead>
@@ -674,73 +702,152 @@
 	}
 	.ops-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 	.ops-card-title { min-width: 0; }
-	.ops-card-title strong { display: block; color: var(--color-ink); font-size: 14px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
-	.ops-card-title span { display: block; margin-top: 2px; color: var(--color-muted); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+	.ops-card-title strong { display: block; color: var(--color-ink); font-size: var(--ds-font-h3); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+	.ops-card-title span { display: block; margin-top: 2px; color: var(--color-muted); font-size: var(--ds-font-caption); line-height: 1.4; overflow-wrap: anywhere; }
 	.ops-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
 	.ops-card-grid div { min-width: 0; }
-	.ops-card-grid dt { color: var(--color-muted); font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
-	.ops-card-grid dd { margin: 2px 0 0; color: var(--color-ink); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+	.ops-card-grid dt { color: var(--color-muted); font-size: var(--ds-font-label); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+	.ops-card-grid dd { margin: 2px 0 0; color: var(--color-ink); font-size: var(--ds-font-body); line-height: 1.35; overflow-wrap: anywhere; }
 	.ops-card-wide { grid-column: 1 / -1; }
-	.ops-danger { color: #b4233b; font-weight: 700; }
-	.ops-tag { flex-shrink: 0; padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+	.ops-danger { color: #b4233b; font-weight: 600; }
+	.ops-tag { flex-shrink: 0; padding: 3px 8px; border-radius: 999px; font-size: var(--ds-font-caption); font-weight: 600; white-space: nowrap; }
 	.ops-tag-danger { border: 1px solid #f2c7ce; background: #fdecef; color: #b4233b; }
 	.ops-card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
-	.ops-action-btn { min-height: 38px; padding: 6px 14px; border: 1px solid var(--color-line); border-radius: 0; background: var(--color-paper); color: var(--color-ink); font-size: 12px; font-weight: 650; cursor: pointer; }
-	.ops-cards-empty { grid-column: 1 / -1; padding: 28px 12px; color: var(--color-muted); text-align: center; font-size: 13px; }
+	.ops-action-btn { min-height: 34px; padding: 6px 14px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-control); background: var(--color-paper); color: var(--color-ink); font-size: var(--ds-font-body); font-weight: 600; cursor: pointer; }
+	.ops-cards-empty { grid-column: 1 / -1; padding: 28px 12px; color: var(--color-muted); text-align: center; font-size: var(--ds-font-body); }
 	/* Rekap BMTK mengisi tinggi layar di desktop; isi tabel menyesuaikan otomatis. */
-	.rekap-layout { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
-	.rekap-filter { flex: 0 0 auto; }
-	.rekap-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+	.rekap-layout { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
+
+	/* Toolbar atas ringkas: satu tier kontrol 34px, semua kontrol sejajar. */
+	.rekap-topbar {
+		--ds-control-height: 34px;
+		--ds-control-height-sm: 34px;
+		--ds-button-height-md: 34px;
+		--ds-button-height-sm: 34px;
+		--ds-button-padding-x: 10px;
+		flex: 0 0 auto;
+		padding: 8px 10px;
+	}
+	.rekap-topbar-main { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; }
+	@media (min-width: 1024px) { .rekap-topbar-main { min-height: 56px; } }
+	.rekap-submit { margin-left: auto; }
+	.rekap-mode {
+		--ds-button-height-md: 30px;
+		display: flex;
+		flex: 0 0 auto;
+		gap: 3px;
+		padding: 2px;
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-control);
+		background: var(--color-paper);
+	}
+	.rekap-mode button { padding: 0 12px; border: 0; border-radius: var(--ds-radius-control) !important; background: transparent; color: var(--color-muted); font-weight: 600; white-space: nowrap; cursor: pointer; }
+	.rekap-mode button.is-active { background: var(--color-leaf); color: #fff; }
+
+	.rekap-week-nav { display: flex; flex: 1 1 auto; align-items: center; gap: 0; min-width: 0; }
+	.rekap-week-nav .rekap-select { flex: 1 1 auto; min-width: 0; }
+	.rekap-nav { flex: 0 0 auto; width: 34px !important; min-width: 34px !important; padding: 0 !important; border: 1px solid var(--color-line); background: var(--color-paper); color: var(--color-ink); font-size: 18px; line-height: 1; cursor: pointer; }
+	.rekap-week-nav .rekap-nav:first-child { border-radius: var(--ds-radius-control) 0 0 var(--ds-radius-control) !important; }
+	.rekap-week-nav .rekap-nav:last-child { border-radius: 0 var(--ds-radius-control) var(--ds-radius-control) 0 !important; }
+	.rekap-week-nav .rekap-select { border-right: 0; border-left: 0; border-radius: 0 !important; }
+	.rekap-nav:disabled { opacity: .35; cursor: not-allowed; }
+
 	.rekap-presets { display: flex; flex-wrap: wrap; gap: 6px; }
-	.rekap-preset { padding: 8px 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font-size: 12px; font-weight: 650; cursor: pointer; }
+	.rekap-preset { padding: 0 11px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-control); background: var(--color-paper); color: var(--color-ink); font-weight: 600; white-space: nowrap; cursor: pointer; }
 	.rekap-preset:hover { background: var(--color-cream); }
-	.rekap-date { flex: 1 1 160px; font-size: 12px; font-weight: 600; color: var(--color-ink); }
-	.rekap-date :global(.date-field) { margin-top: 4px; }
-	.rekap-hint { margin: 8px 0 0; font-size: 10.5px; line-height: 1.45; color: var(--color-muted); }
-	.rekap-summary { flex: 0 0 auto; }
-	.rekap-stat { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-card, 0); background: var(--color-paper); }
-	.rekap-stat p { margin: 0; color: var(--color-muted); font-size: 10.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
-	.rekap-stat strong { color: var(--color-ink); font-size: 18px; font-weight: 700; }
-	.rekap-stat strong.is-ok { color: #15803d; }
+
+	.rekap-free-fields { display: flex; flex: 1 1 620px; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
+	.rekap-field { flex: 1 1 128px; min-width: 0; color: var(--color-muted); font-size: var(--ds-font-label) !important; font-weight: 600; line-height: 1.3; letter-spacing: normal; text-transform: none; }
+	.rekap-field .rekap-input, .rekap-field .rekap-select, .rekap-field :global(.date-field) { font-weight: 500 !important; letter-spacing: normal !important; text-transform: none !important; color: var(--color-ink); }
+	.rekap-field :global(.date-field) { margin-top: 6px; }
+	.rekap-field-week { flex: 0 1 340px; max-width: 380px; }
+	.rekap-field-week > span { display: block; }
+	.rekap-field-week .rekap-week-nav { margin-top: 6px; }
+	.rekap-select, .rekap-input { width: 100%; padding: 0 10px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-control); background: var(--color-paper); color: var(--color-ink); font-size: var(--ds-font-body); }
+
+	.rekap-info { margin-top: 6px; }
+	.rekap-info summary { display: inline-flex; align-items: center; gap: 4px; list-style: none; color: var(--color-muted); font-size: var(--ds-font-label); font-weight: 500; cursor: pointer; }
+	.rekap-info summary::-webkit-details-marker { display: none; }
+	.rekap-info summary::after { content: ''; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .15s ease, margin .15s ease; }
+	.rekap-info[open] summary::after { margin-top: 2px; transform: rotate(225deg); }
+	.rekap-hint { margin: 5px 0 0; font-size: var(--ds-font-caption); line-height: 1.5; color: var(--color-muted); }
+
+	/* Semua kontainer utama memakai radius kartu token. */
+	.rekap-topbar, .rekap-summary, .rekap-card { border-radius: var(--ds-radius-card); }
+
+	/* Ringkasan memakai ukuran kartu statistik menu Pengguna. */
+	.rekap-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; flex: 0 0 auto; }
+	.rekap-stat { padding: 16px; border: 1px solid #e4ebe7; border-radius: var(--ds-radius-card); background: var(--color-paper); }
+	.rekap-stat p { margin: 0; color: #7b8a81; font-size: var(--ds-font-label); font-weight: 600; line-height: 1.4; letter-spacing: .03em; text-transform: uppercase; }
+	.rekap-stat strong { display: block; margin-top: 2px; color: #009933; font-size: 19px; font-weight: 600; line-height: 1.55; }
+	.rekap-stat strong.is-ok { color: #009933; }
 	.rekap-stat strong.is-warn { color: #b4233b; }
-	.rekap-card { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-	.rekap-toolbar { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--color-line); }
-	.rekap-tabs, .rekap-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-	.rekap-export { padding: 6px 10px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font-size: 11px; font-weight: 650; cursor: pointer; }
-	.rekap-export:hover:not(:disabled) { background: var(--color-cream); }
-	.rekap-export.is-muted { color: var(--color-muted); }
-	.rekap-export:disabled { opacity: .5; }
-	.rekap-search-row { flex: 0 0 auto; }
-	.rekap-table-scroll { flex: 1 1 auto !important; min-height: 0 !important; overflow: auto; }
+
+	.rekap-card { display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; }
+
+	/* Tab gaya underline + aksi (cari & unduh) dalam satu baris, tier 34px. */
+	.rekap-toolbar {
+		--ds-control-height: 34px;
+		--ds-control-height-sm: 34px;
+		--ds-button-height-md: 34px;
+		--ds-button-height-sm: 34px;
+		--ds-button-padding-x: 10px;
+		display: flex;
+		flex: 0 0 auto;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px 12px;
+		min-height: 56px;
+		padding: 8px 12px;
+		border-bottom: 1px solid var(--color-line);
+	}
+	.rekap-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+	.rekap-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 11px 10px; border: 0; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--ds-font-body); font-weight: 600; white-space: nowrap; cursor: pointer; }
+	.rekap-tab:hover { color: var(--color-ink); }
+	.rekap-tab.is-active { color: var(--color-ink); }
+	.rekap-tab.is-active::after { content: ''; position: absolute; right: 8px; bottom: 0; left: 8px; height: 2px; border-radius: 0; background: var(--color-leaf); }
+
+	.rekap-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+	.rekap-download { position: relative; }
+	.rekap-download summary { display: inline-flex; align-items: center; gap: 6px; height: 34px; min-height: 34px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-control); background: var(--color-paper); color: var(--color-ink); font-size: var(--ds-font-body); font-weight: 600; white-space: nowrap; list-style: none; cursor: pointer; }
+	.rekap-download summary::-webkit-details-marker { display: none; }
+	.rekap-download summary:hover { background: var(--color-cream); }
+	.rekap-download[open] summary { border-color: color-mix(in srgb, var(--color-leaf) 40%, var(--color-line)); }
+	.rekap-caret { width: 10px; height: 7px; color: var(--color-muted); transition: transform .15s ease; }
+	.rekap-download[open] .rekap-caret { transform: rotate(180deg); }
+	.rekap-download-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; min-width: 228px; padding: 4px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-card); background: var(--color-paper); box-shadow: 0 12px 30px rgb(23 40 30 / .16); }
+	.rekap-download-item { width: 100%; padding: 9px 12px; border: 0; border-radius: var(--ds-radius-control); background: transparent; color: var(--color-ink); font: inherit; font-size: var(--ds-font-body); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+	.rekap-download-item:hover:not(:disabled) { background: var(--color-cream); }
+	.rekap-download-item:disabled { opacity: .45; cursor: not-allowed; }
+	.rekap-download-sep { height: 1px; margin: 4px 6px; background: var(--color-line); }
+
+	.rekap-table-scroll { --ds-table-row-height: 42px; --ds-table-cell-y: 6px; flex: 0 0 auto !important; min-height: 0 !important; overflow: auto; }
 	.rekap-table-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--color-cream); }
 	.rekap-pagination { flex: 0 0 auto; }
+
 	@media (max-width: 1023px) {
 		.ops-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0 0 4px; }
 		.ops-table-scroll { display: none !important; }
 		.rekap-layout { display: block; }
 		.rekap-card { display: block; }
-		.rekap-filter, .rekap-summary, .rekap-card { margin-bottom: 12px; }
-	}
-	@media (max-width: 767px) {
-		.ops-cards { grid-template-columns: 1fr; }
-	}
-	.rekap-mode { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-paper); }
-	.rekap-mode button { padding: 7px 14px; border: 0; border-radius: 8px; background: transparent; color: var(--color-muted); font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
-	.rekap-mode button.is-active { background: var(--color-leaf); color: #fff; }
-	.rekap-week-nav { display: flex; flex: 1 1 340px; align-items: center; gap: 6px; min-width: 0; }
-	.rekap-week-nav .rekap-select { flex: 1 1 auto; min-width: 0; }
-	.rekap-nav { flex: 0 0 auto; width: 34px; height: 34px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font-size: 18px; line-height: 1; cursor: pointer; }
-	.rekap-nav:disabled { opacity: .35; cursor: not-allowed; }
-	.rekap-select, .rekap-input { width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font-size: 12px; }
-	.rekap-date .rekap-input { margin-top: 4px; }
-	@media (max-width: 1023px) {
+		.rekap-topbar, .rekap-summary, .rekap-card { margin-bottom: 12px; }
 		.rekap-mode { width: 100%; }
 		.rekap-mode button { flex: 1 1 0; text-align: center; }
 		.rekap-week-nav { flex: 1 1 100%; }
+		.rekap-free-fields { flex: 1 1 100%; }
+		.rekap-submit { flex: 1 1 100%; margin-left: 0; }
+		.rekap-submit :global(.ui-button) { width: 100%; }
+		.rekap-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	}
 	@media (max-width: 767px) {
-		.rekap-mode { flex-direction: column; }
-		.rekap-week-nav { flex-wrap: wrap; }
+		.ops-cards { grid-template-columns: 1fr; }
+		.rekap-mode { flex-direction: column; border-radius: var(--ds-radius-card); }
+		.rekap-week-nav { flex-wrap: nowrap; }
+		.rekap-toolbar { padding: 8px 10px; }
+		.rekap-actions { width: 100%; justify-content: space-between; margin-left: 0; padding-bottom: 8px; }
+		.rekap-tab { padding: 9px 7px; font-size: var(--ds-font-body); }
+		.rekap-download-menu { right: auto; left: 0; }
 	}
 
 </style>

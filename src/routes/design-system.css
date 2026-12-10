@@ -21,27 +21,27 @@
 	--ds-section-gap: 16px;
 
 	--ds-font-page-title: 22px;
-	--ds-font-h1: 28px;
-	--ds-font-h2: 22px;
-	--ds-font-h3: 17px;
-	--ds-font-h4: 15px;
-	--ds-font-h5: 14px;
+	--ds-font-h1: 22px;
+	--ds-font-h2: 20px;
+	--ds-font-h3: 16px;
+	--ds-font-h4: 14px;
+	--ds-font-h5: 13px;
 	--ds-font-body: 13px;
 	--ds-font-label: 12px;
-	--ds-font-caption: 11px;
-	--ds-font-table: 12px;
-	--ds-font-table-head: 10px;
+	--ds-font-caption: 12px;
+	--ds-font-table: 13px;
+	--ds-font-table-head: 12px;
 
 	--ds-line-height-tight: 1.25;
 	--ds-line-height-body: 1.5;
 	--ds-line-height-control: 1.2;
 
-	--ds-control-height: 38px;
-	--ds-control-height-sm: 32px;
+	--ds-control-height: 40px;
+	--ds-control-height-sm: 34px;
 	--ds-control-padding-x: 12px;
-	--ds-button-height-sm: 32px;
-	--ds-button-height-md: 36px;
-	--ds-button-height-lg: 42px;
+	--ds-button-height-sm: 34px;
+	--ds-button-height-md: 40px;
+	--ds-button-height-lg: 44px;
 	--ds-button-padding-x: 12px;
 
 	--ds-table-header-height: 44px;
@@ -140,13 +140,29 @@
 .halaman .text-base { font-size: 14px !important; }
 .halaman .text-lg { font-size: var(--ds-font-h3) !important; }
 .halaman .text-xl { font-size: var(--ds-font-h2) !important; }
-.halaman .text-2xl { font-size: 26px !important; }
+.halaman .text-2xl { font-size: 24px !important; }
 
-.halaman h1 { font-size: var(--ds-font-h1) !important; }
-.halaman h2 { font-size: var(--ds-font-h2) !important; }
-.halaman h3 { font-size: var(--ds-font-h3) !important; }
-.halaman h4 { font-size: var(--ds-font-h4) !important; }
-.halaman h5 { font-size: var(--ds-font-h5) !important; }
+.halaman h1 {
+	font-size: var(--ds-font-h1) !important;
+	font-weight: 700 !important;
+}
+.halaman h2 {
+	font-size: var(--ds-font-h2) !important;
+	font-weight: 600 !important;
+}
+/* Judul kartu/seksi; judul modal punya aturan sendiri (20px). */
+.halaman h3 {
+	font-size: var(--ds-font-h3) !important;
+	font-weight: 600 !important;
+}
+.halaman h4 {
+	font-size: var(--ds-font-h4) !important;
+	font-weight: 600 !important;
+}
+.halaman h5 {
+	font-size: var(--ds-font-h5) !important;
+	font-weight: 600 !important;
+}
 
 .halaman .mb-4 { margin-bottom: var(--ds-space-4) !important; }
 .halaman .mb-5 { margin-bottom: var(--ds-space-5) !important; }
@@ -181,6 +197,46 @@
 .halaman .people-page .stats {
 	gap: var(--ds-space-3) !important;
 	margin-bottom: var(--ds-section-gap) !important;
+}
+
+/* Kartu statistik di semua menu memakai label dan nilai yang sama. */
+.halaman .stats .stat {
+	padding: var(--ds-space-4) !important;
+	border: var(--ds-border) !important;
+	border-radius: var(--ds-radius-card) !important;
+	background: var(--color-paper);
+}
+
+.halaman :is(.stats .stat-label, .stats .stat p, .stat > p) {
+	font-size: var(--ds-font-label) !important;
+	font-weight: 600 !important;
+	line-height: 1.3;
+	letter-spacing: .03em;
+	text-transform: uppercase;
+	color: var(--color-muted);
+}
+
+.halaman :is(.stats .stat-value, .stats .stat strong, .stat > strong) {
+	color: #009933;
+	font-size: 19px !important;
+	font-weight: 600 !important;
+	line-height: 1.4;
+}
+
+/* Label rincian kartu (dt) seragam; isinya (dd) memakai ukuran body. */
+.halaman dt {
+	font-size: var(--ds-font-label) !important;
+	font-weight: 600 !important;
+	letter-spacing: .03em;
+	text-transform: uppercase;
+	color: var(--color-muted);
+}
+
+.halaman dd {
+	margin: 2px 0 0;
+	font-size: var(--ds-font-body) !important;
+	font-weight: 400 !important;
+	line-height: 1.4;
 }
 
 .halaman .people-page .filters {
@@ -283,12 +339,42 @@
 	box-sizing: border-box;
 	height: var(--ds-control-height) !important;
 	min-height: var(--ds-control-height) !important;
-	padding: 8px var(--ds-control-padding-x) !important;
+	padding: 0 var(--ds-control-padding-x) !important;
 	border: var(--ds-border) !important;
 	border-radius: var(--ds-radius-control) !important;
 	font: inherit !important;
 	font-size: var(--ds-font-body) !important;
+	font-weight: 500 !important;
+	letter-spacing: normal !important;
+	text-transform: none !important;
 	line-height: var(--ds-line-height-control) !important;
+	transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.halaman :is(
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.group-picker-input),
+	select,
+	textarea,
+	.field
+):focus,
+.halaman :is(
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.group-picker-input),
+	select,
+	textarea,
+	.field
+):focus-visible {
+	border-color: var(--color-leaf) !important;
+	outline: none !important;
+	box-shadow: var(--ds-focus-ring);
+}
+
+/* Tanggal tampil di dalam label; samakan dengan kontrol lain (bukan label). */
+.halaman .date-field {
+	font-size: var(--ds-font-body) !important;
+	font-weight: 500 !important;
+	letter-spacing: normal !important;
+	text-transform: none !important;
+	color: var(--color-ink);
 }
 
 .halaman textarea,
@@ -313,15 +399,21 @@
 	accent-color: var(--color-leaf);
 }
 
+/* Satu gaya label form: 12px semibold, normal case, antar halaman. */
 .halaman label:not(:has(input[type='checkbox'])):not(:has(input[type='radio'])) {
-	font-size: var(--ds-font-label);
-	line-height: var(--ds-line-height-body);
+	display: block !important;
+	font-size: var(--ds-font-label) !important;
+	font-weight: 600 !important;
+	line-height: 1.3;
+	letter-spacing: normal;
+	text-transform: none;
+	color: var(--color-muted);
 }
 
 .halaman label > :is(input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea) {
 	display: block;
 	width: 100%;
-	margin-top: var(--ds-space-1) !important;
+	margin-top: 6px !important;
 }
 
 .halaman .search-field {
@@ -340,6 +432,7 @@
 	place-items: center;
 	padding: 0 !important;
 	border: var(--ds-border) !important;
+	border-radius: var(--ds-radius-control) !important;
 	background: var(--color-paper) !important;
 	color: var(--color-leaf) !important;
 }
@@ -372,7 +465,7 @@
 	min-width: var(--ds-control-height) !important;
 	height: 36px !important;
 	padding: 0 !important;
-	border-radius: 0 !important;
+	border-radius: var(--ds-radius-control) !important;
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23009933' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.8' cy='10.8' r='6.8'/%3E%3Cpath d='m16 16 4.2 4.2'/%3E%3C/svg%3E") !important;
 	background-position: center !important;
 	background-repeat: no-repeat !important;
@@ -453,7 +546,7 @@
 	height: var(--ds-button-height-md) !important;
 	min-height: var(--ds-button-height-md) !important;
 	padding: 8px var(--ds-button-padding-x) !important;
-	border-radius: 0 !important;
+	border-radius: var(--ds-radius-control) !important;
 	font-size: var(--ds-font-label) !important;
 	line-height: var(--ds-line-height-control) !important;
 }
@@ -471,17 +564,16 @@
 	font-size: var(--ds-font-body) !important;
 }
 
-/* Solid/secondary buttons and native actions follow the same size tiers.
-   The square button frame is intentional and matches the established app UI. */
+/* Solid/secondary buttons and native actions follow the same size tiers. */
 :where(.halaman button:not(.dialog-x):not(.close-message):not(.tabs button):not(table th button):not(.calendar-day):not(.month-nav):not(.search-field-trigger):not(.academic-year-head):not(.academic-icon-btn):not(.academic-manage-btn)),
 :where(.halaman .ui-button:not(.justify-start)) {
 	box-sizing: border-box;
 	height: var(--ds-button-height-md) !important;
 	min-height: var(--ds-button-height-md) !important;
-	padding: 8px var(--ds-button-padding-x) !important;
-	border-radius: 0 !important;
-	font-size: var(--ds-font-label) !important;
-	font-weight: 650;
+	padding: 0 var(--ds-button-padding-x) !important;
+	border-radius: var(--ds-radius-control) !important;
+	font-size: var(--ds-font-body) !important;
+	font-weight: 600;
 	line-height: var(--ds-line-height-control) !important;
 	white-space: nowrap;
 }
@@ -493,20 +585,38 @@
 	font-size: var(--ds-font-caption) !important;
 }
 
-.halaman :is(.ui-button--sm, .ui-button--md, .ui-button--lg),
+.halaman .ui-button--sm,
 .halaman button.small {
+	height: var(--ds-button-height-sm) !important;
+	min-height: var(--ds-button-height-sm) !important;
+	padding: 0 10px !important;
+	border-radius: var(--ds-radius-control) !important;
+	font-size: var(--ds-font-caption) !important;
+}
+
+.halaman .ui-button--md {
 	height: var(--ds-button-height-md) !important;
 	min-height: var(--ds-button-height-md) !important;
-	padding: 8px var(--ds-button-padding-x) !important;
-	font-size: var(--ds-font-label) !important;
+	padding: 0 var(--ds-button-padding-x) !important;
+	border-radius: var(--ds-radius-control) !important;
+	font-size: var(--ds-font-body) !important;
+}
+
+.halaman .ui-button--lg {
+	height: var(--ds-button-height-lg) !important;
+	min-height: var(--ds-button-height-lg) !important;
+	padding: 0 16px !important;
+	border-radius: var(--ds-radius-control) !important;
+	font-size: var(--ds-font-body) !important;
 }
 
 .halaman .tabs button {
 	box-sizing: border-box;
 	height: var(--ds-button-height-md) !important;
 	min-height: var(--ds-button-height-md) !important;
-	padding: 8px var(--ds-button-padding-x) !important;
-	font-size: var(--ds-font-label) !important;
+	padding: 0 var(--ds-button-padding-x) !important;
+	border-radius: var(--ds-radius-control) !important;
+	font-size: var(--ds-font-body) !important;
 	line-height: var(--ds-line-height-control) !important;
 	white-space: nowrap;
 }
@@ -540,6 +650,7 @@
 	padding: var(--ds-table-cell-y) var(--ds-table-cell-x) !important;
 	border-bottom: var(--ds-border);
 	font-size: var(--ds-font-table) !important;
+	font-weight: 400;
 	line-height: 1.35;
 	text-align: center !important;
 	vertical-align: middle !important;
@@ -584,8 +695,8 @@
 	background: linear-gradient(180deg, #f9fcfa, var(--color-cream)) !important;
 	color: var(--color-muted);
 	font-size: var(--ds-font-table-head) !important;
-	font-weight: 700;
-	letter-spacing: 0.045em;
+	font-weight: 600;
+	letter-spacing: 0.03em;
 	text-transform: uppercase;
 	white-space: nowrap;
 }
@@ -631,7 +742,7 @@
 	min-height: var(--ds-button-height-sm) !important;
 	padding: 4px 10px !important;
 	border: 1px solid color-mix(in srgb, var(--color-leaf) 26%, var(--color-line)) !important;
-	border-radius: 0 !important;
+	border-radius: var(--ds-radius-control) !important;
 	background: var(--color-paper) !important;
 	color: var(--color-ember) !important;
 	font-size: var(--ds-font-caption) !important;
@@ -743,13 +854,13 @@
 .halaman [data-paginasi] button {
 	height: var(--ds-button-height-sm) !important;
 	min-height: var(--ds-button-height-sm) !important;
-	padding: 4px 11px !important;
+	padding: 0 11px !important;
 	border: var(--ds-border) !important;
-	border-radius: 0 !important;
+	border-radius: var(--ds-radius-control) !important;
 	background: var(--color-paper) !important;
 	color: var(--color-ink) !important;
 	font-size: var(--ds-font-caption) !important;
-	font-weight: 650;
+	font-weight: 600;
 	white-space: nowrap;
 	transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -772,21 +883,37 @@
 	justify-content: center;
 	padding: 4px 11px;
 	border: 1px solid color-mix(in srgb, var(--color-leaf) 26%, var(--color-line));
-	border-radius: 0;
+	border-radius: var(--ds-radius-control);
 	background: color-mix(in srgb, var(--color-leaf) 12%, var(--color-paper)) !important;
 	color: var(--color-ember) !important;
-	font-weight: 700;
+	font-weight: 600;
 	white-space: nowrap;
 }
 
-.halaman[data-halaman='alihkan'] section.mb-4 [data-paginasi] > span:first-child {
-	display: inline-flex;
-	min-height: var(--ds-button-height-sm);
-	align-items: center;
-	padding: 6px 10px;
-	background: color-mix(in srgb, var(--color-leaf) 12%, var(--color-paper));
-	color: var(--color-ember) !important;
-	font-weight: 700;
+/* Alihkan: dua kartu mengisi tepat satu layar; halaman tidak menggulir. */
+.halaman[data-halaman='alihkan'] {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	scrollbar-gutter: auto;
+}
+.halaman[data-halaman='alihkan'] > :not(.alihan-layout) {
+	flex: 0 0 auto;
+}
+.halaman[data-halaman='alihkan'] > .alihan-layout {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+@media (max-width: 1023px) {
+	.halaman[data-halaman='alihkan'] {
+		display: block;
+		overflow: auto;
+		scrollbar-gutter: stable;
+	}
+	.halaman[data-halaman='alihkan'] > .alihan-layout {
+		display: block;
+	}
 }
 
 /* Status badges are soft pills with a clear border in every table. */
@@ -803,7 +930,7 @@
 	background: var(--color-cream) !important;
 	color: var(--color-muted) !important;
 	font-size: var(--ds-font-caption) !important;
-	font-weight: 700;
+	font-weight: 600;
 	line-height: 1.2;
 	white-space: nowrap;
 	vertical-align: middle;
@@ -846,7 +973,8 @@
 
 .halaman :is(.dialog-panel, .modal) h3 {
 	margin-top: 0;
-	font-size: var(--ds-font-h3) !important;
+	font-size: var(--ds-font-h2) !important;
+	font-weight: 600 !important;
 	line-height: var(--ds-line-height-tight);
 }
 
@@ -966,58 +1094,40 @@
 }
 
 /* ==========================================================================
-   Sudut siku seragam.
-   Semua permukaan dan kontrol memakai sudut siku. Badge/pill status, avatar,
-   logo bulat, dan penanda titik tetap lengkung agar tetap terbaca sebagai label.
+   Sudut lancip seragam (radius 0) untuk semua kotak, kartu, dan kontrol.
+   Badge/pill, avatar, dan penanda titik tetap membulat sebagai label.
+   Utility Tailwind hanya menjadi alias dari token, bukan sumber nilai baru.
    ========================================================================== */
-:is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) {
-	border-radius: 0 !important;
+:is(.rounded-xl, .rounded-2xl, .rounded-3xl) {
+	border-radius: var(--ds-radius-card) !important;
 }
 
-/* Komponen yang menulis radius langsung di CSS-nya (scoped/BEM). */
+:is(.rounded, .rounded-sm, .rounded-md, .rounded-lg) {
+	border-radius: var(--ds-radius-control) !important;
+}
+
+/* Permukaan dan kartu. */
 :is(
 	.home-card,
 	.stat,
-	.stat-icon,
 	.shortcut,
-	.shortcut-icon,
 	.table-card,
 	.account-menu,
-	.nav-item,
-	.field,
-	.exam-field,
-	.month-nav,
-	.month-picker-label,
-	.month-pop,
-	.month-pop-item,
-	.month-pop-head button,
 	.calendar-weekdays,
-	.calendar-day,
-	.calendar-empty,
-	.session-choice,
 	.calendar-editor,
 	.calendar-block,
-	.calendar-day-sessions i,
 	.academic-card,
 	.academic-year,
-	.academic-icon-btn,
-	.academic-manage-btn,
 	.roling-search-results,
 	.roll-target,
-	.roll-summary > div,
 	.edit-notice,
-	.history-rolling div,
 	.history-day,
-	.pagination-active,
 	.approval-message,
 	.error-note,
 	.modal,
 	.format-box,
 	.upload,
-	.upload-icon,
 	.table-wrap,
-	.credential-row,
-	.chip,
 	.stats > div,
 	.filters,
 	.pesan,
@@ -1026,26 +1136,54 @@
 	.error,
 	.login-card,
 	.login-kartu,
-	.login-field,
 	.login-message,
 	.masuk-logo,
 	.ms-form,
-	.ms-input,
-	.ms-masuk,
 	.ms-pesan,
 	.dialog-panel,
-	.calendar-day-sessions i,
 	pre
 ) {
-	border-radius: 0 !important;
+	border-radius: var(--ds-radius-card) !important;
+}
+
+/* Kontrol dan elemen kecil. */
+:is(
+	.stat-icon,
+	.shortcut-icon,
+	.nav-item,
+	.field,
+	.exam-field,
+	.month-nav,
+	.month-picker-label,
+	.month-pop-item,
+	.month-pop-head button,
+	.calendar-day,
+	.calendar-empty,
+	.session-choice,
+	.academic-icon-btn,
+	.academic-manage-btn,
+	.roll-summary > div,
+	.history-rolling div,
+	.pagination-active,
+	.upload-icon,
+	.credential-row,
+	.login-field,
+	.ms-input,
+	.ms-masuk
+) {
+	border-radius: var(--ds-radius-control) !important;
+}
+
+/* Badge dan penanda tetap membulat. */
+:is(.chip, .calendar-day-sessions i) {
+	border-radius: var(--ds-radius-badge) !important;
 }
 
 /* Kontrol di dalam dialog dan halaman login/ganti sandi. */
 .dialog-panel :is(input:not([type='checkbox']):not([type='radio']), select, textarea),
 .login-wrap :is(input, button),
-.login-wrap .brand img,
 .halaman :is(.filters, .form-grid) :is(input, select) {
-	border-radius: 0 !important;
+	border-radius: var(--ds-radius-control) !important;
 }
 
 /* ==========================================================================

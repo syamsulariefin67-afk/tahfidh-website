@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS alihan_kelompok (
   oleh        VARCHAR(255),
   tahun_id    VARCHAR(32),
   status      VARCHAR(16) NOT NULL DEFAULT 'Aktif',
+  sesi        VARCHAR(16) NOT NULL DEFAULT 'pagi,sore',
   created_at  VARCHAR(40) NOT NULL,
   FOREIGN KEY (kelompok_id) REFERENCES kelompok(id),
   FOREIGN KEY (penerima_id) REFERENCES orang(id)

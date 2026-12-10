@@ -6,71 +6,784 @@
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
 	import SearchField from '../ui/SearchField.svelte';
-	import { formatTanggalSingkat, hariIni } from '#lib/tanggal.js';
-	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
+	import { formatTanggalSingkat, hariIniJakarta, tambahHari } from '#lib/tanggal.js';
+	import { labelSesiAlihan, statusWaktuAlihan } from '#lib/alihan.js';
+	import { BARIS_PER_HALAMAN, paginasiTinggi } from '#lib/actions/paginasi.js';
+
 	let { user }: { user: { peran: string[] } } = $props();
 	let groups = $state<any[]>([]);
 	let transfers = $state<any[]>([]);
 	let people = $state<any[]>([]);
 	let search = $state('');
+	let statusFilter = $state('semua');
+	let filterTanggal = $state('');
 	let page = $state(1);
 	let pageSize = $state(BARIS_PER_HALAMAN);
 	let activePage = $state(1);
-	let activePageSize = $state(BARIS_PER_HALAMAN);
 	let dialog = $state<any>(null);
 	let error = $state('');
 	let notice = $state('');
 	let loading = $state(true);
 	let saving = $state(false);
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
+	const today = hariIniJakarta();
+	const PANTAU_PER_HALAMAN = 6;
 	const admin = $derived(user.peran.some((role) => ['admin', 'super_admin', 'sekretaris', 'operator'].includes(role)));
+
 	const tasmi = $derived(groups.filter((group) => !group.jenis || ["Tasmi'", 'Tasmi'].includes(group.jenis)));
-	const active = $derived(transfers.filter((item) => item.status === 'Aktif'));
-	const displayed = $derived(tasmi.filter((group) => `${group.nama} ${group.nama_muhaffidh || ''} ${group.nomor || ''}`.toLowerCase().includes(search.trim().toLowerCase())));
+	const daftarAlihan = $derived(transfers.filter((item) => item.status === 'Aktif'));
+
+	function statusWaktu(item: any) {
+		return statusWaktuAlihan(item, today);
+	}
+
+	function toneWaktu(item: any): 'green' | 'blue' | 'amber' | 'neutral' {
+		const status = statusWaktu(item);
+		if (status === 'Berlangsung') return 'green';
+		if (status === 'Terjadwal') return 'blue';
+		if (status === 'Berakhir') return 'amber';
+		return 'neutral';
+	}
+
+	function alihanPada(groupId: string, hanyaHariIni = false) {
+		return daftarAlihan.find((item) => {
+			if (String(item.kelompok_id) !== String(groupId)) return false;
+			return hanyaHariIni ? item.mulai <= today && item.selesai >= today : true;
+		}) || null;
+	}
+
+	function alihanTampil(groupId: string) {
+		return alihanPada(groupId, true)
+			|| daftarAlihan.find((item) => String(item.kelompok_id) === String(groupId) && item.mulai > today)
+			|| null;
+	}
+
+	function statusKelompok(group: any) {
+		if (alihanPada(group.id, true)) return 'Sedang dialihkan';
+		if (daftarAlihan.some((item) => String(item.kelompok_id) === String(group.id) && item.mulai > today)) return 'Terjadwal';
+		return 'Normal';
+	}
+
+	function toneKelompok(group: any): 'green' | 'blue' | 'amber' {
+		const status = statusKelompok(group);
+		if (status === 'Sedang dialihkan') return 'amber';
+		if (status === 'Terjadwal') return 'blue';
+		return 'green';
+	}
+
+	const urutanWaktu: Record<string, number> = { Berlangsung: 0, Terjadwal: 1, Berakhir: 2, Selesai: 3 };
+	const active = $derived.by(() => {
+		const tersaring = filterTanggal
+			? daftarAlihan.filter((item) => String(item.mulai) <= filterTanggal && String(item.selesai) >= filterTanggal)
+			: daftarAlihan;
+		return [...tersaring].sort((a, b) => (
+			(urutanWaktu[statusWaktu(a)] ?? 9) - (urutanWaktu[statusWaktu(b)] ?? 9)
+			|| String(a.mulai).localeCompare(String(b.mulai))
+		));
+	});
+	const berakhirCount = $derived(daftarAlihan.filter((item) => statusWaktu(item) === 'Berakhir').length);
+	const displayed = $derived(tasmi.filter((group) => {
+		const cocokCari = `${group.nama} ${group.nama_muhaffidh || ''} ${group.nomor || ''}`
+			.toLowerCase()
+			.includes(search.trim().toLowerCase());
+		const cocokStatus = statusFilter === 'semua' || statusKelompok(group) === statusFilter;
+		return cocokCari && cocokStatus;
+	}));
 	const pageRows = $derived(displayed.slice((page - 1) * pageSize, page * pageSize));
 	const pageCount = $derived(Math.max(1, Math.ceil(displayed.length / pageSize)));
-	const activeRows = $derived(active.slice((activePage - 1) * activePageSize, activePage * activePageSize));
-	const activePageCount = $derived(Math.max(1, Math.ceil(active.length / activePageSize)));
+	const activeRows = $derived(active.slice((activePage - 1) * PANTAU_PER_HALAMAN, activePage * PANTAU_PER_HALAMAN));
+	const activePageCount = $derived(Math.max(1, Math.ceil(active.length / PANTAU_PER_HALAMAN)));
+
+	$effect(() => {
+		if (page > pageCount) page = pageCount;
+	});
+	$effect(() => {
+		if (activePage > activePageCount) activePage = activePageCount;
+	});
+
 	const groupName = (id: string) => groups.find((group) => group.id === id)?.nama || '—';
 	const personName = (id: string) => people.find((person) => person.id === id)?.nama || '—';
-	onMount(() => { void load(); });
-	async function load() { loading = true; try { void batasTahunAktif().then((batas) => { batasTanggal = batas; }); [groups, transfers, people] = await Promise.all([api('/master/kelompok'), api('/master/alihan'), api('/orang')]); } catch (e) { error = e instanceof Error ? e.message : 'Data belum dapat dimuat.'; } finally { loading = false; } }
-	function open(group: any) { dialog = { id: group.id, target_kelompok_id: '', mulai: hariIni(), selesai: '', alasan: '', sesi: 'pagi,sore' }; error = ''; }
-	async function save(event: SubmitEvent) { event.preventDefault(); if (saving) return; saving = true; error = ''; try { await api(`/master/kelompok/alihkan/${dialog.id}`, { method: 'POST', body: { target_kelompok_id: dialog.target_kelompok_id, mulai: dialog.mulai, selesai: dialog.selesai, sesi: dialog.sesi, alasan: dialog.alasan } }); dialog = null; await load(); notice = 'Kelompok dialihkan.'; } catch (e) { error = e instanceof Error ? e.message : 'Kelompok belum dapat dialihkan.'; } finally { saving = false; } }
-	async function finish(item: any) { try { await api(`/master/alihan/${item.id}/akhiri`, { method: 'POST', body: {} }); await load(); notice = 'Alihan diakhiri.'; } catch (e) { error = e instanceof Error ? e.message : 'Alihan belum dapat diakhiri.'; } }
+
+	/** Kelompok tujuan harus berbeda dan punya muhaffidh lain. */
+	function targetCandidates(group: any) {
+		const muhaffidh = String(group?.muhaffidh_id || '');
+		return tasmi.filter((calon) => (
+			String(calon.id) !== String(group?.id)
+			&& Boolean(calon.muhaffidh_id)
+			&& String(calon.muhaffidh_id) !== muhaffidh
+			&& (!calon.jenis || ["Tasmi'", 'Tasmi'].includes(calon.jenis))
+		));
+	}
+
+	const dialogTargets = $derived(dialog ? targetCandidates(dialog.group) : []);
+	const dialogMinMulai = $derived(dialog?.alihan_sebelumnya
+		? tambahHari(dialog.alihan_sebelumnya.selesai, 1)
+		: batasTanggal?.min);
+
+	onMount(() => {
+		void load();
+	});
+
+	async function load() {
+		loading = true;
+		try {
+			void batasTahunAktif().then((batas) => { batasTanggal = batas; });
+			[groups, transfers, people] = await Promise.all([api('/master/kelompok'), api('/master/alihan'), api('/orang')]);
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Data belum dapat dimuat.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	function open(group: any) {
+		if (!targetCandidates(group).length) {
+			error = 'Belum ada kelompok tujuan dengan muhaffidh berbeda. Ubah muhaffidh kelompok lain terlebih dahulu.';
+			notice = '';
+			return;
+		}
+		const sebelumnya = alihanTampil(group.id);
+		const mulai = sebelumnya ? tambahHari(sebelumnya.selesai, 1) : today;
+		dialog = {
+			group,
+			alihan_sebelumnya: sebelumnya,
+			target_kelompok_id: '',
+			mulai: mulai < today ? today : mulai,
+			selesai: '',
+			alasan: '',
+			sesi: 'pagi,sore'
+		};
+		error = '';
+		notice = '';
+	}
+
+	function tutupDialog() {
+		dialog = null;
+		error = '';
+	}
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (saving) return;
+		saving = true;
+		error = '';
+		try {
+			await api(`/master/kelompok/alihkan/${dialog.group.id}`, {
+				method: 'POST',
+				body: {
+					target_kelompok_id: dialog.target_kelompok_id,
+					mulai: dialog.mulai,
+					selesai: dialog.selesai,
+					sesi: dialog.sesi,
+					alasan: dialog.alasan
+				}
+			});
+			const terjadwal = dialog.mulai > today;
+			dialog = null;
+			await load();
+			notice = terjadwal ? 'Alihan terjadwal disimpan.' : 'Kelompok dialihkan.';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Kelompok belum dapat dialihkan.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function finish(item: any) {
+		try {
+			await api(`/master/alihan/${item.id}/akhiri`, { method: 'POST', body: {} });
+			await load();
+			notice = item.selesai < today ? 'Alihan ditutup.' : 'Alihan diakhiri.';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Alihan belum dapat diakhiri.';
+		}
+	}
 </script>
 
-<div class="mb-5"><h2 class="text-xl font-semibold text-white">Alihkan</h2><p class="mt-1 text-sm text-white">Alihkan santri kelompok tasmi' sementara saat muhaffidh tidak hadir, agar muhaffidh penerima bisa mengisi data dari akunnya.</p></div>
-{#if error && !dialog}<div role="alert" class="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</div>{/if}{#if notice}<div role="status" class="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>{/if}
-{#if !admin}<div class="mb-4 rounded-lg bg-amber-50 p-3 text-sm">Anda hanya bisa melihat. Hanya admin/sekretaris/operator yang dapat mengalihkan.</div>{/if}
-{#if active.length}<section class="mb-4 overflow-hidden rounded-xl border border-line bg-white"><h3 class="border-b border-line px-4 py-3 font-semibold">Alihan aktif</h3><div class="alihan-cards" aria-label="Daftar alihan aktif">{#each activeRows as item}<article class="alihan-card"><header class="alihan-card-head"><div class="alihan-card-title"><strong>{groupName(item.kelompok_id)}</strong><span>{formatTanggalSingkat(item.mulai)} – {formatTanggalSingkat(item.selesai)}</span></div><StatusBadge value={item.status} /></header><dl class="alihan-card-grid"><div><dt>Penerima</dt><dd>{personName(item.penerima_id)}</dd></div><div><dt>Sesi</dt><dd>{item.sesi === 'pagi' ? 'Pagi' : item.sesi === 'sore' ? 'Sore' : 'Pagi & Sore'}</dd></div><div class="alihan-card-wide"><dt>Alasan</dt><dd>{item.alasan}</dd></div></dl>{#if admin}<footer class="alihan-card-actions"><button type="button" onclick={() => finish(item)} class="alihan-action-btn">Akhiri alihan</button></footer>{/if}</article>{/each}</div><div class="alihan-table-scroll overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { activePageSize = n; if (activePage > activePageCount) activePage = activePageCount; }, data: active.length }}><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="p-3">Kelompok</th><th class="p-3">Penerima (muhaffidh)</th><th class="p-3">Mulai</th><th class="p-3">Selesai</th><th class="p-3">Sesi</th><th class="p-3">Alasan</th><th class="p-3">Status</th><th class="p-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each activeRows as item}<tr><td class="p-3">{groupName(item.kelompok_id)}</td><td class="p-3">{personName(item.penerima_id)}</td><td class="p-3">{formatTanggalSingkat(item.mulai)}</td><td class="p-3">{formatTanggalSingkat(item.selesai)}</td><td class="p-3">{item.sesi === 'pagi' ? 'Pagi' : item.sesi === 'sore' ? 'Sore' : 'Pagi & Sore'}</td><td class="p-3">{item.alasan}</td><td class="p-3"><StatusBadge value={item.status} /></td><td class="p-3">{#if admin}<button type="button" onclick={() => finish(item)} class="rounded-lg border border-line px-3 py-2 text-xs">Akhiri alihan</button>{:else}—{/if}</td></tr>{/each}</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-sm"><span>Menampilkan {active.length ? (activePage - 1) * activePageSize + 1 : 0}–{Math.min(activePage * activePageSize, active.length)} dari {active.length} alihan aktif</span><div class="flex gap-2"><button disabled={activePage <= 1} onclick={() => activePage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {activePage} / {activePageCount}</span><button disabled={activePage >= activePageCount} onclick={() => activePage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div></section>{/if}
-<section class="overflow-hidden rounded-xl border border-line bg-white"><div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3"><h3 class="font-semibold">Kelompok Tasmi'</h3><SearchField bind:value={search} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok / muhaffidh..." oninput={() => page = 1} /></div><div class="alihan-cards" aria-label="Daftar kelompok tasmi">{#each pageRows as group}<article class="alihan-card"><header class="alihan-card-head"><div class="alihan-card-title"><strong>{group.nama}</strong><span>{group.nama_muhaffidh || '—'} · {group.jumlah_santri ?? '—'} santri</span></div><StatusBadge value={active.some((item) => item.kelompok_id === group.id) ? 'Sedang dialihkan' : 'Normal'} /></header>{#if admin}<footer class="alihan-card-actions"><Button type="button" size="sm" onclick={() => open(group)}>Alihkan</Button></footer>{/if}</article>{:else}<p class="alihan-cards-empty">{loading ? 'Memuat data…' : "Belum ada kelompok tasmi'."}</p>{/each}</div><div class="alihan-table-scroll overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: displayed.length }}><table class="w-full min-w-[700px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="p-3">Kelompok</th><th class="p-3">Muhaffidh</th><th class="p-3">Santri</th><th class="p-3">Status</th><th class="p-3">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each pageRows as group}<tr><td class="p-3">{group.nama}</td><td class="p-3">{group.nama_muhaffidh || '—'}</td><td class="p-3">{group.jumlah_santri ?? '—'}</td><td class="p-3"><StatusBadge value={active.some((item) => item.kelompok_id === group.id) ? 'Sedang dialihkan' : 'Normal'} /></td><td class="p-3">{#if admin}<Button type="button" size="sm" onclick={() => open(group)}>Alihkan</Button>{:else}—{/if}</td></tr>{:else}<tr><td colspan="5" class="p-8 text-center text-muted">{loading ? 'Memuat data…' : "Belum ada kelompok tasmi'."}</td></tr>{/each}</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-sm"><span>Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, displayed.length)} dari {displayed.length} kelompok</span><div class="flex gap-2"><button disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span><button disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div></section>
-{#if dialog}<div role="dialog" aria-modal="true" aria-label={`Alihkan ${groupName(dialog.id)}`} tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><form onsubmit={save} class="dialog-panel max-h-[90dvh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => { dialog = null; error = ''; }}>×</button><h3 class="text-lg font-semibold">Alihkan {groupName(dialog.id)}</h3><p class="mt-3 rounded-lg bg-emerald-50 p-3 text-sm">Muhaffidh tidak bisa hadir? Pilih kelompok tasmi' tujuan. Muhaffidh penerima akan bisa mengakses santri yang dialihkan dari akunnya selama periode ini.</p>{#if error}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}<div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm">Kelompok tujuan<select bind:value={dialog.target_kelompok_id} required class="field"><option value="">— pilih kelompok —</option>{#each tasmi.filter((group) => group.id !== dialog.id) as group}<option value={group.id}>{group.nama} · {group.nama_muhaffidh || '—'}</option>{/each}</select></label><label class="text-sm">Sesi alihan<select bind:value={dialog.sesi} class="field"><option value="pagi,sore">Pagi & Sore</option><option value="pagi">Pagi saja</option><option value="sore">Sore saja</option></select></label><label class="text-sm">Mulai<DateField bind:value={dialog.mulai} min={batasTanggal?.min} max={batasTanggal?.max} required /></label><label class="text-sm">Selesai<DateField bind:value={dialog.selesai} min={dialog.mulai || batasTanggal?.min} max={batasTanggal?.max} required /></label><label class="text-sm sm:col-span-2">Alasan<input bind:value={dialog.alasan} required placeholder="mis. muhaffidh sakit / sesi tertentu" class="field" /></label></div><div class="mt-4 flex justify-end gap-2"><Button type="submit" disabled={saving}>{saving ? 'Menyimpan?' : 'Lanjutkan'}</Button></div></form></div>{/if}
+<div class="alihan-head">
+	<h2 class="text-xl font-semibold text-white">Alihkan</h2>
+	<p class="mt-1 text-sm text-white">Alihkan akses kelompok tasmi' sementara pada sesi yang dipilih.</p>
+</div>
+
+{#if error && !dialog}
+	<div role="alert" class="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>
+{/if}
+{#if notice}
+	<div role="status" class="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>
+{/if}
+{#if !admin}
+	<div class="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Anda hanya bisa melihat. Hanya admin, sekretaris, atau operator yang dapat mengalihkan.</div>
+{/if}
+
+<div class="alihan-layout">
+	<section class="alihan-panel alihan-panel-kelola" aria-labelledby="kelola-alihan-title">
+		<div class="alihan-panel-head">
+			<div class="alihan-panel-title">
+				<h3 id="kelola-alihan-title">Kelola alihan</h3>
+				<p>Pilih kelompok asal, lalu tentukan penerima, sesi, dan periode.</p>
+			</div>
+			<div class="alihan-tools">
+				<select bind:value={statusFilter} onchange={() => (page = 1)} aria-label="Filter status alihan" class="alihan-filter">
+					<option value="semua">Semua status</option>
+					<option value="Normal">Normal</option>
+					<option value="Sedang dialihkan">Sedang dialihkan</option>
+					<option value="Terjadwal">Terjadwal</option>
+				</select>
+				<SearchField bind:value={search} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok / muhaffidh..." oninput={() => (page = 1)} />
+			</div>
+		</div>
+
+		<div class="alihan-cards" aria-label="Daftar kelompok tasmi">
+			{#each pageRows as group}
+				{@const sesi = alihanTampil(group.id)}
+				{@const adaTujuan = targetCandidates(group).length > 0}
+				<article class="alihan-card">
+					<header class="alihan-card-head">
+						<div class="alihan-card-title">
+							<strong>{group.nama}</strong>
+							<span>{group.nama_muhaffidh || '—'} · {group.jumlah_santri ?? '—'} santri</span>
+						</div>
+						<StatusBadge value={statusKelompok(group)} tone={toneKelompok(group)} />
+					</header>
+					<dl class="alihan-card-grid">
+						<div><dt>Muhaffidh</dt><dd>{group.nama_muhaffidh || '—'}</dd></div>
+						<div><dt>Santri</dt><dd>{group.jumlah_santri ?? '—'}</dd></div>
+						<div class="alihan-card-wide"><dt>Sesi alihan</dt><dd>{sesi ? labelSesiAlihan(sesi.sesi) : '—'}</dd></div>
+					</dl>
+					{#if admin}
+						<footer class="alihan-card-actions">
+							<Button type="button" onclick={() => open(group)} disabled={!adaTujuan} title={adaTujuan ? '' : 'Belum ada kelompok tujuan dengan muhaffidh berbeda'}>Alihkan</Button>
+						</footer>
+					{/if}
+				</article>
+			{:else}
+				<p class="alihan-cards-empty">{loading ? 'Memuat data…' : "Belum ada kelompok tasmi'."}</p>
+			{/each}
+		</div>
+
+		<div
+			class="alihan-table-wrap"
+			use:paginasiTinggi={{
+				onSize: (n) => { pageSize = n; if (page > pageCount) page = pageCount; },
+				data: displayed.length,
+				min: 4,
+				max: 6
+			}}
+		>
+			<table class="alihan-table">
+				<thead>
+					<tr>
+						<th>Kelompok</th>
+						<th>Muhaffidh</th>
+						<th>Santri</th>
+						<th>Sesi</th>
+						<th>Status</th>
+						<th>Aksi</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each pageRows as group}
+						{@const sesi = alihanTampil(group.id)}
+						{@const adaTujuan = targetCandidates(group).length > 0}
+						<tr>
+							<td>{group.nama}</td>
+							<td>{group.nama_muhaffidh || '—'}</td>
+							<td>{group.jumlah_santri ?? '—'}</td>
+							<td>{sesi ? labelSesiAlihan(sesi.sesi) : '—'}</td>
+							<td><StatusBadge value={statusKelompok(group)} tone={toneKelompok(group)} /></td>
+							<td>
+								{#if admin}
+									<Button type="button" size="sm" onclick={() => open(group)} disabled={!adaTujuan} title={adaTujuan ? '' : 'Belum ada kelompok tujuan dengan muhaffidh berbeda'}>Alihkan</Button>
+								{:else}
+									—
+								{/if}
+							</td>
+						</tr>
+					{:else}
+						<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat data…' : "Belum ada kelompok tasmi'."}</td></tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+
+		<div data-paginasi>
+			<span>Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, displayed.length)} dari {displayed.length} kelompok</span>
+			<div>
+				<button disabled={page <= 1} onclick={() => page--}>Sebelumnya</button>
+				<span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span>
+				<button disabled={page >= pageCount} onclick={() => page++}>Berikutnya</button>
+			</div>
+		</div>
+	</section>
+
+	<section class="alihan-panel alihan-panel-pantau" aria-labelledby="pantau-alihan-title">
+		<div class="alihan-panel-head">
+			<div class="alihan-panel-title">
+				<h3 id="pantau-alihan-title">Pantauan alihan</h3>
+				<p>
+					{#if berakhirCount}
+						{berakhirCount} alihan berakhir menunggu ditutup.
+					{:else}
+						Alihan yang sedang berlangsung dan terjadwal.
+					{/if}
+				</p>
+			</div>
+			<span class="alihan-count">{active.length} alihan</span>
+		</div>
+
+		<div class="alihan-pantau-tools">
+			<label class="alihan-date-filter">
+				<span>Tanggal</span>
+				<DateField bind:value={filterTanggal} onchange={() => (activePage = 1)} />
+			</label>
+			{#if filterTanggal}
+				<button type="button" class="alihan-clear" onclick={() => { filterTanggal = ''; activePage = 1; }}>Semua tanggal</button>
+			{/if}
+		</div>
+
+		<div class="alihan-list" aria-live="polite">
+			{#each activeRows as item}
+				<article class="alihan-item">
+					<div class="alihan-item-main">
+						<div class="alihan-item-title">
+							<strong>{groupName(item.kelompok_id)}</strong>
+							<StatusBadge value={statusWaktu(item)} tone={toneWaktu(item)} />
+						</div>
+						<p class="alihan-item-sub">
+							{personName(item.penerima_id)} · {formatTanggalSingkat(item.mulai)}–{formatTanggalSingkat(item.selesai)} · {labelSesiAlihan(item.sesi)}
+						</p>
+						{#if item.alasan}
+							<p class="alihan-item-meta" title={item.alasan}>{item.alasan}</p>
+						{/if}
+					</div>
+					{#if admin}
+						<div class="alihan-item-actions">
+							<Button type="button" size="sm" variant="secondary" onclick={() => finish(item)}>
+								{item.selesai < today ? 'Tutup' : 'Akhiri'}
+							</Button>
+						</div>
+					{/if}
+				</article>
+			{:else}
+				<p class="alihan-empty">
+					{filterTanggal ? 'Tidak ada alihan pada tanggal tersebut.' : 'Belum ada alihan aktif. Buat alihan dari kartu Kelola alihan.'}
+				</p>
+			{/each}
+		</div>
+
+		{#if active.length}
+			<div data-paginasi>
+				<span>Menampilkan {(activePage - 1) * PANTAU_PER_HALAMAN + 1}–{Math.min(activePage * PANTAU_PER_HALAMAN, active.length)} dari {active.length} alihan</span>
+				<div>
+					<button disabled={activePage <= 1} onclick={() => activePage--}>Sebelumnya</button>
+					<span class="pagination-active" aria-current="page">Halaman {activePage} / {activePageCount}</span>
+					<button disabled={activePage >= activePageCount} onclick={() => activePage++}>Berikutnya</button>
+				</div>
+			</div>
+		{/if}
+	</section>
+</div>
+
+{#if dialog}
+	<div role="dialog" aria-modal="true" aria-label={`Alihkan ${dialog.group.nama}`} tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+		<form onsubmit={save} class="dialog-panel max-h-[90dvh] w-full max-w-xl overflow-auto rounded-xl border border-line bg-white p-5">
+			<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={tutupDialog}>×</button>
+			<h3>Alihkan {dialog.group.nama}</h3>
+			<p class="alihan-dialog-info">Pilih kelompok tujuan. Satu alihan berlaku untuk seluruh santri dalam kelompok ini, bukan per santri. Muhaffidh penerima dapat mengisi setoran hanya pada sesi yang dipilih sampai tanggal selesai.</p>
+			{#if dialog.alihan_sebelumnya}
+				<p class="alihan-dialog-info">Kelompok ini sudah memiliki alihan sampai {formatTanggalSingkat(dialog.alihan_sebelumnya.selesai)}. Tanggal mulai diisi setelah periode tersebut agar tidak tumpang tindih.</p>
+			{/if}
+			{#if error}
+				<p role="alert" class="alihan-dialog-error">{error}</p>
+			{/if}
+			<div class="alihan-dialog-grid">
+				<label>Kelompok tujuan
+					<select bind:value={dialog.target_kelompok_id} required class="field">
+						<option value="">— pilih kelompok —</option>
+						{#each dialogTargets as group}
+							<option value={group.id}>{group.nama} · {group.nama_muhaffidh || '—'}</option>
+						{/each}
+					</select>
+				</label>
+				<label>Sesi alihan
+					<select bind:value={dialog.sesi} class="field">
+						<option value="pagi,sore">Pagi &amp; Sore</option>
+						<option value="pagi">Pagi saja</option>
+						<option value="sore">Sore saja</option>
+					</select>
+				</label>
+				<label>Mulai
+					<DateField bind:value={dialog.mulai} min={dialogMinMulai} max={batasTanggal?.max} required />
+				</label>
+				<label>Selesai
+					<DateField bind:value={dialog.selesai} min={dialog.mulai || dialogMinMulai} max={batasTanggal?.max} required />
+				</label>
+				<label class="alihan-dialog-wide">Alasan
+					<input bind:value={dialog.alasan} required placeholder="mis. muhaffidh sakit / sesi tertentu" class="field" />
+				</label>
+			</div>
+			<p class="alihan-dialog-hint">Alihan hanya berlaku pada sesi yang dipilih. Muhaffidh asal tetap dapat mengisi sesi lain dan hanya dapat melihat pada sesi yang dialihkan.</p>
+			<div class="alihan-dialog-actions">
+				<Button type="button" variant="secondary" onclick={tutupDialog} disabled={saving}>Batal</Button>
+				<Button type="submit" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan alihan'}</Button>
+			</div>
+		</form>
+	</div>
+{/if}
+
 <style>
-	.field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
-	/* Kartu Alihkan untuk tablet dan HP; tabel tetap dipakai di desktop. */
-	.alihan-cards { display:none; }
-	.alihan-card { display:flex; flex-direction:column; gap:10px; min-width:0; padding:14px; border:1px solid var(--color-line); border-radius:var(--ds-radius-card,0); background:var(--color-paper); }
-	.alihan-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
-	.alihan-card-title { min-width:0; }
-	.alihan-card-title strong { display:block; color:var(--color-ink); font-size:14px; font-weight:650; line-height:1.3; overflow-wrap:anywhere; }
-	.alihan-card-title span { display:block; margin-top:2px; color:var(--color-muted); font-size:11.5px; line-height:1.4; overflow-wrap:anywhere; }
-	.alihan-card-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; margin:0; }
-	.alihan-card-grid div { min-width:0; }
-	.alihan-card-grid dt { color:var(--color-muted); font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
-	.alihan-card-grid dd { margin:2px 0 0; color:var(--color-ink); font-size:12.5px; line-height:1.35; overflow-wrap:anywhere; }
-	.alihan-card-wide { grid-column:1/-1; }
-	.alihan-card-actions { display:flex; flex-wrap:wrap; gap:8px; padding-top:2px; }
-	.alihan-action-btn { min-height:38px; padding:6px 14px; border:1px solid var(--color-line); border-radius:0; background:var(--color-paper); color:var(--color-ink); font-size:12px; font-weight:650; cursor:pointer; }
-	.alihan-cards-empty { grid-column:1/-1; padding:28px 12px; color:var(--color-muted); text-align:center; font-size:13px; }
-	@media (max-width:1023px) {
-		.alihan-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:10px; }
-		.alihan-table-scroll { display:none !important; }
-		[data-halaman='alihkan'] section input[aria-label] { max-width:100% !important; }
+	.alihan-head {
+		flex: 0 0 auto;
+		margin-bottom: 12px;
 	}
-	@media (max-width:767px) {
-		.alihan-cards { grid-template-columns:1fr; padding:10px 0; }
-		.alihan-card-actions :global(button),
-		.alihan-card-actions :global(.ui-button) { flex:1 1 calc(50% - 4px); min-height:42px; justify-content:center; }
+	.alihan-layout {
+		display: grid;
+		grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+		gap: var(--ds-space-4, 16px);
+		flex: 1 1 auto;
+		min-height: 0;
+	}
+	.alihan-panel {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+		overflow: hidden;
+		border: 1px solid var(--color-line);
+		background: var(--color-paper);
+	}
+	.alihan-panel-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--ds-space-2) var(--ds-space-3);
+		flex: 0 0 auto;
+		padding: var(--ds-space-3) var(--ds-space-4);
+		border-bottom: 1px solid var(--color-line);
+	}
+	.alihan-panel-title {
+		min-width: 0;
+	}
+	.alihan-panel-title h3 {
+		margin: 0;
+	}
+	.alihan-panel-title p {
+		margin: 2px 0 0;
+		color: var(--color-muted);
+		font-size: var(--ds-font-caption);
+		line-height: 1.4;
+	}
+	.alihan-tools {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--ds-space-2);
+		margin-left: auto;
+	}
+	.alihan-filter {
+		width: auto;
+		min-width: 150px;
+	}
+	.alihan-count {
+		color: var(--color-muted);
+		font-size: var(--ds-font-caption);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.alihan-table-wrap {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow: auto;
+	}
+	.alihan-table {
+		width: 100%;
+	}
+	.alihan-table-wrap :global(table td) {
+		text-align: center;
+	}
+	.alihan-cards {
+		display: none;
+	}
+	.alihan-card {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+		padding: var(--ds-space-4);
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-card);
+		background: var(--color-paper);
+	}
+	.alihan-card-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 10px;
+	}
+	.alihan-card-title {
+		min-width: 0;
+	}
+	.alihan-card-title strong {
+		display: block;
+		color: var(--color-ink);
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 1.3;
+		overflow-wrap: anywhere;
+	}
+	.alihan-card-title span {
+		display: block;
+		margin-top: 2px;
+		color: var(--color-muted);
+		font-size: 12px;
+		line-height: 1.4;
+		overflow-wrap: anywhere;
+	}
+	.alihan-card-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px 12px;
+		margin: 0;
+	}
+	.alihan-card-grid div {
+		min-width: 0;
+	}
+	.alihan-card-grid dt {
+		color: var(--color-muted);
+		font-size: 12px;
+		font-weight: 600;
+		letter-spacing: 0.03em;
+		text-transform: uppercase;
+	}
+	.alihan-card-grid dd {
+		margin: 2px 0 0;
+		color: var(--color-ink);
+		font-size: 13px;
+		line-height: 1.35;
+		overflow-wrap: anywhere;
+	}
+	.alihan-card-wide {
+		grid-column: 1 / -1;
+	}
+	.alihan-card-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		padding-top: 2px;
+	}
+	.alihan-cards-empty {
+		grid-column: 1 / -1;
+		padding: 28px 12px;
+		color: var(--color-muted);
+		font-size: 13px;
+		text-align: center;
+	}
+	.alihan-pantau-tools {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--ds-space-2);
+		flex: 0 0 auto;
+		padding: 10px var(--ds-space-4);
+		border-bottom: 1px solid var(--color-line);
+		background: var(--color-cream);
+	}
+	.alihan-date-filter {
+		display: flex;
+		align-items: center;
+		gap: var(--ds-space-2);
+	}
+	.alihan-date-filter > span {
+		color: var(--color-muted);
+		font-size: var(--ds-font-caption);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.alihan-date-filter :global(.date-field) {
+		margin-top: 0;
+		width: 168px;
+	}
+	.alihan-clear {
+		min-height: var(--ds-control-height-sm, 34px);
+		padding: 0 var(--ds-space-3);
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-control);
+		background: var(--color-paper);
+		color: var(--color-ink);
+		font-size: var(--ds-font-caption);
+		font-weight: 500;
+	}
+	.alihan-clear:hover {
+		background: var(--color-cream);
+	}
+	.alihan-list {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--ds-space-2);
+		padding: var(--ds-space-3) var(--ds-space-4);
+		overflow: auto;
+	}
+	.alihan-item {
+		display: flex;
+		align-items: center;
+		gap: var(--ds-space-3);
+		padding: 8px 10px;
+		border: 1px solid var(--color-line);
+		background: var(--color-paper);
+	}
+	.alihan-item-main {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+	.alihan-item-title {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.alihan-item-title strong {
+		min-width: 0;
+		color: var(--color-ink);
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1.3;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.alihan-item-sub {
+		margin: 2px 0 0;
+		color: var(--color-muted);
+		font-size: 12px;
+		line-height: 1.4;
+		overflow-wrap: anywhere;
+	}
+	.alihan-item-meta {
+		margin: 2px 0 0;
+		color: var(--color-muted);
+		font-size: 12px;
+		line-height: 1.4;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.alihan-item-actions {
+		flex: 0 0 auto;
+	}
+	.alihan-empty {
+		margin: auto;
+		padding: 24px 12px;
+		color: var(--color-muted);
+		font-size: 13px;
+		line-height: 1.5;
+		text-align: center;
+	}
+	.alihan-dialog-info {
+		margin-top: 12px;
+		padding: 10px 12px;
+		border: 1px solid var(--color-line);
+		background: var(--color-cream);
+		font-size: 13px;
+		line-height: 1.5;
+	}
+	.alihan-dialog-error {
+		margin-top: 12px;
+		padding: 10px 12px;
+		border: 1px solid #fecdd3;
+		background: #fff1f2;
+		color: #be123c;
+		font-size: 13px;
+	}
+	.alihan-dialog-grid {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 12px;
+		margin-top: 16px;
+	}
+	.alihan-dialog-wide {
+		min-width: 0;
+	}
+	.alihan-dialog-hint {
+		margin-top: 12px;
+		color: var(--color-muted);
+		font-size: 12px;
+		line-height: 1.5;
+	}
+	.alihan-dialog-actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+		margin-top: 16px;
+	}
+
+	@media (min-width: 640px) {
+		.alihan-dialog-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.alihan-dialog-wide {
+			grid-column: 1 / -1;
+		}
+	}
+
+	@media (max-width: 1023px) {
+		.alihan-layout {
+			display: block;
+			flex: 0 0 auto;
+		}
+		.alihan-panel {
+			overflow: visible;
+		}
+		.alihan-panel + .alihan-panel {
+			margin-top: var(--ds-space-3);
+		}
+		.alihan-panel-head {
+			padding: var(--ds-space-3);
+		}
+		.alihan-table-wrap {
+			display: none !important;
+		}
+		.alihan-cards {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 10px;
+			padding: var(--ds-space-3);
+		}
+		.alihan-tools {
+			width: 100%;
+			margin-left: 0;
+		}
+		.alihan-filter {
+			flex: 1 1 150px;
+		}
+		.alihan-list {
+			overflow: visible;
+		}
+	}
+
+	@media (max-width: 767px) {
+		.alihan-cards {
+			grid-template-columns: 1fr;
+			padding: var(--ds-space-2) 0;
+		}
+		.alihan-card-actions :global(.ui-button) {
+			flex: 1 1 100%;
+		}
+		.alihan-dialog-actions :global(.ui-button) {
+			flex: 1 1 0;
+		}
+		.alihan-item {
+			align-items: flex-start;
+			flex-direction: column;
+			gap: 8px;
+		}
+		.alihan-item-actions {
+			width: 100%;
+		}
+		.alihan-item-actions :global(.ui-button) {
+			width: 100%;
+		}
 	}
 </style>

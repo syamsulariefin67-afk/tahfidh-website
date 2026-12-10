@@ -10,6 +10,7 @@
 	import DateField from '../ui/DateField.svelte';
 	import GroupPicker from '../ui/GroupPicker.svelte';
 	import { formatTanggal, formatTanggalSingkat, hariIniJakarta } from '#lib/tanggal.js';
+	import { labelSesiAlihan, sesiAlihanMencakup } from '#lib/alihan.js';
 	let { user }: { user: { orang_id: string; peran: string[] } } = $props();
 
 	const today = hariIniJakarta();
@@ -56,9 +57,20 @@
 	const ownGroupOnly = $derived(user.peran.includes('muhaffidh') && !aksesSemua);
 	const bebasTanggal = $derived(aksesSemua);
 	const canApproveEdit = $derived(user.peran.some((role) => ['super_admin', 'admin'].includes(role)));
-	const activeTransfer = $derived(transfers.find((item) => String(item.kelompok_id) === String(groupId) && item.status === 'Aktif' && item.mulai <= date && item.selesai >= date));
-	const transferSaya = $derived(Boolean(activeTransfer) && String(activeTransfer!.penerima_id) === String(user.orang_id));
-	const alihanMemblokir = $derived(Boolean(activeTransfer) && !transferSaya && !aksesSemua);
+	const transferHari = $derived(transfers.find((item) => String(item.kelompok_id) === String(groupId) && item.status === 'Aktif' && item.mulai <= date && item.selesai >= date) || null);
+	const transferSesi = $derived(transferHari && sesiAlihanMencakup(transferHari.sesi, selectedSession) ? transferHari : null);
+	const groupSendiri = $derived(groups.some((group) => String(group.id) === String(groupId) && String(group.muhaffidh_id) === String(user.orang_id)));
+	const transferSaya = $derived(Boolean(transferSesi) && String(transferSesi!.penerima_id) === String(user.orang_id));
+	const sesiAktifLabel = $derived(selectedSession ? labelSesiAlihan(selectedSession) : 'ini');
+	const alihanMemblokir = $derived(Boolean(transferHari) && !aksesSemua && !transferSaya && (groupSendiri ? Boolean(transferSesi) : true));
+	function pesanAlihanBlokir() {
+		if (!transferHari) return 'Input setoran tidak dapat dilakukan saat ini.';
+		if (groupSendiri && transferSesi)
+			return `Kelompok sedang dialihkan kepada ${transferHari.nama_penerima || 'muhaffidh lain'} untuk sesi ${labelSesiAlihan(transferHari.sesi)} sampai ${formatTanggalSingkat(transferHari.selesai)}. Input sesi tersebut tidak dapat dilakukan.`;
+		if (!groupSendiri && !transferSaya)
+			return `Alihan yang Anda terima hanya mencakup sesi ${labelSesiAlihan(transferHari.sesi)}. Sesi ${sesiAktifLabel} tidak dapat diisi dari alihan ini.`;
+		return 'Input setoran tidak dapat dilakukan selama masa alihan.';
+	}
 	const alihanSaya = $derived(transfers.filter((item) => String(item.penerima_id) === String(user.orang_id) && item.status === 'Aktif' && item.mulai <= date && item.selesai >= date));
 	const accessibleGroups = $derived.by(() => {
 		if (!ownGroupOnly) return groups;
@@ -360,7 +372,7 @@
 	}
 
 	function bukaInput(row: any) {
-		if (alihanMemblokir) { errorMessage = 'Kelompok sedang dialihkan kepada muhaffidh lain; input setoran tidak dapat dilakukan selama masa alihan.'; return; }
+		if (alihanMemblokir) { errorMessage = pesanAlihanBlokir(); return; }
 		if (dateLocked) { errorMessage = `Tanggal ${formatTanggal(date)} terkunci. Ajukan edit dan tunggu persetujuan admin.`; return; }
 		if (!selectedSession) { errorMessage = 'Pilih sesi terlebih dahulu.'; return; }
 		inputError = '';
@@ -436,7 +448,7 @@
 	}
 
 	async function simpanDataAwal(student: any) {
-		if (alihanMemblokir) { errorMessage = 'Kelompok sedang dialihkan kepada muhaffidh lain; input setoran tidak dapat dilakukan selama masa alihan.'; return; }
+		if (alihanMemblokir) { errorMessage = pesanAlihanBlokir(); return; }
 		if (dateLocked) { errorMessage = `Tanggal ${formatTanggal(date)} terkunci. Ajukan edit dan tunggu persetujuan admin.`; return; }
 		const values = initialValues[student.nis] || {};
 		const perluPosisi = !Number(student.posisi_kini_k);
@@ -527,7 +539,7 @@
 	</label>
 </section>
 {#if ownGroupOnly && alihanSaya.length}
-	<p class="-mt-2 mb-4 text-xs font-medium text-emerald-700">Termasuk {alihanSaya.length} kelompok alihan yang Anda terima pada tanggal ini.</p>
+	<p class="-mt-2 mb-4 text-xs font-medium text-emerald-700">Termasuk {alihanSaya.length} kelompok alihan yang Anda terima pada tanggal ini. Input mengikuti sesi yang dialihkan.</p>
 {/if}
 
 {#if needsEditPermission}
@@ -617,7 +629,7 @@
 			{/if}
 
 			{#if inputError}<div role="alert" class="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{inputError}</div>{/if}
-			{#if isKhotiminGroup}<p class="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">Kelompok Khotimin: cukup isi presensi dan muroja'ah; ziyadah tidak diwajibkan.</p>{/if}
+			{#if isKhotiminGroup}<p class="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">Kelompok Khatimin: cukup isi presensi dan muroja'ah; ziyadah tidak diwajibkan.</p>{/if}
 
 			<div class="mt-4 grid gap-4 sm:grid-cols-2">
 				<label class="setoran-label">Presensi
@@ -632,7 +644,7 @@
 				{#if isKhotiminGroup}
 					<label class="setoran-label">Ziyadah
 						<input value="-" disabled class="field setoran-field" />
-						<span class="setoran-hint">Tidak berlaku untuk kelompok Khotimin.</span>
+						<span class="setoran-hint">Tidak berlaku untuk kelompok Khatimin.</span>
 					</label>
 				{:else}
 					<label class="setoran-label">Ziyadah (halaman)
@@ -656,12 +668,19 @@
 	</div>
 {/if}
 
-{#if activeTransfer}
+{#if transferHari}
 	<div class={`mb-4 rounded-xl border px-4 py-3 text-sm ${transferSaya ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
 		{#if transferSaya}
-			Anda menerima alihan kelompok ini sampai {formatTanggalSingkat(activeTransfer.selesai)}. Input setoran dapat dilakukan.
+			Anda menerima alihan kelompok ini untuk sesi <strong>{labelSesiAlihan(transferHari.sesi)}</strong> sampai {formatTanggalSingkat(transferHari.selesai)}. Input sesi tersebut dapat dilakukan.
+		{:else if groupSendiri}
+			Kelompok ini dialihkan{transferHari.nama_penerima ? ` kepada ${transferHari.nama_penerima}` : ''} untuk sesi <strong>{labelSesiAlihan(transferHari.sesi)}</strong> sampai {formatTanggalSingkat(transferHari.selesai)}.
+			{#if alihanMemblokir}
+				Input sesi {sesiAktifLabel} tidak dapat dilakukan selama masa alihan.
+			{:else}
+				Sesi {sesiAktifLabel} tetap dapat Anda isi.
+			{/if}
 		{:else}
-			Kelompok sedang dialihkan{activeTransfer.nama_penerima ? ` kepada ${activeTransfer.nama_penerima}` : ''} sampai {formatTanggalSingkat(activeTransfer.selesai)}.{alihanMemblokir ? ' Input setoran tidak dapat dilakukan selama masa alihan.' : ''}
+			Alihan untuk kelompok ini hanya mencakup sesi <strong>{labelSesiAlihan(transferHari.sesi)}</strong> sampai {formatTanggalSingkat(transferHari.selesai)}. Sesi {sesiAktifLabel} tidak dapat diisi dari alihan ini.
 		{/if}
 	</div>
 {/if}
@@ -733,7 +752,7 @@
 			<div>
 				<h3 class="font-semibold text-ink">Daftar santri · {filteredRows.length}</h3>
 				<p class="mt-1 text-xs text-muted">
-					{#if isKhotiminGroup}<span class="font-semibold text-leaf">Kelompok Khotimin</span> · cukup isi presensi dan muroja'ah; ziyadah tidak diwajibkan.
+					{#if isKhotiminGroup}<span class="font-semibold text-leaf">Kelompok Khatimin</span> · cukup isi presensi dan muroja'ah; ziyadah tidak diwajibkan.
 					{:else}Sesi dipilih: <strong class="text-ink">{namaSesi(selectedSession)}</strong>. Muhaffidh mengisi presensi, ziyadah, dan muroja'ah; rolling berasal dari input Mursyid dan hanya ditampilkan.{/if}
 				</p>
 			</div>
@@ -987,7 +1006,7 @@
 	.data-awal-head h3 {
 		margin: 0;
 		font-size: 15px;
-		font-weight: 650;
+		font-weight: 600;
 		color: #7c4a03;
 	}
 	.data-awal-head p {
@@ -1022,23 +1041,23 @@
 	.data-awal-ident { min-width: 0; }
 	.data-awal-name {
 		margin: 0;
-		font-size: 12.5px;
-		font-weight: 650;
+		font-size: 13px;
+		font-weight: 600;
 		color: var(--color-ink);
 		overflow-wrap: anywhere;
 	}
 	.data-awal-meta {
 		margin: 1px 0 0;
-		font-size: 10.5px;
+		font-size: 11.5px;
 		color: var(--color-muted);
 	}
 	.data-awal-block { min-width: 0; }
 	.data-awal-label {
 		display: block;
 		margin-bottom: 3px;
-		font-size: 9.5px;
+		font-size: 10px;
 		font-weight: 700;
-		letter-spacing: .04em;
+		letter-spacing: .05em;
 		text-transform: uppercase;
 		color: var(--color-muted);
 	}
@@ -1054,8 +1073,8 @@
 	.data-awal-static {
 		display: inline-block;
 		padding-top: 7px;
-		font-size: 12.5px;
-		font-weight: 650;
+		font-size: 13px;
+		font-weight: 600;
 		color: var(--color-ink);
 	}
 	.data-awal-action {
@@ -1095,9 +1114,9 @@
 	}
 	.setoran-dialog .setoran-eyebrow {
 		margin: 0 0 2px;
-		font-size: 10.5px;
+		font-size: 10px;
 		font-weight: 700;
-		letter-spacing: .08em;
+		letter-spacing: .05em;
 		text-transform: uppercase;
 		color: #007a29;
 	}
@@ -1109,7 +1128,7 @@
 		flex-direction: column;
 		gap: 5px;
 		font-size: 12.5px;
-		font-weight: 650;
+		font-weight: 600;
 		color: var(--color-ink);
 	}
 	.setoran-dialog .setoran-field {
@@ -1164,15 +1183,15 @@
 		display: block;
 		font-size: 10px;
 		font-weight: 700;
-		letter-spacing: .04em;
+		letter-spacing: .05em;
 		text-transform: uppercase;
 		color: var(--color-muted);
 	}
 	.setoran-dialog .setoran-summary-value {
 		display: block;
 		margin-top: 2px;
-		font-size: 18px;
-		font-weight: 700;
+		font-size: 19px;
+		font-weight: 600;
 		line-height: 1.15;
 		color: var(--color-ink);
 		overflow-wrap: anywhere;
@@ -1180,13 +1199,13 @@
 	.setoran-dialog .setoran-summary-value.is-muted {
 		font-size: 14px;
 		font-style: italic;
-		font-weight: 650;
+		font-weight: 600;
 		color: var(--color-muted);
 	}
 	.setoran-dialog .setoran-summary-note {
 		margin-top: 2px;
-		font-size: 10.5px;
-		line-height: 1.3;
+		font-size: 11.5px;
+		line-height: 1.35;
 		color: var(--color-muted);
 	}
 	.setoran-dialog .setoran-note {
@@ -1194,7 +1213,7 @@
 		padding: 10px 12px;
 		border-left: 3px solid #009933;
 		background: #f0faf3;
-		font-size: 12px;
+		font-size: 13px;
 		line-height: 1.45;
 		color: #24513a;
 	}
@@ -1287,9 +1306,9 @@
 		#setoran-daftar-santri tbody td::before {
 			content: attr(data-label);
 			color: var(--color-muted);
-			font-size: 9px;
+			font-size: 10px;
 			font-weight: 700;
-			letter-spacing: .06em;
+			letter-spacing: .05em;
 			line-height: 1.2;
 			text-transform: uppercase;
 		}

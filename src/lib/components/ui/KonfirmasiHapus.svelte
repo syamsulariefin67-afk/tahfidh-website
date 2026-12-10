@@ -127,7 +127,7 @@
 		background: #b4233b;
 		border: 1px solid #8f1b2e;
 		color: #fff;
-		font-weight: 650;
+		font-weight: 600;
 		cursor: pointer;
 	}
 
