@@ -34,7 +34,7 @@
 	<SoonPage title={segeraHadir[module]} />
 {:else if ['asatidz', 'staf'].includes(module)}
 	<OrangPage {user} initialGroup={module} />
-{:else if ['pengguna', 'data-induk'].includes(module)}
+{:else if module === 'pengguna'}
 	<OrangPage {user} initialGroup="pengguna" judul="Pengguna" />
 {:else if module === 'alihkan'}
 	<AlihanPage {user} />

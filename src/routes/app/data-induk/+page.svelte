@@ -1,7 +1,12 @@
 <script lang="ts">
-	import type { PageProps } from './$types';
-	import ModulePage from '#lib/components/ModulePage.svelte';
-	let { data }: PageProps = $props();
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+
+	// "Data Induk" bukan menu terpisah. Alias lama diarahkan ke Pengguna agar
+	// bookmark lama tetap berfungsi tanpa menduplikasi halaman.
+	onMount(() => {
+		void goto('/app/pengguna', { replaceState: true });
+	});
 </script>
 
-<ModulePage module="data-induk" user={data.user} />
+<p class="p-6 text-sm text-muted" role="status">Mengalihkan ke Pengguna…</p>

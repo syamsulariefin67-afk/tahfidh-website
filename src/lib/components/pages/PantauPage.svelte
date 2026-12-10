@@ -275,7 +275,7 @@
 <style>
 	.pantau-tabs { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 	.pantau-pending-pill { border-radius:999px; border:1px solid #f0d3a4; background:#fdf6e7; padding:4px 10px; font-size:11px; font-weight:650; color:#8a5a12; }
-	.pantau-cards { display:flex; align-items:stretch; gap:12px; min-height:0; }
+	.pantau-cards { display:flex; align-items:flex-start; gap:12px; min-height:0; }
 	.pantau-card { display:flex; flex-direction:column; flex:1 1 0; min-width:0; min-height:0; overflow:hidden; }
 	.pantau-card.is-pantau { flex:1.35 1 0; }
 	.pantau-card.is-approval { flex:1 1 0; }
