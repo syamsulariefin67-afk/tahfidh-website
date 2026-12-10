@@ -334,6 +334,14 @@
 		.halaman[data-halaman='pantau'] { display:block; overflow:auto; }
 		.halaman[data-halaman='pantau'] > :global(.pantau-cards) { display:block; }
 	}
+	/* Rekap BMTK: halaman mengisi tepat satu layar; kartu tabel menyesuaikan tinggi isinya. */
+	.halaman[data-halaman='rekap'] { display:flex; flex-direction:column; min-height:0; overflow:hidden; scrollbar-gutter:auto; }
+	.halaman[data-halaman='rekap'] > :global(:not(.rekap-layout)) { flex:0 0 auto; }
+	.halaman[data-halaman='rekap'] > :global(.rekap-layout) { flex:1 1 auto; min-height:0; }
+	@media (max-width:1023px) {
+		.halaman[data-halaman='rekap'] { display:block; overflow:auto; scrollbar-gutter:stable; }
+		.halaman[data-halaman='rekap'] > :global(.rekap-layout) { display:block; }
+	}
 	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
 	:global(html[data-tema='gelap']) .shell::before {
 		background:linear-gradient(112deg, #163553 0%, #164451 47%, #17513f 100%);

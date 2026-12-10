@@ -671,6 +671,16 @@
 	min-height: 0 !important;
 }
 
+/* Rekap BMTK mengisi tinggi layar: wadah tabel ikut menyusut mengikuti kartu. */
+.halaman section.rekap-card:has([data-paginasi]) > .rekap-table-scroll {
+	flex: 1 1 auto !important;
+}
+.halaman .rekap-card > [data-paginasi] {
+	min-height: 44px !important;
+	padding-top: 6px !important;
+	padding-bottom: 6px !important;
+}
+
 .halaman > section.master-data-table {
 	flex: 0 0 auto !important;
 	min-height: 0 !important;

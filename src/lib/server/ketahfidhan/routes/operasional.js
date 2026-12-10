@@ -1179,10 +1179,13 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
   const { dari, sampai } = req.query;
   if (!dari || !sampai) return gagal(res, 400, 'Parameter dari dan sampai wajib diisi.');
   if (dari > sampai) return gagal(res, 400, 'Tanggal dari tidak boleh melebihi sampai.');
+  const jarakHari = (Date.parse(sampai) - Date.parse(dari)) / 86_400_000;
+  if (!Number.isFinite(jarakHari) || jarakHari < 0) return gagal(res, 400, 'Tanggal tidak valid.');
+  if (jarakHari > 6) return gagal(res, 400, 'Rentang rekap maksimal satu pekan (7 hari).');
 
   const rows = all([
     "SELECT s.nis, s.nama, s.kelas, s.program,",
-    "       k.nama AS kelompok, o.nama AS muhaffidh,",
+    "       k.nama AS kelompok, k.muhaffidh_id, o.nama AS muhaffidh,",
     "       COALESCE(SUM(sh.ziyadah), 0) AS total_ziyadah,",
     "       COUNT(DISTINCT sh.tanggal) AS hari_setor,",
     "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='H' THEN 1 ELSE 0 END),0)",
@@ -1207,13 +1210,16 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
     " WHERE s.status = 'Aktif' AND s.terhapus = 0",
     "   AND LOWER(COALESCE(k.program, '')) <> 'khotimin'",
     "   AND LOWER(COALESCE(k.jenis, '')) <> 'khotimin'",
-    " GROUP BY s.nis, s.nama, s.kelas, s.program, k.nama, o.nama",
-    " ORDER BY s.nama"
+    " GROUP BY s.nis, s.nama, s.kelas, s.program, k.nama, k.muhaffidh_id, o.nama",
+    " ORDER BY s.kelas, s.nama"
   ].join('\n'), [dari, sampai]);
 
+  const banding = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
   const santri = rows.map((row) => {
     const target = targetZiyadah(row.program);
     const total = Number(row.total_ziyadah || 0);
+    const totalSesi = Number(row.hadir_h || 0) + Number(row.hadir_a || 0)
+      + Number(row.hadir_i || 0) + Number(row.hadir_s || 0);
     return {
       ...row,
       total_ziyadah: total,
@@ -1221,9 +1227,43 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
       tercapai: total >= target,
       kurang: Math.max(0, target - total),
       sesi_tanpa_ziyadah: Number(row.sesi_tanpa_ziyadah || 0),
+      total_sesi: totalSesi,
     };
   });
+  santri.sort((a, b) => banding.compare(String(a.kelas || ''), String(b.kelas || ''))
+    || banding.compare(String(a.nama || ''), String(b.nama || '')));
   const tidakTercapai = santri.filter((row) => !row.tercapai);
+
+  // Muhaffidh dengan tiga anggota atau lebih yang belum mencapai ketentuan BMTK.
+  const petaMuhaffidh = new Map();
+  for (const row of tidakTercapai) {
+    const kunci = row.muhaffidh_id || row.muhaffidh;
+    if (!kunci) continue;
+    let data = petaMuhaffidh.get(kunci);
+    if (!data) {
+      data = {
+        muhaffidh_id: row.muhaffidh_id || null,
+        muhaffidh: row.muhaffidh,
+        kelompok: new Set(),
+        anggota: [],
+      };
+      petaMuhaffidh.set(kunci, data);
+    }
+    if (row.kelompok) data.kelompok.add(row.kelompok);
+    data.anggota.push({ nis: row.nis, nama: row.nama, kelas: row.kelas, kelompok: row.kelompok || null });
+  }
+  const muhaffidhTidakMemenuhi = [...petaMuhaffidh.values()]
+    .filter((item) => item.anggota.length >= 3)
+    .map((item) => ({
+      muhaffidh_id: item.muhaffidh_id,
+      muhaffidh: item.muhaffidh,
+      kelompok: [...item.kelompok],
+      jumlah_anggota: item.anggota.length,
+      anggota: item.anggota.sort((a, b) => banding.compare(String(a.kelas || ''), String(b.kelas || ''))
+        || banding.compare(String(a.nama || ''), String(b.nama || ''))),
+    }))
+    .sort((a, b) => banding.compare(String(a.muhaffidh || ''), String(b.muhaffidh || '')));
+
   return sukses(res, {
     dari, sampai,
     ringkasan: {
@@ -1232,7 +1272,8 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
       tidak_tercapai: tidakTercapai.length
     },
     santri,
-    tidak_tercapai: tidakTercapai
+    tidak_tercapai: tidakTercapai,
+    muhaffidh_tidak_memenuhi: muhaffidhTidakMemenuhi
   });
 }));
 
