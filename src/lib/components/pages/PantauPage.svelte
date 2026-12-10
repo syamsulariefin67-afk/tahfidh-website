@@ -13,6 +13,7 @@
 	let data = $state<any>({ kelompok: [], lengkap: [] });
 	let rollingRows = $state<any[]>([]);
 	let approvals = $state<any[]>([]);
+	let rollingApprovals = $state<any[]>([]);
 	let tab = $state<'input' | 'roling'>('input');
 	let query = $state('');
 	let page = $state(1);
@@ -23,8 +24,12 @@
 	let pageSize = $state(BARIS_PER_HALAMAN);
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 	const canApprove = $derived(user.peran.some((role) => ['admin', 'super_admin'].includes(role)));
-	const pendingApprovals = $derived(approvals.filter((row: any) => row.status === 'diajukan'));
-	const decidedApprovals = $derived(approvals.filter((row: any) => row.status !== 'diajukan').slice(0, 8));
+	const semuaApprovals = $derived([
+		...approvals.map((row: any) => ({ ...row, jenis: 'setoran' })),
+		...rollingApprovals.map((row: any) => ({ ...row, jenis: 'rolling' }))
+	]);
+	const pendingApprovals = $derived(semuaApprovals.filter((row: any) => row.status === 'diajukan'));
+	const decidedApprovals = $derived(semuaApprovals.filter((row: any) => row.status !== 'diajukan').slice(0, 8));
 	const rows = $derived(tab === 'input'
 		? [...(data.kelompok || []).map((item: any) => ({ ...item, status_input: 'Belum lengkap' })), ...(data.lengkap || []).map((item: any) => ({ ...item, status_input: 'Lengkap' }))]
 		: rollingRows);
@@ -45,8 +50,20 @@
 	}
 	async function loadApprovals() {
 		if (!canApprove) return;
-		try { approvals = await api('/operasional/permintaan-edit'); }
-		catch { approvals = []; }
+		const [setoran, rolling] = await Promise.all([
+			api('/operasional/permintaan-edit').catch(() => []),
+			api('/operasional/permintaan-edit-roling').catch(() => [])
+		]);
+		approvals = Array.isArray(setoran) ? setoran : [];
+		rollingApprovals = Array.isArray(rolling) ? rolling : [];
+	}
+
+	function jalurApproval(row: any) {
+		return row.jenis === 'rolling' ? '/operasional/permintaan-edit-roling' : '/operasional/permintaan-edit';
+	}
+
+	function labelJenis(row: any) {
+		return row.jenis === 'rolling' ? 'Rolling' : 'Setoran';
 	}
 	async function loadRolling() {
 		loading = true; error = '';
@@ -58,8 +75,8 @@
 	async function setujui(row: any) {
 		approvalBusy = row.id; error = ''; notice = '';
 		try {
-			await api(`/operasional/permintaan-edit/${row.id}/setujui`, { method: 'POST', body: {} });
-			notice = `Edit ${formatTanggal(row.tanggal)} untuk ${row.nama_kelompok || 'kelompok'} disetujui.`;
+			await api(`${jalurApproval(row)}/${row.id}/setujui`, { method: 'POST', body: {} });
+			notice = `Edit ${row.jenis === 'rolling' ? 'rolling' : 'setoran'} ${formatTanggal(row.tanggal)} untuk ${row.nama_kelompok || 'kelompok'} disetujui.`;
 			await loadApprovals();
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Permintaan edit belum dapat disetujui.';
@@ -71,8 +88,8 @@
 		if (!catatan.trim()) { error = 'Alasan penolakan wajib diisi.'; return; }
 		approvalBusy = row.id; error = ''; notice = '';
 		try {
-			await api(`/operasional/permintaan-edit/${row.id}/tolak`, { method: 'POST', body: { catatan: catatan.trim() } });
-			notice = `Permintaan edit ${formatTanggal(row.tanggal)} ditolak.`;
+			await api(`${jalurApproval(row)}/${row.id}/tolak`, { method: 'POST', body: { catatan: catatan.trim() } });
+			notice = `Permintaan edit ${row.jenis === 'rolling' ? 'rolling' : 'setoran'} ${formatTanggal(row.tanggal)} ditolak.`;
 			await loadApprovals();
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Permintaan edit belum dapat ditolak.';
@@ -82,7 +99,7 @@
 
 <div class="mb-5">
 	<h2 class="text-xl font-semibold text-white">Pantau Input &amp; Roling</h2>
-	<p class="mt-1 text-sm text-white">Pantau kelengkapan setoran harian, santri yang belum roling, dan permintaan izin edit setoran.</p>
+	<p class="mt-1 text-sm text-white">Pantau kelengkapan setoran harian, santri yang belum roling, serta permintaan izin edit setoran dan rolling.</p>
 </div>
 
 {#if error}<p role="alert" class="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
@@ -92,7 +109,7 @@
 	<Button variant={tab === 'input' ? 'solid' : 'secondary'} onclick={() => chooseTab('input')}>Pantau input</Button>
 	<Button variant={tab === 'roling' ? 'solid' : 'secondary'} onclick={() => chooseTab('roling')}>Belum roling</Button>
 	{#if canApprove && pendingApprovals.length}
-		<span class="pantau-pending-pill" title="Permintaan edit menunggu persetujuan">{pendingApprovals.length} permintaan edit menunggu</span>
+		<span class="pantau-pending-pill" title="Permintaan edit setoran/rolling menunggu persetujuan">{pendingApprovals.length} permintaan edit menunggu</span>
 	{/if}
 </div>
 
@@ -114,16 +131,16 @@
 				<label class="text-sm font-medium">Cari kelompok atau muhaffidh<input aria-label="Cari data pantauan" bind:value={query} oninput={() => page = 1} placeholder="Cari..." class="field mt-1.5" /></label>
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
-				<table class="w-full text-left text-sm">
+				<table class="pantau-input-table w-full text-left text-sm">
 					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-3 py-2">Kelompok</th><th class="px-3 py-2">Muhaffidh</th><th class="px-3 py-2">Santri</th><th class="px-3 py-2">Progres</th><th class="px-3 py-2">Status</th></tr></thead>
 					<tbody class="divide-y divide-line">
 						{#each pageRows as row}
 							<tr>
-								<td><span class="block font-medium text-ink">{row.nama || row.kode}</span></td>
-								<td class="is-left">{row.nama_muhaffidh || '—'}</td>
-								<td>{row.jumlah}</td>
-								<td><span class="block text-emerald-700">{row.terisi} sudah</span><span class="block text-amber-700">{row.belum} belum</span></td>
-								<td><StatusBadge value={row.status_input} /></td>
+								<td data-label="Kelompok"><span class="block font-medium text-ink">{row.nama || row.kode}</span></td>
+								<td class="is-left" data-label="Muhaffidh">{row.nama_muhaffidh || '—'}</td>
+								<td data-label="Santri">{row.jumlah}</td>
+								<td data-label="Progres"><span class="block text-emerald-700">{row.terisi} sudah</span><span class="block text-amber-700">{row.belum} belum</span></td>
+								<td data-label="Status"><StatusBadge value={row.status_input} /></td>
 							</tr>
 						{:else}
 							<tr><td colspan="5" class="p-8 text-center text-muted">{loading ? 'Memuat pantauan…' : 'Tidak ada kelompok untuk tanggal ini.'}</td></tr>
@@ -145,8 +162,8 @@
 			<section class="pantau-card is-approval rounded-2xl border border-line bg-white">
 				<div class="pantau-card-head border-b border-line p-3">
 					<div>
-						<h3 class="font-semibold text-ink">Persetujuan edit setoran</h3>
-						<p class="mt-1 text-xs text-muted">Setujui agar muhaffidh dapat memperbaiki setoran tanggal lampau.</p>
+						<h3 class="font-semibold text-ink">Persetujuan edit setoran &amp; rolling</h3>
+						<p class="mt-1 text-xs text-muted">Setujui agar muhaffidh/mursyid dapat memperbaiki data tanggal lampau. Akses edit berlaku satu jam.</p>
 					</div>
 					<span class="approval-count" class:is-empty={!pendingApprovals.length}>{pendingApprovals.length} menunggu</span>
 				</div>
@@ -158,16 +175,16 @@
 							<tbody class="divide-y divide-line">
 								{#each pendingApprovals as row}
 									<tr>
-										<td>
+										<td data-label="Kelompok / Pemohon">
 											<span class="block font-medium text-ink">{row.nama_kelompok || row.kode_kelompok || '—'}</span>
-											<small class="block text-xs text-muted">{row.diajukan_oleh || '—'}</small>
+											<small class="block text-xs text-muted"><span class={`approval-jenis ${row.jenis === 'rolling' ? 'is-rolling' : 'is-setoran'}`}>{labelJenis(row)}</span> · {row.diajukan_oleh || '—'}</small>
 											<span class="approval-reason">{row.alasan}</span>
 										</td>
-										<td class="is-left">
+										<td class="is-left" data-label="Tanggal">
 											<span class="block font-medium text-ink" title={formatTanggal(row.tanggal)}>{formatTanggalSingkat(row.tanggal)}</span>
 											<small class="block text-xs text-muted">Diajukan {formatTanggal(row.created_at, { singkat: true, hari: false })}</small>
 										</td>
-										<td>
+										<td data-label="Aksi">
 											<div class="approval-actions">
 												<Button size="sm" onclick={() => setujui(row)} disabled={approvalBusy === row.id}>{approvalBusy === row.id ? 'Memproses…' : 'Setujui'}</Button>
 												<button type="button" class="danger rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 disabled:opacity-50" onclick={() => tolak(row)} disabled={approvalBusy === row.id}>Tolak</button>
@@ -181,7 +198,7 @@
 						<div class="p-4">
 							<div class="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 p-5 text-center">
 								<p class="text-sm font-semibold text-emerald-800">Tidak ada permintaan edit yang menunggu.</p>
-								<p class="mt-1 text-xs text-muted">Permintaan baru dari muhaffidh akan tampil di sini dan di Beranda admin.</p>
+								<p class="mt-1 text-xs text-muted">Permintaan baru setoran atau rolling akan tampil di sini dan di Beranda admin.</p>
 							</div>
 						</div>
 					{/if}
@@ -195,12 +212,12 @@
 								<tbody class="divide-y divide-line">
 									{#each decidedApprovals as row}
 										<tr>
-											<td>
+											<td data-label="Kelompok / Pemohon">
 												<span class="block font-medium text-ink">{row.nama_kelompok || row.kode_kelompok || '—'}</span>
-												<small class="block text-xs text-muted">{row.diajukan_oleh || '—'}{row.diputuskan_oleh ? ` · ${row.diputuskan_oleh}` : ''}</small>
+												<small class="block text-xs text-muted"><span class={`approval-jenis ${row.jenis === 'rolling' ? 'is-rolling' : 'is-setoran'}`}>{labelJenis(row)}</span> · {row.diajukan_oleh || '—'}{row.diputuskan_oleh ? ` · ${row.diputuskan_oleh}` : ''}</small>
 											</td>
-											<td class="is-left" title={formatTanggal(row.tanggal)}>{formatTanggalSingkat(row.tanggal)}</td>
-											<td><StatusBadge value={row.status === 'disetujui' ? 'Disetujui' : 'Ditolak'} /></td>
+											<td class="is-left" title={formatTanggal(row.tanggal)} data-label="Tanggal">{formatTanggalSingkat(row.tanggal)}</td>
+											<td data-label="Status"><StatusBadge value={row.status === 'disetujui' ? 'Disetujui' : 'Ditolak'} /></td>
 										</tr>
 									{/each}
 								</tbody>
@@ -225,11 +242,11 @@
 				<label class="text-sm font-medium">Cari NIS, nama, kelas, kelompok, atau mursyid<input aria-label="Cari data pantauan" bind:value={query} oninput={() => page = 1} placeholder="Cari..." class="field mt-1.5" /></label>
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
-				<table class="w-full min-w-[680px] text-left text-sm">
+				<table class="pantau-rolling-table w-full min-w-[680px] text-left text-sm">
 					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Mursyid</th><th class="px-4 py-3">Status roling</th></tr></thead>
 					<tbody class="divide-y divide-line">
 						{#each pageRows as row}
-							<tr><td>{row.nis}</td><td><span class="block font-medium text-ink">{row.nama}</span></td><td>{row.kelas || '—'}</td><td>{row.kode_kelompok || '—'}</td><td class="is-left">{row.nama_mursyid || '—'}</td><td><StatusBadge value="Belum roling" /></td></tr>
+							<tr><td data-label="NIS">{row.nis}</td><td data-label="Nama"><span class="block font-medium text-ink">{row.nama}</span></td><td data-label="Kelas">{row.kelas || '—'}</td><td data-label="Kelompok">{row.kode_kelompok || '—'}</td><td class="is-left" data-label="Mursyid">{row.nama_mursyid || '—'}</td><td data-label="Status roling"><StatusBadge value="Belum roling" /></td></tr>
 						{:else}
 							<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat pantauan…' : 'Semua santri sudah roling pada bulan ini.'}</td></tr>
 						{/each}
@@ -261,6 +278,9 @@
 	.pantau-counts .is-warn { background:#fdf6e7; color:#8a5a12; }
 	.pantau-counts .is-ok { background:#effaf2; color:#0a5c2e; }
 	.pantau-counts strong { font-size:13px; }
+	.approval-jenis { display:inline-block; border-radius:999px; padding:2px 7px; font-size:9.5px; font-weight:700; letter-spacing:.02em; }
+	.approval-jenis.is-setoran { background:#e8f1fb; color:#1d4f82; }
+	.approval-jenis.is-rolling { background:#f0eafb; color:#5a3a8a; }
 	.approval-count { flex-shrink:0; border-radius:999px; background:#fdf6e7; padding:4px 9px; font-size:10.5px; font-weight:700; color:#8a5a12; }
 	.approval-count.is-empty { background:#effaf2; color:#0a5c2e; }
 	.pantau-controls { display:grid; grid-template-columns:186px minmax(0,1fr); align-items:end; gap:10px; flex:0 0 auto; }
@@ -284,5 +304,143 @@
 	}
 	@media (max-width:640px) {
 		.pantau-controls { grid-template-columns:1fr; }
+	}
+
+	/* Kolom pencarian selalu terbuka pada layar sentuh tablet dan HP. */
+	@media (max-width:1023px) {
+		.pantau-controls label:has(> input[placeholder*='cari' i]) {
+			font-size: var(--ds-font-label, 12px) !important;
+		}
+
+		.pantau-controls input[placeholder*='cari' i] {
+			width: 100% !important;
+			min-width: 0 !important;
+			height: var(--ds-control-height, 38px) !important;
+			padding: 8px var(--ds-control-padding-x, 12px) !important;
+			background-image: none !important;
+			color: var(--color-ink) !important;
+			font-size: 16px !important;
+			caret-color: auto;
+			cursor: text;
+		}
+	}
+
+	/* Tabel pantau berubah menjadi kartu ringkas di HP. */
+	@media (max-width:767px) {
+		.pantau-table,
+		.approval-scroll {
+			max-height: none !important;
+			overflow: visible !important;
+		}
+
+		.pantau-table table,
+		.approval-table {
+			display: block;
+			table-layout: auto;
+			min-width: 0 !important;
+		}
+
+		.pantau-table thead,
+		.approval-table thead,
+		.approval-table colgroup {
+			display: none;
+		}
+
+		.pantau-table tbody,
+		.approval-table tbody {
+			display: grid;
+			gap: 8px;
+			padding: 10px;
+		}
+
+		.pantau-table tbody tr,
+		.approval-table tbody tr {
+			display: grid;
+			height: auto !important;
+			padding: 10px;
+			border: 1px solid var(--color-line);
+			background: var(--color-paper);
+		}
+
+		.pantau-table tbody td,
+		.approval-table tbody td {
+			display: flex;
+			flex-direction: column;
+			gap: 3px;
+			min-width: 0 !important;
+			height: auto !important;
+			padding: 0 !important;
+			border: 0 !important;
+			text-align: left !important;
+			white-space: normal !important;
+			overflow-wrap: anywhere;
+		}
+
+		.pantau-table tbody td::before,
+		.approval-table tbody td::before {
+			content: attr(data-label);
+			color: var(--color-muted);
+			font-size: 9px;
+			font-weight: 700;
+			letter-spacing: .06em;
+			line-height: 1.2;
+			text-transform: uppercase;
+		}
+
+		.pantau-input-table tbody tr {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			grid-template-areas:
+				'kelompok kelompok'
+				'muhaffidh muhaffidh'
+				'santri status'
+				'progres progres';
+			gap: 8px 12px;
+		}
+		.pantau-input-table tbody td:nth-child(1) { grid-area: kelompok; }
+		.pantau-input-table tbody td:nth-child(2) { grid-area: muhaffidh; }
+		.pantau-input-table tbody td:nth-child(3) { grid-area: santri; }
+		.pantau-input-table tbody td:nth-child(4) { grid-area: progres; }
+		.pantau-input-table tbody td:nth-child(5) { grid-area: status; align-items: flex-end; text-align: right !important; }
+
+		.pantau-rolling-table tbody tr {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			grid-template-areas:
+				'nama nama'
+				'nis kelas'
+				'kelompok mursyid'
+				'status status';
+			gap: 8px 12px;
+		}
+		.pantau-rolling-table tbody td:nth-child(1) { grid-area: nis; }
+		.pantau-rolling-table tbody td:nth-child(2) { grid-area: nama; font-size: 14px; }
+		.pantau-rolling-table tbody td:nth-child(3) { grid-area: kelas; align-items: flex-end; text-align: right !important; }
+		.pantau-rolling-table tbody td:nth-child(4) { grid-area: kelompok; }
+		.pantau-rolling-table tbody td:nth-child(5) { grid-area: mursyid; align-items: flex-end; text-align: right !important; }
+		.pantau-rolling-table tbody td:nth-child(6) { grid-area: status; }
+		.pantau-rolling-table tbody td:nth-child(2)::before { display: none; }
+
+		.approval-table tbody tr {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 7px;
+		}
+		.approval-table tbody td[data-label='Aksi']::before {
+			display: none;
+		}
+		.approval-table .approval-actions {
+			display: flex;
+			gap: 6px;
+		}
+		.approval-table .approval-actions :global(.ui-button),
+		.approval-table .approval-actions > button {
+			flex: 1;
+			width: auto;
+		}
+
+		.pantau-table tbody td[colspan],
+		.approval-table tbody td[colspan] {
+			grid-column: 1 / -1;
+			align-items: center;
+			text-align: center !important;
+		}
 	}
 </style>

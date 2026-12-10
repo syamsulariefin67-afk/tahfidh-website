@@ -105,6 +105,31 @@
 			<select aria-label="Filter status" bind:value={status} onchange={resetHalaman}><option value="">Semua status</option><option>Aktif</option><option>Nonaktif</option></select>
 			<SearchField bind:value={query} ariaLabel="Cari nama, NIA, atau username" placeholder="Cari nama, NIA, atau username…" oninput={resetHalaman} />
 		</div>
+		<div class="people-cards" aria-label="Daftar pengguna">
+			{#each pageRows as row}
+				<article class="person-card">
+					<div class="person-card-head">
+						<div class="person-card-title"><strong>{row.nama}</strong><span>NIA {row.id}{#if row.penanda} · {row.penanda}{/if}</span></div>
+						<span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span>
+					</div>
+					<div class="person-card-roles">{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</div>
+					<dl class="person-card-grid">
+						<div><dt>Kontak</dt><dd>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</dd></div>
+						<div><dt>Akun</dt><dd>{row.akun?.username || '—'}</dd></div>
+						<div><dt>Sandi</dt><dd>{row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')}</dd></div>
+						{#if row.tanda_tangan}<div><dt>Tanda tangan</dt><dd>tersimpan</dd></div>{/if}
+					</dl>
+					{#if admin}
+						<div class="person-card-actions">
+							<Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button>
+							<Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset sandi</Button>
+						</div>
+					{/if}
+				</article>
+			{:else}
+				<p class="people-cards-empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</p>
+			{/each}
+		</div>
 		<div class="table-scroll" use:paginasiDinamis={{ onSize: aturPageSize, data: displayed.length }}><table class:penuh={pageRows.length >= pageSize}><thead><tr><th>NIA</th><th>Nama</th><th>Peran</th><th>Status</th><th>Kontak</th><th>Akun</th><th>Aksi</th></tr></thead><tbody>
 			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>{row.akun?.username || '—'}</strong><span>Sandi: {row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
 		</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-3 py-2 text-xs"><span class="muted">Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0} - {Math.min(page * pageSize, displayed.length)} dari {displayed.length}</span><div class="actions"><button class="secondary small" disabled={page <= 1} onclick={() => page--}>Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span><button class="secondary small" disabled={page >= pageCount} onclick={() => page++}>Berikutnya</button></div></div>
@@ -164,4 +189,26 @@
 	.table-scroll thead th { position:sticky; top:0; z-index:1; background:#f1f5f3; }
 	thead { background:#f1f5f3; }
 	@media(max-width:767px) { .people-page { min-height:0; overflow:auto; }.table-card { min-height:220px; }.stats { grid-template-columns:repeat(2,1fr); gap:8px; }.stat { padding:10px 11px; }.stat-value { font-size:19px; }.filters { flex-wrap:wrap; }.filters label { min-width:160px; } }
+	.people-cards { display:none; }
+	.person-card { display:flex; flex-direction:column; gap:10px; min-width:0; padding:14px; border:1px solid #e4ebe7; background:var(--color-paper); }
+	.person-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+	.person-card-title { min-width:0; }
+	.person-card-title strong { display:block; color:var(--color-ink); font-size:14px; font-weight:650; line-height:1.3; overflow-wrap:anywhere; }
+	.person-card-title span { display:block; margin-top:2px; color:#7b8a81; font-size:11.5px; line-height:1.4; overflow-wrap:anywhere; }
+	.person-card-roles { display:flex; flex-wrap:wrap; gap:3px; }
+	.person-card-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; margin:0; }
+	.person-card-grid div { min-width:0; }
+	.person-card-grid dt { color:#7b8a81; font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+	.person-card-grid dd { margin:2px 0 0; color:var(--color-ink); font-size:12.5px; line-height:1.35; overflow-wrap:anywhere; }
+	.person-card-actions { display:flex; flex-wrap:wrap; gap:8px; padding-top:2px; }
+	.person-card-actions :global(button) { min-height:38px; }
+	.people-cards-empty { grid-column:1/-1; padding:28px 12px; color:#7b8a81; text-align:center; font-size:13px; }
+	@media(max-width:1023px) {
+		.people-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:0 0 4px; }
+	}
+	@media(max-width:767px) {
+		.people-cards { grid-template-columns:1fr; }
+		.person-card-actions :global(button),
+		.person-card-actions :global(.ui-button) { flex:1 1 calc(50% - 4px); justify-content:center; }
+	}
 </style>

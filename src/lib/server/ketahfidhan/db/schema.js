@@ -250,15 +250,35 @@ CREATE TABLE IF NOT EXISTS permintaan_edit_setoran (
   KEY idx_permintaan_edit (tanggal, kelompok_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS permintaan_edit_roling (
+  id                INT AUTO_INCREMENT PRIMARY KEY,
+  tanggal           VARCHAR(16) NOT NULL,
+  kelompok_id       VARCHAR(32) NOT NULL,
+  alasan            TEXT NOT NULL,
+  diajukan_oleh     VARCHAR(255) NOT NULL,
+  diajukan_username VARCHAR(64),
+  status            VARCHAR(16) NOT NULL DEFAULT 'diajukan',
+  diputuskan_oleh   VARCHAR(255),
+  diputuskan_at     VARCHAR(40),
+  catatan           TEXT,
+  digunakan_at      VARCHAR(40),
+  dilihat_sesi      VARCHAR(64) NULL,
+  dilihat_at        VARCHAR(40) NULL,
+  dibuka_at         VARCHAR(40) NULL,
+  selesai_at        VARCHAR(40) NULL,
+  created_at        VARCHAR(40) NOT NULL,
+  KEY idx_permintaan_edit_roling (tanggal, kelompok_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS roling (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   tanggal       VARCHAR(16) NOT NULL,
   periode_id    VARCHAR(32) NULL,
   nis           VARCHAR(32) NOT NULL,
   mursyid_id    VARCHAR(16) NOT NULL,
+  sesi          VARCHAR(16) NULL,
   posisi_dari   INT NOT NULL,
   posisi_sampai INT NOT NULL,
-  bentuk        VARCHAR(8) NOT NULL,
   hasil         VARCHAR(255),
   kelancaran    VARCHAR(4) NOT NULL,
   fashohah      VARCHAR(4) NOT NULL,

@@ -129,6 +129,11 @@ export function migrasi() {
 		pastikanKolom('permintaan_edit_setoran', 'selesai_at', 'VARCHAR(40) NULL');
 		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
+		pastikanKolom('roling', 'sesi', 'VARCHAR(16) NULL');
+		// Konsep bentuk rolling (Maju/Duduk) sudah dihapus.
+		if (get("SELECT 1 AS ada FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'roling' AND column_name = 'bentuk'")) {
+			run('ALTER TABLE roling DROP COLUMN bentuk');
+		}
 		pastikanKolom('koreksi_posisi', 'periode_id', 'VARCHAR(32) NULL');
 		// Lengkapi periode_id data lama berdasarkan rentang tanggal Mid yang memuatnya.
 		run(`UPDATE setoran_harian sh SET sh.periode_id = (

@@ -43,6 +43,7 @@
 	let editSelesaiBusy = $state(false);
 	let hiddenEditNoticeIds = $state<number[]>([]);
 	let flashSetoran = $state(false);
+	let nowTick = $state(Date.now());
 	const noticeTimers: ReturnType<typeof setTimeout>[] = [];
 	const scheduledRejectIds = new Set<number>();
 	let inputStudent = $state<any>(null);
@@ -71,7 +72,15 @@
 		String(kelompokAktif?.jenis || '').toLowerCase() === 'khotimin'
 	);
 	const needsEditPermission = $derived(!bebasTanggal && date !== today);
-	const izinEdit = $derived(editRequests.find((row) => String(row.kelompok_id) === String(groupId) && row.tanggal === date && row.status === 'disetujui') || null);
+	const izinEdit = $derived.by(() => {
+		const row = editRequests.find((item) => String(item.kelompok_id) === String(groupId)
+			&& item.tanggal === date && item.status === 'disetujui' && !item.selesai_at) || null;
+		if (!row || !row.dibuka_at) return null;
+		// Akses edit berakhir satu jam setelah tombol Edit ditekan.
+		const batas = waktuBatasEdit(row);
+		if (!batas || batas <= nowTick) return null;
+		return row;
+	});
 	const permintaanMenunggu = $derived(editRequests.find((row) => String(row.kelompok_id) === String(groupId) && row.tanggal === date && row.status === 'diajukan') || null);
 	const permintaanDitolak = $derived(editRequests.find((row) => String(row.kelompok_id) === String(groupId) && row.tanggal === date && row.status === 'ditolak') || null);
 	const dateLocked = $derived(needsEditPermission && !izinEdit);
@@ -108,7 +117,11 @@
 		return () => clearTimeout(timer);
 	});
 
-	onMount(() => { void init(); });
+	onMount(() => {
+		void init();
+		const jam = setInterval(() => { nowTick = Date.now(); }, 1_000);
+		return () => clearInterval(jam);
+	});
 	onDestroy(() => { for (const timer of noticeTimers) clearTimeout(timer); });
 
 	function sembunyikanEditNotice(id: number) {
@@ -130,6 +143,7 @@
 		// Catat bahwa notifikasi sudah dibuka agar tidak muncul lagi setelah reload.
 		try { await api(`/operasional/permintaan-edit/${row.id}/buka`, { method: 'POST', body: {} }); }
 		catch { /* Tetap lanjut membuka halaman edit. */ }
+		await muatPermintaanEdit();
 		if (row.kelompok_id) groupId = String(row.kelompok_id);
 		date = String(row.tanggal);
 		// Buka sesi yang dipilih saat pengajuan; bila tidak tersimpan, muatSetoran
@@ -142,6 +156,24 @@
 		await tick();
 		flashSetoran = true;
 		noticeTimers.push(setTimeout(() => { flashSetoran = false; }, 1800));
+	}
+
+	/** Batas waktu akses edit: satu jam sejak tombol Edit ditekan. */
+	function waktuBatasEdit(row: any) {
+		const mulai = Date.parse(row?.dibuka_at || '');
+		return Number.isFinite(mulai) ? mulai + 3_600_000 : 0;
+	}
+
+	/** Sisa waktu akses edit dalam format mm:ss. */
+	function sisaWaktuIzin(row: any) {
+		const batas = waktuBatasEdit(row);
+		if (!batas) return '—';
+		const sisa = batas - nowTick;
+		if (sisa <= 0) return '00:00';
+		const totalDetik = Math.floor(sisa / 1000);
+		const menit = Math.floor(totalDetik / 60);
+		const detik = totalDetik % 60;
+		return `${String(menit).padStart(2, '0')}:${String(detik).padStart(2, '0')}`;
 	}
 
 	/** Tutup masa edit: notifikasi dan akses edit tanggal tersebut berakhir. */
@@ -416,7 +448,7 @@
 		saving = student.nis; errorMessage = '';
 		try {
 			if (perluPosisi) await api(`/santri/${encodeURIComponent(student.nis)}`, { method: 'PUT', body: { posisi_awal_k: posisi, posisi_kini_k: posisi } });
-			if (perluRoling) await api('/operasional/roling', { method: 'POST', body: { nis: student.nis, tanggal: date, posisi_dari: roling, posisi_sampai: roling, bentuk: 'Maju', hasil: 'Awal', kelancaran: 'A', fashohah: 'A', tajwid: 'A', catatan: 'Data awal' } });
+			if (perluRoling) await api('/operasional/roling', { method: 'POST', body: { nis: student.nis, tanggal: date, posisi_dari: roling, posisi_sampai: roling, hasil: 'Awal', kelancaran: 'A', fashohah: 'A', tajwid: 'A', catatan: 'Data awal' } });
 			const rincian = [];
 			if (perluPosisi) rincian.push(`Hafalan akhir: ${formatPosisi(posisi)}`);
 			if (perluRoling) rincian.push(`Rolling awal: ${formatPosisi(roling)}`);
@@ -503,7 +535,7 @@
 		<div class="edit-aktif mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
 			<div>
 				<strong>Edit disetujui.</strong> Perubahan setoran tanggal {formatTanggal(date)} sudah diizinkan{izinEdit.diputuskan_oleh ? ` oleh ${izinEdit.diputuskan_oleh}` : ''}.
-				<p class="mt-1 text-xs opacity-80">Masa edit berlaku pada sesi login ini. Tekan “Edit selesai” pada kartu daftar santri bila perubahan sudah selesai.</p>
+				<p class="mt-1 text-xs opacity-80">Sisa waktu edit: <strong class="edit-countdown" role="timer" aria-live="polite">{sisaWaktuIzin(izinEdit)}</strong>. Akses ditutup otomatis satu jam setelah tombol Edit ditekan; setelah itu ajukan izin edit baru untuk mengubah data lagi.</p>
 			</div>
 		</div>
 	{:else if permintaanMenunggu}
@@ -710,7 +742,8 @@
 					<p class="presensi-warning-text" role="status">{belumPresensi.length} santri belum diisi presensinya.</p>
 				{/if}
 				{#if izinEdit}
-					<Button size="sm" variant="secondary" onclick={selesaikanEdit} disabled={editSelesaiBusy}>{editSelesaiBusy ? 'Menyelesaikan…' : 'Edit selesai'}</Button>
+					<span class="edit-countdown-inline" role="timer" aria-live="polite">Sisa edit {sisaWaktuIzin(izinEdit)}</span>
+					<Button size="sm" class="is-green" onclick={selesaikanEdit} disabled={editSelesaiBusy}>{editSelesaiBusy ? 'Menyelesaikan…' : 'Edit selesai'}</Button>
 				{/if}
 			</div>
 		</div>
@@ -733,39 +766,39 @@
 				<tbody class="divide-y divide-line">
 					{#each pageRows as row, index}
 						<tr>
-							<td class="px-3 py-3 text-center text-muted">{(page - 1) * pageSize + index + 1}</td>
-							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink">{row.nis}</td>
-							<td class="px-3 py-3"><div class="font-medium text-ink">{row.nama}</div></td>
-							<td class="whitespace-nowrap px-3 py-3 text-muted">{row.kelas || '—'}</td>
-							<td class="px-3 py-3">
+							<td class="px-3 py-3 text-center text-muted" data-label="No">{(page - 1) * pageSize + index + 1}</td>
+							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="NIS">{row.nis}</td>
+							<td class="px-3 py-3" data-label="Nama"><div class="font-medium text-ink">{row.nama}</div></td>
+							<td class="whitespace-nowrap px-3 py-3 text-muted" data-label="Kelas">{row.kelas || '—'}</td>
+							<td class="px-3 py-3" data-label="Presensi">
 								{#if !Number(row[`absen_${selectedSession}`])}
 									<StatusBadge value="Wajib diisi" tone="red" />
 								{:else}
 									<StatusBadge value={labelPresensi(row, selectedSession)} tone={tonePresensi(labelPresensi(row, selectedSession))} />
 								{/if}
 							</td>
-							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink">
+							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="Hafalan Lama">
 								{#if isKhotiminGroup}—
 								{:else if acuanSesi(row, selectedSession).ada && acuanSesi(row, selectedSession).posisi > 0}{formatPosisi(acuanSesi(row, selectedSession).posisi)}
 								{:else}<span class="text-xs italic text-muted">Belum tersedia</span>{/if}
 							</td>
-							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink">
+							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="Ziyadah">
 								{#if isKhotiminGroup || !Number(row[`absen_${selectedSession}`])}—
 								{:else if !Number(row[`ziyadah_${selectedSession}`])}<span class="text-muted">-</span>
 								{:else}{formatPosisi(basisSesi(row, selectedSession) + Number(row[`ziyadah_${selectedSession}`]))}{/if}
 							</td>
-							<td class="px-3 py-3">
+							<td class="px-3 py-3" data-label="Muroja'ah">
 								{#if Number(row[`absen_${selectedSession}`]) && String(row[`murajaah_${selectedSession}`] || '').trim()}
 									<span class="whitespace-nowrap text-xs font-medium text-ink">{String(row[`murajaah_${selectedSession}`]).trim()}</span>
 								{:else}<span class="text-muted">—</span>{/if}
 							</td>
-							<td class="px-3 py-3 align-top">
+							<td class="px-3 py-3 align-top" data-label="Rolling">
 								{#if Number(row.roling_posisi)}
 									<div class="whitespace-nowrap text-[11px] font-medium text-ink" title="Rolling terbaru">{formatPosisi(row.roling_posisi)}</div>
 								{:else}<span class="text-muted">-</span>{/if}
 							</td>
-							<td class="px-3 py-3 text-center">
-								<Button size="sm" variant="secondary" onclick={() => bukaInput(row)} disabled={dateLocked || alihanMemblokir || !selectedSession}>Input</Button>
+							<td class="px-3 py-3 text-center" data-label="Aksi">
+								<Button size="sm" variant="secondary" class={row.terisi ? 'is-changed' : ''} onclick={() => bukaInput(row)} disabled={dateLocked || alihanMemblokir || !selectedSession}>Input</Button>
 							</td>
 						</tr>
 					{:else}
@@ -801,6 +834,9 @@
 
 	/* Kotak informasi status permintaan edit: hijau disetujui, merah ditolak, kuning menunggu. */
 	.edit-aktif { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+	.edit-countdown { display: inline-block; min-width: 52px; padding: 1px 6px; border: 1px solid #bbf7d0; background: #ecfdf5; color: #065f46; font-variant-numeric: tabular-nums; text-align: center; }
+	.edit-countdown-inline { display: inline-flex; align-items: center; min-height: var(--ds-button-height-sm); padding: 4px 10px; border: 1px solid #bbf7d0; background: #f0fdf4; color: #166534; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	#setoran-daftar-santri :global(.ui-button.is-green) { border-color: #15803d !important; background: #16a34a !important; color: #fff !important; }
 	.setoran-head-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 	#setoran-daftar-santri { scroll-margin-top: 12px; }
 	.edit-notice {
@@ -1191,5 +1227,97 @@
 	}
 	:global(html[data-tema='gelap'] .presensi-warning-text) {
 		color: #f0b6c1;
+	}
+
+	/* Di HP dan tablet tabel setoran berubah menjadi kartu per santri agar input tetap nyaman. */
+	@media (max-width: 1023px) {
+		#setoran-daftar-santri > .overflow-x-auto {
+			overflow: visible !important;
+		}
+
+		#setoran-daftar-santri table {
+			display: block;
+			min-width: 0 !important;
+		}
+
+		#setoran-daftar-santri thead {
+			display: none;
+		}
+
+		#setoran-daftar-santri tbody {
+			display: grid;
+			gap: 10px;
+			padding: 10px;
+		}
+
+		@media (min-width: 768px) {
+			#setoran-daftar-santri tbody {
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+			}
+		}
+
+		#setoran-daftar-santri tbody tr {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			grid-template-areas:
+				'nama nama'
+				'nis kelas'
+				'presensi hafalan'
+				'ziyadah murojaah'
+				'rolling aksi';
+			gap: 10px 12px;
+			height: auto !important;
+			padding: 12px;
+			border: 1px solid var(--color-line);
+			background: var(--color-paper);
+		}
+
+		#setoran-daftar-santri tbody td {
+			display: flex;
+			flex-direction: column;
+			gap: 3px;
+			min-width: 0 !important;
+			height: auto !important;
+			padding: 0 !important;
+			border: 0 !important;
+			text-align: left !important;
+			white-space: normal !important;
+		}
+
+		#setoran-daftar-santri tbody td::before {
+			content: attr(data-label);
+			color: var(--color-muted);
+			font-size: 9px;
+			font-weight: 700;
+			letter-spacing: .06em;
+			line-height: 1.2;
+			text-transform: uppercase;
+		}
+
+		#setoran-daftar-santri tbody td:nth-child(1) { display: none; }
+		#setoran-daftar-santri tbody td:nth-child(2) { grid-area: nis; }
+		#setoran-daftar-santri tbody td:nth-child(3) { grid-area: nama; font-size: 14px; }
+		#setoran-daftar-santri tbody td:nth-child(4) { grid-area: kelas; align-items: flex-end; text-align: right !important; }
+		#setoran-daftar-santri tbody td:nth-child(5) { grid-area: presensi; }
+		#setoran-daftar-santri tbody td:nth-child(6) { grid-area: hafalan; align-items: flex-end; text-align: right !important; }
+		#setoran-daftar-santri tbody td:nth-child(7) { grid-area: ziyadah; }
+		#setoran-daftar-santri tbody td:nth-child(8) { grid-area: murojaah; align-items: flex-end; text-align: right !important; }
+		#setoran-daftar-santri tbody td:nth-child(9) { grid-area: rolling; }
+		#setoran-daftar-santri tbody td:nth-child(10) { grid-area: aksi; align-items: stretch; }
+		#setoran-daftar-santri tbody td:nth-child(3)::before,
+		#setoran-daftar-santri tbody td:nth-child(10)::before { display: none; }
+		#setoran-daftar-santri tbody td:nth-child(10) :global(.ui-button) { width: 100%; }
+		#setoran-daftar-santri tbody td[colspan] {
+			grid-column: 1 / -1;
+			align-items: center;
+			text-align: center !important;
+		}
+	}
+
+	/* Baris yang sudah pernah diisi (termasuk presensi) ditandai tombol orange. */
+	#setoran-daftar-santri :global(.ui-button.is-changed) {
+		border-color: #d97706 !important;
+		background: #f59e0b !important;
+		color: #fff !important;
 	}
 </style>

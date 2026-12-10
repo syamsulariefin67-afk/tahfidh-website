@@ -793,4 +793,17 @@
 		.month-picker-label { min-width:9rem; padding:6px 10px; font-size:12px; }
 		.calendar-editor { padding:12px; }
 	}
+	/* Tahun ajaran, kalender, dan dialog Mid tetap nyaman di HP. */
+	@media (max-width:767px) {
+		.academic-card-head { flex-wrap:wrap; padding:14px; }
+		.academic-calendar-body { padding:10px; }
+		.calendar-block { padding:10px; }
+		.calendar-toolbar { gap:6px; }
+		.month-picker-wrap { flex:1; }
+		.month-picker-label { width:100%; min-width:0; }
+		.academic-year-actions :global(button) { flex:1 1 calc(50% - 6px); min-height:40px; justify-content:center; }
+		.dialog-mid { height:auto; max-height:calc(100dvh - 32px); }
+		.mid-tabs { flex-wrap:nowrap; overflow-x:auto; padding-bottom:10px; }
+		.mid-tab { flex:0 0 auto; }
+	}
 </style>

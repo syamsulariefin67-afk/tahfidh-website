@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
 
 export function load() {
-	redirect(303, '/app/beranda');
+	redirect(303, '/login');
 }

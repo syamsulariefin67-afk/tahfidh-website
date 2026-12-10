@@ -124,7 +124,7 @@ santriRouter.get('/:nis/riwayat', asyncHandler((req, res) => {
     penempatan: all(`SELECT p.*, k.nomor, o.nama AS nama_mursyid FROM penempatan p
                        LEFT JOIN kelompok k ON k.id=p.kelompok_id LEFT JOIN orang o ON o.id=p.mursyid_id
                       WHERE p.nis=? ORDER BY p.mulai`, [req.params.nis]),
-    roling: all('SELECT tanggal, posisi_dari, posisi_sampai, bentuk, kualitas FROM roling WHERE nis=? ORDER BY tanggal DESC LIMIT 30', [req.params.nis]),
+    roling: all('SELECT tanggal, posisi_dari, posisi_sampai, kualitas FROM roling WHERE nis=? ORDER BY tanggal DESC LIMIT 30', [req.params.nis]),
   });
 }));
 

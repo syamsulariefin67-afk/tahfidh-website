@@ -3,75 +3,838 @@
 	import { api } from '#lib/api.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
-	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
-	import { formatBulan, formatTanggal, formatTanggalSingkat, hariIni } from '#lib/tanggal.js';
+	import GroupPicker from '../ui/GroupPicker.svelte';
+	import { formatBulan, formatTanggal, formatTanggalSingkat, hariIniJakarta } from '#lib/tanggal.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
-	let { user }: { user: { peran: string[] } } = $props();
-	const today = hariIni();
+
+	let { user }: { user: { orang_id?: string; nama?: string; username?: string; peran: string[] } } = $props();
+
+	const today = hariIniJakarta();
+	const sessionOrder = ['pagi', 'sore', 'malam'];
+	const sessionNames: Record<string, string> = { pagi: 'Pagi', sore: 'Sore', malam: 'Malam' };
+	const grades = [
+		['Baik Sekali', 'Baik Sekali (9.9)'],
+		['Baik', 'Baik (8)'],
+		['Cukup', 'Cukup (6)'],
+		['Kurang', 'Kurang (4)'],
+		['Kurang Sekali', 'Kurang Sekali (2)']
+	];
+
 	let date = $state(today);
 	let groupId = $state('');
 	let groups = $state<any[]>([]);
 	let students = $state<any[]>([]);
-	let monthRecords = $state<any[]>([]);
-	let dailyRecords = $state<any[]>([]);
+	let editRequests = $state<any[]>([]);
 	let query = $state('');
-	let detail = $state<any>(null);
-	let history = $state<any>(null);
-	let error = $state('');
-	let notice = $state('');
+	let searchOpen = $state(false);
+	let highlightNis = $state('');
 	let loading = $state(true);
 	let saving = $state(false);
+	let error = $state('');
+	let notice = $state('');
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
-	const canEdit = $derived(user.peran.some((role) => ['muhaffidh','mursyid','operator','sekretaris','admin','super_admin'].includes(role)));
-	const month = $derived(date.slice(0, 7));
-	const monthDone = $derived(new Set(monthRecords.map((row) => row.nis)));
-	const visible = $derived.by(() => {
-		if (!groupId) return [];
-		const q = query.trim().toLowerCase();
-		return students.filter((student) => q ? [student.nama, student.nis, student.nama_muhaffidh || groups.find((group) => group.id === student.kelompok_id)?.nama_muhaffidh].some((value) => String(value || '').toLowerCase().includes(q)) : String(student.kelompok_id) === String(groupId));
-	});
-	const doneCount = $derived(visible.filter((student) => monthDone.has(student.nis)).length);
+	let detail = $state<any>(null);
+	let history = $state<any>(null);
+	let requestOpen = $state(false);
+	let requestReason = $state('');
+	let requestSaving = $state(false);
+	let hiddenEditNoticeIds = $state<number[]>([]);
 	let page = $state(1);
 	let pageSize = $state(BARIS_PER_HALAMAN);
+	let nowTick = $state(Date.now());
+	let kalender = $state<any>(null);
+	let sesiAktif = $state<string[]>([]);
+	let selectedSession = $state('');
+	let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const pengelola = $derived(user.peran.some((role) => ['admin', 'super_admin'].includes(role)));
+	const canEdit = $derived(user.peran.some((role) => ['mursyid', 'admin', 'super_admin'].includes(role)));
+	const tanggalAktif = $derived(kalender ? Boolean(kalender.efektif) && sesiAktif.length > 0 : true);
+	const availableSessions = $derived(sesiAktif.map((id) => ({ id, nama: namaSesi(id) })));
+	const kelompokAktif = $derived(groups.find((group) => String(group.id) === String(groupId)) || null);
+	const visible = $derived(groupId ? students.filter((student) => String(student.kelompok_id) === String(groupId)) : []);
+	const rollingBaruCount = $derived(visible.filter((student) => Number(student.rolling_baru) > 0).length);
 	const pageRows = $derived(visible.slice((page - 1) * pageSize, page * pageSize));
 	const pageCount = $derived(Math.max(1, Math.ceil(visible.length / pageSize)));
-	const grades = [['Baik Sekali','Baik Sekali (9.9)'],['Baik','Baik (8)'],['Cukup','Cukup (6)'],['Kurang','Kurang (4)'],['Kurang Sekali','Kurang Sekali (2)']];
-	onMount(async () => { try { void batasTahunAktif().then((batas) => { batasTanggal = batas; }); groups = await api('/master/kelompok'); await load(); } catch (e) { error = e instanceof Error ? e.message : 'Data belum dapat dimuat.'; loading = false; } });
-	async function load() {
-		if (!date) return;
-		loading = true; error = '';
+	const searchResults = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		if (!q || !searchOpen) return [];
+		return students
+			.filter((student) => Boolean(student.kelompok_id))
+			.filter((student) => [student.nama, student.nis, student.kelas, student.nama_kelompok, student.nama_muhaffidh]
+				.some((value) => String(value || '').toLowerCase().includes(q)))
+			.slice(0, 12);
+	});
+
+	/** Izin edit rolling per tanggal + kelompok; berlaku satu jam setelah dibuka. */
+	const izinEdit = $derived.by(() => {
+		if (!groupId || !date) return null;
+		const row = editRequests.find((item) => String(item.kelompok_id) === String(groupId)
+			&& item.tanggal === date && item.status === 'disetujui' && !item.selesai_at) || null;
+		if (!row || !row.dibuka_at) return null;
+		const batas = waktuBatasEdit(row);
+		if (!batas || batas <= nowTick) return null;
+		return row;
+	});
+	const permintaanMenunggu = $derived(editRequests.find((row) => String(row.kelompok_id) === String(groupId)
+		&& row.tanggal === date && row.status === 'diajukan') || null);
+	const permintaanDitolak = $derived(editRequests.find((row) => String(row.kelompok_id) === String(groupId)
+		&& row.tanggal === date && row.status === 'ditolak') || null);
+	const dateLocked = $derived(!pengelola && date !== today && !izinEdit);
+	const bisaAjukan = $derived(Boolean(groupId) && !pengelola
+		&& String(kelompokAktif?.mursyid_id || '') === String(user.orang_id || ''));
+	const ownEditNotices = $derived(editRequests.filter((row) => {
+		if (pengelola || hiddenEditNoticeIds.includes(row.id)) return false;
+		if (row.selesai_at) return false;
+		// Notifikasi persetujuan cukup tampil sampai tombol Edit ditekan.
+		if (row.status === 'disetujui' && row.dibuka_at) return false;
+		return true;
+	}).slice(0, 4));
+
+	const targetPosisi = $derived(detail ? posisiHalaman(detail.juz, detail.halaman) : 0);
+	const selisihTarget = $derived(detail ? targetPosisi - Number(detail.acuan || 0) : 0);
+	const targetValid = $derived([5, 10, 15, 20].includes(selisihTarget));
+	const hasilEfektif = $derived(detail ? String(detail.hasil || '') || 'Lulus' : 'Lulus');
+	const penilaianLengkap = $derived(!detail || hasilEfektif !== 'Lulus'
+		|| Boolean(detail.kelancaran && detail.fashohah && detail.tajwid));
+	const pemilikSalah = $derived(Boolean(detail) && !pengelola
+		&& String(detail.mursyid_efektif || '') !== String(user.orang_id || ''));
+	const bolehSimpan = $derived(Boolean(detail) && !pemilikSalah && !dateLocked && tanggalAktif
+		&& Boolean(selectedSession)
+		&& Number(detail.acuan || 0) > 0 && targetValid && penilaianLengkap);
+
+	onMount(() => {
+		void init();
+		const timer = setInterval(() => { nowTick = Date.now(); }, 1_000);
+		return () => {
+			clearInterval(timer);
+			if (highlightTimer) clearTimeout(highlightTimer);
+		};
+	});
+
+	async function init() {
+		loading = true;
+		error = '';
 		try {
-			const [year, m] = date.slice(0, 7).split('-').map(Number);
-			const end = `${date.slice(0, 7)}-${String(new Date(year, m, 0).getDate()).padStart(2, '0')}`;
-			const [all, dayRows, monthRows] = await Promise.all([api('/santri'), api(`/operasional/roling?dari=${date}&sampai=${date}`), api(`/operasional/roling?dari=${date.slice(0, 7)}-01&sampai=${end}`)]);
-			students = all.filter((student: any) => student.status === 'Aktif'); dailyRecords = dayRows; monthRecords = monthRows;
-		} catch (e) { error = e instanceof Error ? e.message : 'Data belum dapat dimuat.'; } finally { loading = false; }
+			void batasTahunAktif().then((batas) => { batasTanggal = batas; });
+			[groups, editRequests] = await Promise.all([
+				api('/master/kelompok'),
+				api('/operasional/permintaan-edit-roling?notifikasi=1').catch(() => [])
+			]);
+			await muatData();
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Data rolling belum dapat dimuat.';
+		} finally {
+			loading = false;
+		}
 	}
-	function formatPosition(value: unknown) { const n = Math.max(0, Math.min(600, Math.round(Number(value) || 0))); if (!n) return '—'; if (n <= 20) return `30.${String(n).padStart(2, '0')}`; const rest = n - 20; return `${Math.min(29, Math.floor((rest - 1) / 20) + 1)}.${String(((rest - 1) % 20) + 1).padStart(2, '0')}`; }
-	function position(juz: unknown, halaman: unknown) { const j = Number(juz), h = Number(halaman); return j === 30 ? h : 21 + (j - 1) * 20 + h - 1; }
+
+	async function muatData() {
+		if (!date) { students = []; kalender = null; sesiAktif = []; selectedSession = ''; return; }
+		loading = true;
+		error = '';
+		try {
+			const result = await api(`/operasional/roling/santri?tanggal=${encodeURIComponent(date)}`);
+			students = Array.isArray(result.santri) ? result.santri : [];
+			kalender = result.kalender || null;
+			sesiAktif = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
+			if (!sesiAktif.includes(selectedSession)) selectedSession = sesiAktif[0] || '';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Data rolling belum dapat dimuat.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function muatPermintaan() {
+		try {
+			editRequests = await api('/operasional/permintaan-edit-roling?notifikasi=1');
+		} catch {
+			editRequests = [];
+		}
+	}
+
+	async function ubahTanggal() {
+		detail = null;
+		page = 1;
+		highlightNis = '';
+		await Promise.all([muatData(), muatPermintaan()]);
+	}
+
+	function sorotSementara(nis: string) {
+		highlightNis = nis;
+		if (highlightTimer) clearTimeout(highlightTimer);
+		highlightTimer = setTimeout(() => { highlightNis = ''; }, 2000);
+	}
+
+	async function pilihSantri(student: any) {
+		groupId = String(student.kelompok_id || '');
+		query = '';
+		searchOpen = false;
+		sorotSementara(String(student.nis || ''));
+		page = 1;
+		await muatPermintaan();
+	}
+
+	function formatPosisi(value: unknown) {
+		const n = Math.max(0, Math.min(600, Math.round(Number(value) || 0)));
+		if (!n) return '—';
+		if (n <= 20) return `30.${String(n).padStart(2, '0')}`;
+		const rest = n - 20;
+		return `${Math.min(29, Math.floor((rest - 1) / 20) + 1)}.${String(((rest - 1) % 20) + 1).padStart(2, '0')}`;
+	}
+
+	function posisiHalaman(juz: unknown, halaman: unknown) {
+		const j = Number(juz);
+		const h = Number(halaman);
+		if (!j || !h) return 0;
+		return j === 30 ? h : 21 + (j - 1) * 20 + h - 1;
+	}
+
+	function halamanDariPosisi(value: unknown) {
+		const n = Math.max(0, Math.min(600, Math.round(Number(value) || 0)));
+		if (n <= 20) return { juz: 30, halaman: Math.max(1, n) };
+		const rest = n - 20;
+		return { juz: Math.min(29, Math.floor((rest - 1) / 20) + 1), halaman: ((rest - 1) % 20) + 1 };
+	}
+
+	/** Pilih juz/halaman awal yang menghasilkan jarak 5/10/15/20 halaman. */
+	function targetAwal(acuan: number) {
+		for (const langkah of [5, 10, 15, 20]) {
+			const posisi = acuan + langkah;
+			if (posisi > 600) continue;
+			const bagian = halamanDariPosisi(posisi);
+			if ([5, 10, 15, 20].includes(bagian.halaman)) return bagian;
+		}
+		const cadangan = halamanDariPosisi(Math.min(acuan + 5, 600));
+		const opsi = [5, 10, 15, 20];
+		const halaman = opsi.reduce((dekat, nilai) =>
+			Math.abs(nilai - cadangan.halaman) < Math.abs(dekat - cadangan.halaman) ? nilai : dekat, 5);
+		return { juz: cadangan.juz, halaman };
+	}
+
 	function openDetail(student: any) {
-		const latest = monthRecords.find((row) => row.nis === student.nis && row.hasil !== 'Tidak Lulus') || dailyRecords.find((row) => row.nis === student.nis && row.hasil !== 'Tidak Lulus');
-		const base = Number(latest?.posisi_sampai ?? student.roling_posisi ?? student.posisi_kini_k ?? 0);
-		const next = base ? Math.min(base + 5, 600) : 1;
-		const juz = next <= 20 ? 30 : Math.floor((next - 21) / 20) + 1;
-		const hal = next <= 20 ? next : ((next - 21) % 20) + 1;
-		detail = { ...student, acuan: base, bentuk: 'Maju', hasil: 'Lulus', juz: String(juz), halaman: ['5','10','15','20'].includes(String(hal)) ? String(hal) : '5', kelancaran: '', fashohah: '', tajwid: '', catatan: '' };
+		error = '';
+		notice = '';
+		if (!tanggalAktif) {
+			error = pesanTanggalLibur();
+			return;
+		}
+		if (!selectedSession) {
+			error = 'Pilih sesi terlebih dahulu.';
+			return;
+		}
+		const acuan = Number(student.rolling_acuan || student.posisi_kini_k || 0);
+		const bagian = acuan ? targetAwal(acuan) : { juz: 1, halaman: 5 };
+		detail = {
+			...student,
+			acuan,
+			hasil: '',
+			juz: String(bagian.juz),
+			halaman: String(bagian.halaman),
+			kelancaran: '',
+			fashohah: '',
+			tajwid: '',
+			catatan: ''
+		};
 	}
+
 	async function save(event: SubmitEvent) {
-		event.preventDefault(); if (saving) return; error = ''; saving = true;
-		try { await api('/operasional/roling', { method: 'POST', body: { nis: detail.nis, tanggal: date, posisi_dari: detail.acuan || 1, posisi_sampai: position(detail.juz, detail.halaman), bentuk: detail.bentuk, hasil: detail.hasil, kelancaran: detail.kelancaran, fashohah: detail.fashohah, tajwid: detail.tajwid, catatan: detail.catatan || null } }); const name = detail.nama; detail = null; await load(); notice = `Roling ${name} tersimpan.`; }
-		catch (e) { error = e instanceof Error ? e.message : 'Roling belum dapat disimpan.'; } finally { saving = false; }
+		event.preventDefault();
+		if (!detail || saving) return;
+		if (!bolehSimpan) {
+			error = !tanggalAktif
+				? pesanTanggalLibur()
+				: !selectedSession
+					? 'Pilih sesi terlebih dahulu.'
+					: pemilikSalah
+					? `Santri ${detail.nama} terdata di mursyid ${detail.nama_mursyid || 'lain'}, bukan di akun Anda. Input rolling tidak dapat dilakukan.`
+					: dateLocked
+						? 'Tanggal ini terkunci. Ajukan izin edit rolling terlebih dahulu.'
+						: 'Posisi rolling belum valid.';
+			return;
+		}
+		saving = true;
+		error = '';
+		try {
+			await api('/operasional/roling', {
+				method: 'POST',
+				body: {
+					nis: detail.nis,
+					tanggal: date,
+					sesi: selectedSession,
+					posisi_dari: detail.acuan,
+					posisi_sampai: targetPosisi,
+					hasil: hasilEfektif,
+					kelancaran: hasilEfektif === 'Lulus' ? detail.kelancaran : '',
+					fashohah: hasilEfektif === 'Lulus' ? detail.fashohah : '',
+					tajwid: hasilEfektif === 'Lulus' ? detail.tajwid : '',
+					catatan: detail.catatan || null
+				}
+			});
+			const nama = detail.nama;
+			detail = null;
+			await muatData();
+			notice = `Rolling ${nama}${selectedSession ? ` sesi ${namaSesi(selectedSession)}` : ''} tersimpan${targetPosisi ? ` sampai ${formatPosisi(targetPosisi)}` : ''}.`;
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Rolling belum dapat disimpan.';
+		} finally {
+			saving = false;
+		}
 	}
-	async function openHistory(student: any) { try { const result = await api(`/operasional/roling?nis=${encodeURIComponent(student.nis)}`); history = { ...student, rows: result.slice(0, 8) }; } catch (e) { error = e instanceof Error ? e.message : 'Riwayat belum dapat dimuat.'; } }
+
+	async function openHistory(student: any) {
+		error = '';
+		if (!tanggalAktif) {
+			error = pesanTanggalLibur();
+			return;
+		}
+		try {
+			const result = await api(`/operasional/roling/riwayat?nis=${encodeURIComponent(student.nis)}&tanggal=${encodeURIComponent(date)}`);
+			history = { ...student, ...result };
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Riwayat rolling belum dapat dimuat.';
+		}
+	}
+
+	function sembunyikanEditNotice(id: number) {
+		if (!hiddenEditNoticeIds.includes(id)) hiddenEditNoticeIds = [...hiddenEditNoticeIds, id];
+	}
+
+	async function bukaDariNotice(row: any) {
+		sembunyikanEditNotice(row.id);
+		error = '';
+		try {
+			await api(`/operasional/permintaan-edit-roling/${row.id}/buka`, { method: 'POST', body: {} });
+			groupId = String(row.kelompok_id || '');
+			date = String(row.tanggal || date);
+			page = 1;
+			await Promise.all([muatData(), muatPermintaan()]);
+			notice = 'Mode edit rolling dibuka. Akses edit berlaku satu jam sejak tombol Edit ditekan.';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Mode edit rolling belum dapat dibuka.';
+			await muatPermintaan();
+		}
+	}
+
+	async function selesaikanEdit() {
+		if (!izinEdit) return;
+		error = '';
+		try {
+			await api(`/operasional/permintaan-edit-roling/${izinEdit.id}/selesai`, { method: 'POST', body: {} });
+			notice = 'Edit rolling selesai. Akses edit ditutup.';
+			await Promise.all([muatData(), muatPermintaan()]);
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Edit rolling belum dapat diselesaikan.';
+		}
+	}
+
+	function bukaAjukan() {
+		requestReason = '';
+		requestOpen = true;
+	}
+
+	async function kirimAjukan(event: SubmitEvent) {
+		event.preventDefault();
+		if (requestSaving || !requestReason.trim()) return;
+		requestSaving = true;
+		error = '';
+		try {
+			await api('/operasional/permintaan-edit-roling', {
+				method: 'POST',
+				body: { tanggal: date, kelompok_id: groupId, alasan: requestReason.trim() }
+			});
+			requestOpen = false;
+			notice = `Permintaan izin edit rolling ${formatTanggal(date)} dikirim. Menunggu persetujuan admin.`;
+			await muatPermintaan();
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Permintaan izin edit rolling belum dapat dikirim.';
+		} finally {
+			requestSaving = false;
+		}
+	}
+
+	/** Batas waktu akses edit: satu jam sejak tombol Edit ditekan. */
+	function waktuBatasEdit(row: any) {
+		const mulai = Date.parse(row?.dibuka_at || '');
+		return Number.isFinite(mulai) ? mulai + 3_600_000 : 0;
+	}
+
+	function sisaWaktu(row: any) {
+		const batas = waktuBatasEdit(row);
+		if (!batas) return '00:00';
+		const sisa = batas - nowTick;
+		if (sisa <= 0) return '00:00';
+		const totalDetik = Math.floor(sisa / 1000);
+		const menit = Math.floor(totalDetik / 60);
+		const detik = totalDetik % 60;
+		return `${String(menit).padStart(2, '0')}:${String(detik).padStart(2, '0')}`;
+	}
+
+	function namaSesi(sesi: string) {
+		return sessionNames[sesi] || sesi;
+	}
+
+	function pesanTanggalLibur() {
+		const ket = kalender?.keterangan ? ` (${kalender.keterangan})` : '';
+		return `Tanggal ${formatTanggal(date)}${ket} tidak memiliki sesi Tasmi'. Rolling tidak dapat diakses atau diinput.`;
+	}
+
+	function tanggalMundur(tanggal: string, hari: number) {
+		const [tahun, bulan, angka] = String(tanggal).split('-').map(Number);
+		const dt = new Date(Date.UTC(tahun, bulan - 1, angka));
+		dt.setUTCDate(dt.getUTCDate() - hari);
+		return dt.toISOString().slice(0, 10);
+	}
+
+	function tigaHari(tanggal: string) {
+		return [0, 1, 2].map((mundur) => tanggalMundur(tanggal, mundur));
+	}
+
+	function murojaahHari(hari: string) {
+		return (history?.murojaah || []).find((row: any) => row.tanggal === hari) || null;
+	}
 </script>
 
-<div class="mb-5"><h2 class="text-xl font-semibold text-white">Roling Mursyid</h2><p class="mt-1 text-sm text-white">Posisi roling maju dari roling terakhir (lulus), beserta nilai Kelancaran, Fashohah, dan Tajwid.</p></div>
-{#if error && !detail}<div role="alert" class="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</div>{/if}{#if notice}<div role="status" class="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>{/if}
-<section class="mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-3"><label class="text-sm">Cari santri<input aria-label="Cari santri" bind:value={query} oninput={() => (page = 1)} placeholder="Ketik nama santri, NIS, atau nama muhaffidh..." class="mt-1 w-full rounded-lg border border-line px-3 py-2" /></label><label class="text-sm">Kelompok<select bind:value={groupId} onchange={() => (page = 1)} class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2"><option value="">- Kelompok -</option>{#each groups as group}<option value={group.id}>{group.nama} - {group.nama_muhaffidh || '—'}</option>{/each}</select></label><label class="text-sm">Tanggal roling<DateField bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={() => { page = 1; load(); }} /></label></section>
-<section class="overflow-hidden rounded-2xl border border-line bg-white"><div class="border-b border-line px-4 py-3 text-xs text-muted">Bulan {formatBulan(month)}: <strong>{doneCount}</strong> dari {visible.length} santri sudah diroling, <strong>{visible.length - doneCount}</strong> belum.</div><div class="overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: visible.length }}><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="p-3">Santri</th><th class="p-3">Muhaffidh</th><th class="p-3">Posisi hafalan</th><th class="p-3">Bulan ini</th><th class="p-3">Roling terakhir (lulus)</th><th class="p-3"></th></tr></thead><tbody class="divide-y divide-line">{#each pageRows as student}<tr><td class="p-3">{student.nama}<small class="block text-muted">{student.nis} · {student.program || '—'}</small></td><td class="p-3">{student.nama_muhaffidh || groups.find((group) => group.id === student.kelompok_id)?.nama_muhaffidh || '—'}</td><td class="p-3">{formatPosition(student.posisi_kini_k)}</td><td class="p-3"><StatusBadge value={monthDone.has(student.nis) ? 'Sudah' : 'Belum'} /></td><td class="p-3">{#if student.roling_posisi}<span class="font-medium">{formatPosition(student.roling_posisi)}</span>{:else}<span class="text-muted">-</span>{/if}</td><td class="p-3"><div class="flex gap-2"><Button type="button" size="sm" disabled={!canEdit} onclick={() => openDetail(student)}>Roling</Button><button type="button" onclick={() => openHistory(student)} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Riwayat</button></div></td></tr>{:else}<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat data…' : 'Belum ada santri di kelompok ini.'}</td></tr>{/each}</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Menampilkan {visible.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, visible.length)} dari {visible.length}</span><div class="flex items-center gap-2"><button disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {page}/{pageCount}</span><button disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div></section>
+<div class="mb-5">
+	<h2 class="text-xl font-semibold text-white">Roling Mursyid</h2>
+	<p class="mt-1 text-sm text-white">Pilih tanggal, kelompok, sesi, atau cari santri. Rolling baru diisi dari rolling terakhir yang lulus; minimal 5 halaman dan kelipatan 5/10/15/20.</p>
+</div>
 
-{#if detail}<div role="dialog" aria-modal="true" aria-label={`Roling · ${detail.nama}`} tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><form onsubmit={save} class="dialog-panel max-h-[90dvh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => { detail = null; error = ''; }}>×</button><h3 class="text-lg font-semibold">Roling · {detail.nama}</h3><p class="mt-2 text-xs text-muted">{detail.nama} · hafalan tercatat: {formatPosition(detail.posisi_kini_k)} · tanggal {formatTanggal(date)}</p>{#if !detail.acuan}<p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm">Santri ini belum punya acuan roling terakhir (lulus). Pilih posisi roling awal.</p>{/if}{#if error}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}<div class="mt-4 grid gap-3 sm:grid-cols-2"><label class="text-sm">Bentuk<select bind:value={detail.bentuk} class="field"><option>Maju</option><option>Duduk</option></select></label><label class="text-sm">Hasil<select bind:value={detail.hasil} class="field"><option>Lulus</option><option>Tidak Lulus</option></select></label><label class="text-sm">Roling sampai juz<select bind:value={detail.juz} required class="field">{#each Array.from({length:30}, (_, i) => i + 1) as juz}<option value={String(juz)}>Juz {juz}</option>{/each}</select></label><label class="text-sm">Halaman<select bind:value={detail.halaman} required class="field">{#each [5,10,15,20] as halaman}<option value={String(halaman)}>{halaman}</option>{/each}</select></label>{#each [['kelancaran','Kelancaran'],['fashohah','Fashohah'],['tajwid','Tajwid']] as [key,label]}<label class="text-sm">{label}<select bind:value={detail[key]} required class="field"><option value="">Pilih nilai...</option>{#each grades as [value,text]}<option value={value}>{text}</option>{/each}</select></label>{/each}<label class="text-sm sm:col-span-2">Catatan (opsional)<input bind:value={detail.catatan} class="field" /></label></div><p class="mt-3 rounded-lg bg-emerald-50 p-3 text-xs">Hasil lulus/tidak lulus adalah penilaian mursyid. Roling Tidak Lulus tersimpan tetapi tidak menggeser roling terakhir (lulus).</p><div class="mt-4 flex justify-end gap-2"><Button type="submit" disabled={saving}>{saving ? 'Menyimpan?' : 'Simpan'}</Button></div></form></div>{/if}
-{#if history}<div class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><div role="dialog" aria-modal="true" aria-label={`Riwayat roling · ${history.nama}`} class="dialog-panel max-h-[90dvh] w-full max-w-3xl overflow-auto rounded-xl bg-white p-5"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => history = null}>×</button><h3 class="text-lg font-semibold">Riwayat roling · {history.nama}</h3><div class="mt-4 overflow-auto" use:paginasiDinamis={{ data: history.rows.length }}><table class="w-full min-w-[600px] text-left text-sm"><thead><tr><th>Tanggal</th><th>Dari</th><th>Sampai</th><th>Bentuk</th><th>Hasil</th><th>K/F/T</th><th>Kualitas</th></tr></thead><tbody>{#each history.rows as row}<tr><td>{formatTanggalSingkat(row.tanggal)}</td><td>{formatPosition(row.posisi_dari)}</td><td>{formatPosition(row.posisi_sampai)}</td><td>{row.bentuk}</td><td>{row.hasil || '—'}</td><td>{row.kelancaran}/{row.fashohah}/{row.tajwid}</td><td>{row.kualitas}</td></tr>{:else}<tr><td colspan="7" class="p-4 text-muted">Belum ada roling tercatat.</td></tr>{/each}</tbody></table></div><p class="mt-2 text-xs text-muted">Menampilkan sampai 8 roling terakhir.</p></div></div>{/if}
+{#if error}<div role="alert" class="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>{/if}
+{#if notice}<div role="status" class="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>{/if}
 
-<style>.field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }</style>
+{#if !pengelola && ownEditNotices.length}
+	<div class="mb-4 grid gap-2">
+		{#each ownEditNotices as row}
+			{@const disetujui = row.status === 'disetujui'}
+			{@const ditolak = row.status === 'ditolak'}
+			<div class={`edit-notice ${disetujui ? 'is-approved' : ditolak ? 'is-rejected' : 'is-pending'}`} role="status">
+				<span class="edit-notice-icon" aria-hidden="true">{disetujui ? '✓' : ditolak ? '!' : '…'}</span>
+				<div class="edit-notice-copy">
+					<p class="edit-notice-title">{disetujui ? 'Izin edit rolling disetujui' : ditolak ? 'Izin edit rolling ditolak' : 'Menunggu persetujuan admin'}</p>
+					<p class="edit-notice-detail">{formatTanggal(row.tanggal)} · {row.nama_kelompok || row.kode_kelompok || '—'}{row.diputuskan_oleh ? ` · oleh ${row.diputuskan_oleh}` : ''}</p>
+					<p class="edit-notice-reason">Alasan: {row.alasan}{row.catatan ? ` · Catatan admin: ${row.catatan}` : ''}</p>
+				</div>
+				{#if disetujui}
+					<Button size="sm" onclick={() => bukaDariNotice(row)}>Edit</Button>
+				{/if}
+			</div>
+		{/each}
+	</div>
+{/if}
+
+<section class="roling-controls mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
+	<label class="text-sm font-medium">Tanggal roling
+		<DateField bind:value={date} min={batasTanggal?.min} max={pengelola ? batasTanggal?.max : today} onchange={ubahTanggal} />
+	</label>
+	<label class="text-sm font-medium">Kelompok tasmi'
+		<div class="mt-1.5">
+			<GroupPicker bind:value={groupId} groups={groups} onchange={() => { page = 1; highlightNis = ''; }} />
+		</div>
+	</label>
+	<label class="text-sm font-medium">Sesi
+		<select bind:value={selectedSession} onchange={() => (page = 1)} disabled={!availableSessions.length} class="field mt-1.5">
+			{#if !availableSessions.length}
+				<option value="">Tidak ada sesi</option>
+			{:else}
+				{#each availableSessions as s}<option value={s.id}>{s.nama}</option>{/each}
+			{/if}
+		</select>
+	</label>
+	<div class="roling-search-field text-sm font-medium">
+		<label for="roling-cari">Cari santri</label>
+		<input
+			id="roling-cari"
+			aria-label="Santri semua kelompok"
+			bind:value={query}
+			onfocus={() => (searchOpen = true)}
+			oninput={() => { searchOpen = true; highlightNis = ''; }}
+			placeholder="Nama, NIS, kelompok, atau muhaffidh..."
+			autocomplete="off"
+			class="field roling-search-input"
+		/>
+		{#if searchOpen && query.trim()}
+			<div class="roling-search-results" role="listbox" aria-label="Hasil pencarian santri">
+				{#each searchResults as student}
+					<button type="button" role="option" aria-selected={highlightNis === student.nis} class="roling-search-item" onclick={() => pilihSantri(student)}>
+						<span class="roling-search-name">{student.nama}</span>
+						<span class="roling-search-meta">{student.kelas || '—'} · {student.nama_kelompok || 'Tanpa kelompok'}</span>
+					</button>
+				{:else}
+					<p class="roling-search-empty">Santri tidak ditemukan. Coba nama, NIS, atau kelompok lain.</p>
+				{/each}
+			</div>
+		{/if}
+	</div>
+</section>
+
+{#if kalender && !tanggalAktif}
+	<div class="roling-libur mb-4" role="status">
+		<strong>Tanggal {formatTanggal(date)} tidak memiliki sesi Tasmi'{kalender.keterangan ? ` (${kalender.keterangan})` : ''}.</strong>
+		<p>Rolling mengikuti kalender Setoran Harian. Pada hari libur atau tanggal tanpa sesi, data rolling tidak dapat diakses dan input ditolak.</p>
+	</div>
+{/if}
+
+{#if !pengelola}
+	{#if izinEdit}
+		<div class="edit-aktif mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+			<div>
+				<strong>Izin edit rolling aktif.</strong> Perubahan tanggal {formatTanggal(date)} untuk {kelompokAktif?.nama || 'kelompok ini'} diizinkan{izinEdit.diputuskan_oleh ? ` oleh ${izinEdit.diputuskan_oleh}` : ''}.
+				<p class="mt-1 text-xs opacity-80">Sisa waktu edit: <strong class="edit-countdown" role="timer" aria-live="polite">{sisaWaktu(izinEdit)}</strong>. Akses ditutup otomatis satu jam setelah tombol Edit ditekan; setelah itu ajukan izin edit baru untuk mengubah rolling lagi.</p>
+			</div>
+			<span class="edit-countdown-inline" role="timer" aria-live="polite">Sisa edit {sisaWaktu(izinEdit)}</span>
+			<Button size="sm" class="is-green" onclick={selesaikanEdit}>Edit selesai</Button>
+		</div>
+	{:else if permintaanMenunggu}
+		<div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><strong>Menunggu persetujuan admin.</strong> Permintaan izin edit rolling tanggal {formatTanggal(date)} diajukan {formatTanggalSingkat(permintaanMenunggu.created_at)}. Alasan: {permintaanMenunggu.alasan}</div>
+	{:else if dateLocked && groupId}
+		<div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+			<div class="edit-aktif">
+				<div>
+					<strong>Tanggal rolling ini sudah lewat.</strong>
+					<p class="mt-1">Mursyid hanya dapat mengisi rolling hari ini ({formatTanggal(today)}). Minta izin admin untuk tanggal {formatTanggal(date)}.</p>
+					{#if permintaanDitolak}<p class="mt-1 text-rose-800">Permintaan sebelumnya ditolak: {permintaanDitolak.catatan || 'tanpa catatan'}.</p>{/if}
+				</div>
+				{#if bisaAjukan}<Button size="sm" onclick={bukaAjukan}>Ajukan izin edit</Button>{/if}
+			</div>
+		</div>
+	{/if}
+{/if}
+
+<section class="roling-table-card overflow-hidden rounded-none border border-line bg-white">
+	{#if !groupId}
+		<div class="roling-empty">
+			<strong>Pilih kelompok atau cari santri.</strong>
+			<p>Kolom kelompok menampilkan seluruh santri satu kelompok. Kolom pencarian mencari ke semua santri; klik hasil untuk membuka kelompok santri tersebut.</p>
+		</div>
+	{:else if !tanggalAktif}
+		<div class="roling-empty">
+			<strong>Tidak ada sesi Tasmi' pada {formatTanggal(date)}.</strong>
+			<p>{kalender?.keterangan ? `Tanggal ini ditandai ${kalender.keterangan}. ` : ''}Rolling hanya dapat diakses pada tanggal yang memiliki sesi pada kalender, sama seperti Setoran Harian.</p>
+		</div>
+	{:else}
+		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
+			<span><strong class="text-ink">{kelompokAktif?.nama || 'Kelompok'}</strong> · {kelompokAktif?.nama_muhaffidh || 'Belum ada muhaffidh'} · Sesi {namaSesi(selectedSession)} · {formatBulan(date)}</span>
+			<span><strong class="text-ink">{rollingBaruCount}</strong> dari {visible.length} santri sudah memiliki rolling baru pada tanggal ini.</span>
+		</div>
+
+		<div class="roling-cards" aria-label="Daftar santri rolling">
+			{#each pageRows as student}
+				<article class="roling-card" class:is-highlighted={highlightNis === student.nis}>
+					<header class="roling-card-head">
+						<div class="roling-card-title">
+							<strong>{student.nama}</strong>
+							<span>{student.nis} · {student.kelas || '—'}</span>
+						</div>
+					</header>
+					<dl class="roling-card-grid">
+						<div><dt>Hafalan</dt><dd>{formatPosisi(student.posisi_kini_k)}</dd></div>
+						<div><dt>Rolling Akhir</dt><dd>{Number(student.rolling_akhir) ? formatPosisi(student.rolling_akhir) : '-'}</dd></div>
+						<div><dt>Rolling Baru</dt><dd>{Number(student.rolling_baru) ? formatPosisi(student.rolling_baru) : '-'}</dd></div>
+					</dl>
+					<footer class="roling-card-actions">
+						<Button type="button" size="sm" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>Input</Button>
+						<Button type="button" size="sm" variant="secondary" onclick={() => openHistory(student)}>Riwayat</Button>
+					</footer>
+				</article>
+			{:else}
+				<p class="roling-cards-empty">{loading ? 'Memuat data…' : 'Belum ada santri di kelompok ini.'}</p>
+			{/each}
+		</div>
+
+		<div class="roling-table-scroll overflow-x-auto" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: visible.length }}>
+			<table class="w-full min-w-[900px] text-left text-sm">
+				<thead class="bg-cream text-xs uppercase text-muted">
+					<tr>
+						<th class="w-14 px-3 py-3 text-center font-semibold">No</th>
+						<th class="px-3 py-3 font-semibold">NIS</th>
+						<th class="px-3 py-3 font-semibold">Nama</th>
+						<th class="px-3 py-3 font-semibold">Kelas</th>
+						<th class="px-3 py-3 font-semibold">Hafalan</th>
+						<th class="px-3 py-3 font-semibold">Rolling Akhir</th>
+						<th class="px-3 py-3 font-semibold">Rolling Baru</th>
+						<th class="w-40 px-3 py-3 text-center font-semibold">Aksi</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-line">
+					{#each pageRows as student, index}
+						<tr class:is-highlighted={highlightNis === student.nis}>
+							<td class="px-3 py-3 text-center text-muted" data-label="No">{(page - 1) * pageSize + index + 1}</td>
+							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="NIS">{student.nis}</td>
+							<td class="px-3 py-3" data-label="Nama">
+								<div class="font-medium text-ink">{student.nama}</div>
+							</td>
+							<td class="whitespace-nowrap px-3 py-3 text-muted" data-label="Kelas">{student.kelas || '—'}</td>
+							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="Hafalan">{formatPosisi(student.posisi_kini_k)}</td>
+							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="Rolling Akhir">{#if Number(student.rolling_akhir)}{formatPosisi(student.rolling_akhir)}{:else}<span class="text-muted">-</span>{/if}</td>
+							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="Rolling Baru">{#if Number(student.rolling_baru)}{formatPosisi(student.rolling_baru)}{:else}<span class="text-muted">-</span>{/if}</td>
+							<td class="px-3 py-3 text-center" data-label="Aksi">
+								<div class="roling-actions">
+									<Button type="button" size="sm" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>Input</Button>
+									<Button type="button" size="sm" variant="secondary" onclick={() => openHistory(student)}>Riwayat</Button>
+								</div>
+							</td>
+						</tr>
+					{:else}
+						<tr><td colspan="8" class="p-8 text-center text-muted">{loading ? 'Memuat data…' : 'Belum ada santri di kelompok ini.'}</td></tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+
+		{#if pageCount > 1}
+			<div data-paginasi class="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted">
+				<span>Menampilkan {visible.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, visible.length)} dari {visible.length} santri</span>
+				<div class="flex items-center gap-2">
+					<button type="button" disabled={page <= 1} onclick={() => page--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button>
+					<span class="pagination-active" aria-current="page">Halaman {page}/{pageCount}</span>
+					<button type="button" disabled={page >= pageCount} onclick={() => page++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button>
+				</div>
+			</div>
+		{/if}
+	{/if}
+</section>
+
+{#if detail}
+	<div role="dialog" aria-modal="true" aria-label={`Input rolling ${detail.nama}`} tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+		<form onsubmit={save} class="dialog-panel max-h-[90dvh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5">
+			<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => { detail = null; error = ''; }} disabled={saving}>×</button>
+			<h3 class="text-lg font-semibold text-ink">Input rolling · {detail.nama}</h3>
+			<p class="mt-1 text-xs text-muted">Mursyid: {detail.nama_mursyid || '—'} · Sesi {namaSesi(selectedSession)} · {formatTanggal(date)}</p>
+
+			{#if pemilikSalah}
+				<p role="alert" class="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+					Santri ini terdata di <strong>mursyid {detail.nama_mursyid || 'lain'}</strong>, bukan di akun Anda{user.nama ? ` (${user.nama})` : ''}. Input rolling tidak dapat dilakukan.
+				</p>
+			{:else if dateLocked}
+				<p role="alert" class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+					Tanggal {formatTanggal(date)} sudah lewat. Ajukan izin edit rolling dan tunggu persetujuan admin sebelum mengisi.
+				</p>
+			{/if}
+
+			<div class="roll-summary mt-4">
+				<div><span>Hafalan</span><strong>{formatPosisi(detail.posisi_kini_k)}</strong></div>
+				<div><span>Rolling Akhir</span><strong>{Number(detail.rolling_akhir) ? formatPosisi(detail.rolling_akhir) : '-'}</strong></div>
+				<div><span>Acuan input</span><strong>{detail.acuan ? formatPosisi(detail.acuan) : 'Belum ada'}</strong></div>
+			</div>
+
+			{#if !Number(detail.acuan)}
+				<p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Santri ini belum memiliki acuan rolling. Lengkapi rolling awal melalui Setoran Harian terlebih dahulu.</p>
+			{/if}
+
+			<div class="mt-4 grid gap-3 sm:grid-cols-2">
+				<label class="text-sm">Juz
+					<select bind:value={detail.juz} required class="field">
+						{#each Array.from({ length: 30 }, (_, i) => i + 1) as juz}
+							<option value={String(juz)}>Juz {juz}</option>
+						{/each}
+					</select>
+				</label>
+				<label class="text-sm">Halaman
+					<select bind:value={detail.halaman} required class="field">
+						{#each [5, 10, 15, 20] as halaman}
+							<option value={String(halaman)}>{halaman}</option>
+						{/each}
+					</select>
+				</label>
+				<label class="text-sm sm:col-span-2">Hasil
+					<select bind:value={detail.hasil} class="field">
+						<option value="">Pilih hasil (otomatis Lulus)</option>
+						<option>Lulus</option>
+						<option>Tidak Lulus</option>
+					</select>
+				</label>
+				{#if hasilEfektif === 'Lulus'}
+					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+						{#each [['kelancaran', 'Kelancaran'], ['fashohah', 'Fashohah'], ['tajwid', 'Tajwid']] as [key, label]}
+							<label class="text-sm">{label}
+								<select bind:value={detail[key]} required class="field">
+									<option value="">Pilih nilai...</option>
+									{#each grades as [value, text]}
+										<option value={value}>{text}</option>
+									{/each}
+								</select>
+							</label>
+						{/each}
+					</div>
+				{:else}
+					<p class="rounded-lg bg-cream p-3 text-xs text-muted sm:col-span-2">Hasil tidak lulus tidak memerlukan penilaian dan tidak mengubah rolling baru.</p>
+				{/if}
+				<label class="text-sm sm:col-span-2">Catatan
+					<textarea bind:value={detail.catatan} rows="2" placeholder="Catatan rolling (opsional)" class="field"></textarea>
+				</label>
+			</div>
+
+			{#if Number(detail.acuan)}
+				<div class="roll-target mt-3" class:is-invalid={!targetValid}>
+					<span>Dari <strong>{formatPosisi(detail.acuan)}</strong> ke <strong>{formatPosisi(targetPosisi)}</strong> · jarak <strong>{selisihTarget} halaman</strong></span>
+					{#if targetValid}
+						<span class="roll-target-ok">Sesuai aturan 5/10/15/20 halaman.</span>
+					{:else}
+						<span class="roll-target-bad">Pilih Juz/Halaman dengan jarak 5, 10, 15, atau 20 halaman dari {formatPosisi(detail.acuan)}.</span>
+					{/if}
+				</div>
+			{/if}
+
+			{#if error}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
+
+			<div class="mt-4 flex justify-end gap-2">
+				<Button type="button" variant="secondary" onclick={() => { detail = null; error = ''; }} disabled={saving}>Batal</Button>
+				<Button type="submit" disabled={saving || !bolehSimpan}>{saving ? 'Menyimpan…' : 'Simpan rolling'}</Button>
+			</div>
+		</form>
+	</div>
+{/if}
+
+{#if history}
+	<div class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+		<div role="dialog" aria-modal="true" aria-label={`Riwayat rolling ${history.nama}`} class="dialog-panel max-h-[90dvh] w-full max-w-3xl overflow-auto rounded-xl bg-white p-5">
+			<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (history = null)}>×</button>
+			<h3 class="text-lg font-semibold text-ink">Riwayat · {history.nama}</h3>
+			<p class="mt-1 text-xs text-muted">{history.nis} · {history.kelas || '—'} · {formatTanggal(date)}</p>
+
+			<section class="history-block">
+				<h4>Rolling sebelumnya</h4>
+				{#if history.rolling}
+					<div class="history-rolling">
+						<div><span>Tanggal</span><strong>{formatTanggalSingkat(history.rolling.tanggal)}</strong></div>
+						{#if history.rolling.sesi}<div><span>Sesi</span><strong>{namaSesi(history.rolling.sesi)}</strong></div>{/if}
+						<div><span>Dari</span><strong>{formatPosisi(history.rolling.posisi_dari)}</strong></div>
+						<div><span>Sampai</span><strong>{formatPosisi(history.rolling.posisi_sampai)}</strong></div>
+						<div><span>Hasil</span><strong>{history.rolling.hasil || '—'}</strong></div>
+						<div><span>Kualitas</span><strong>{history.rolling.kualitas ?? '—'}</strong></div>
+					</div>
+					<p class="history-note">Mursyid: {history.rolling.nama_mursyid || '—'}{history.rolling.catatan ? ` · ${history.rolling.catatan}` : ''}</p>
+				{:else}
+					<p class="history-empty">Belum ada rolling sebelumnya.</p>
+				{/if}
+			</section>
+
+			<section class="history-block">
+				<h4>Muroja'ah H, H-1, H-2</h4>
+				<p class="history-note">Informasi muroja'ah dari Setoran Harian. Tidak membatasi input rolling.</p>
+				{#each tigaHari(history.sampai) as hari}
+					{@const dataHari = murojaahHari(hari)}
+					<div class="history-day" class:is-empty={!dataHari}>
+						<strong>{formatTanggal(hari)}</strong>
+						<div class="history-sessions">
+							{#each sessionOrder as sesi}
+								<div>
+									<span>{namaSesi(sesi)}</span>
+									<strong>{dataHari?.[`murajaah_${sesi}`] || '—'}</strong>
+								</div>
+							{/each}
+						</div>
+					</div>
+				{/each}
+			</section>
+		</div>
+	</div>
+{/if}
+
+{#if requestOpen}
+	<div role="dialog" aria-modal="true" aria-label="Ajukan izin edit rolling" tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+		<form onsubmit={kirimAjukan} class="dialog-panel w-full max-w-lg rounded-2xl bg-white p-5">
+			<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (requestOpen = false)}>×</button>
+			<h3 class="text-lg font-semibold text-ink">Ajukan izin edit rolling</h3>
+			<p class="mt-2 text-sm text-muted">Tanggal <strong class="text-ink">{formatTanggal(date)}</strong> · {kelompokAktif?.nama || '—'}</p>
+			<label class="mt-4 block text-sm font-medium">Alasan pengajuan
+				<textarea bind:value={requestReason} required rows="3" placeholder="mis. rolling lupa dicatat pada hari tersebut" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5"></textarea>
+			</label>
+			<div class="mt-4 flex justify-end gap-2">
+				<Button type="button" variant="secondary" onclick={() => (requestOpen = false)} disabled={requestSaving}>Batal</Button>
+				<Button type="submit" disabled={requestSaving || !requestReason.trim()}>{requestSaving ? 'Mengirim…' : 'Kirim permintaan'}</Button>
+			</div>
+		</form>
+	</div>
+{/if}
+
+<style>
+	.field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
+	.roling-search-field { position:relative; min-width:0; }
+	.roling-search-input { display:block !important; width:100% !important; min-width:0 !important; }
+	.roling-search-results { position:absolute; z-index:30; left:0; right:0; top:calc(100% + 4px); max-height:260px; overflow:auto; border:1px solid var(--color-line); border-radius:0; background:var(--color-paper); box-shadow:0 14px 30px rgba(20,35,27,.16); }
+	.roling-search-item { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; padding:9px 12px; border:0; border-bottom:1px solid var(--color-line); background:transparent; text-align:left; }
+	.roling-search-item:last-child { border-bottom:0; }
+	.roling-search-item:hover, .roling-search-item[aria-selected='true'] { background:color-mix(in srgb, var(--color-leaf) 10%, transparent); }
+	.roling-search-name { min-width:0; overflow:hidden; color:var(--color-ink); font-size:12.5px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
+	.roling-search-meta { flex:0 0 auto; color:var(--color-muted); font-size:11px; white-space:nowrap; }
+	.roling-search-empty { margin:0; padding:12px; color:var(--color-muted); font-size:12px; }
+	.roling-libur { padding:12px 14px; border:1px solid #f1ddb0; background:#fdf4e3; color:#7c5a12; }
+	.roling-libur strong { display:block; font-size:13px; }
+	.roling-libur p { margin:3px 0 0; font-size:12px; line-height:1.5; }
+	.roling-empty { padding:40px 20px; text-align:center; }
+	.roling-empty strong { display:block; color:var(--color-ink); font-size:15px; }
+	.roling-empty p { max-width:520px; margin:6px auto 0; color:var(--color-muted); font-size:12px; line-height:1.55; }
+	.roling-cards { display:none; }
+	.roling-table-scroll tbody tr { transition:background-color 600ms ease; }
+	.roling-card { display:flex; flex-direction:column; gap:10px; min-width:0; padding:14px; border:1px solid var(--color-line); border-radius:var(--ds-radius-card,0); background:var(--color-paper); transition:background-color 600ms ease; }
+	.roling-card.is-highlighted, .roling-table-scroll tbody tr.is-highlighted { background:color-mix(in srgb, var(--color-leaf) 14%, var(--color-paper)); }
+	.roling-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+	.roling-card-title { min-width:0; }
+	.roling-card-title strong { display:block; color:var(--color-ink); font-size:14px; font-weight:650; line-height:1.3; overflow-wrap:anywhere; }
+	.roling-card-title span { display:block; margin-top:2px; color:var(--color-muted); font-size:11.5px; line-height:1.4; }
+	.roling-card-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; margin:0; }
+	.roling-card-grid div { min-width:0; }
+	.roling-card-grid dt { color:var(--color-muted); font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+	.roling-card-grid dd { margin:2px 0 0; color:var(--color-ink); font-size:12.5px; line-height:1.35; overflow-wrap:anywhere; }
+	.roling-card-actions { display:flex; flex-wrap:wrap; gap:8px; padding-top:2px; }
+	.roling-card-actions :global(.ui-button),
+	.roling-actions :global(.ui-button) { min-width:82px; }
+	.roling-card-actions :global(.ui-button.is-changed),
+	.roling-actions :global(.ui-button.is-changed) { border-color:#d97706 !important; background:#f59e0b !important; color:#fff !important; }
+	.roling-actions { display:flex; justify-content:center; gap:8px; }
+	.roling-cards-empty { grid-column:1/-1; padding:28px 12px; color:var(--color-muted); text-align:center; font-size:13px; }
+	.edit-aktif { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+	.edit-countdown { display:inline-block; min-width:52px; padding:1px 6px; border:1px solid #bbf7d0; background:#ecfdf5; color:#065f46; font-variant-numeric:tabular-nums; text-align:center; }
+	.edit-countdown-inline { display:inline-flex; align-items:center; min-height:var(--ds-button-height-sm); padding:4px 10px; border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+	.edit-aktif :global(.ui-button.is-green) { border-color:#15803d !important; background:#16a34a !important; color:#fff !important; }
+	.edit-notice { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid var(--color-line); border-radius:10px; }
+	.edit-notice-icon { display:grid; place-items:center; flex-shrink:0; width:26px; height:26px; border-radius:999px; font-size:13px; font-weight:700; }
+	.edit-notice-copy { flex:1; min-width:0; }
+	.edit-notice-title { font-size:12px; font-weight:700; }
+	.edit-notice-detail { margin-top:1px; font-size:11px; }
+	.edit-notice-reason { margin-top:2px; font-size:10.5px; line-height:1.45; opacity:.82; }
+	.edit-notice :global(.ui-button) { flex-shrink:0; }
+	.edit-notice.is-approved { border-color:#bfe3cb; background:#effaf2; color:#0a5c2e; }
+	.edit-notice.is-approved .edit-notice-icon { background:#d7f2e3; color:#0a5c2e; }
+	.edit-notice.is-rejected { border-color:#f3c7cf; background:#fdf2f4; color:#9f1f35; }
+	.edit-notice.is-rejected .edit-notice-icon { background:#f9dde2; color:#9f1f35; }
+	.edit-notice.is-pending { border-color:#f0d3a4; background:#fdf6e7; color:#8a5a12; }
+	.edit-notice.is-pending .edit-notice-icon { background:#f7e2b8; color:#8a5a12; }
+	.roll-summary { display:flex; flex-wrap:wrap; gap:8px; padding:0; border:0; border-radius:0; background:transparent; }
+	.roll-summary > div { flex:1 1 72px; min-width:0; padding:10px; border:1px solid var(--color-line); border-radius:0; background:var(--color-cream, #f7f5ef); }
+	.roll-summary span { display:block; color:var(--color-muted); font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+	.roll-summary strong { display:block; margin-top:2px; color:var(--color-ink); font-size:13px; }
+	.roll-target { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:9px 11px; border:1px solid #bfe3cb; border-radius:9px; background:#f2fbf5; font-size:12px; color:#0a5c2e; }
+	.roll-target.is-invalid { border-color:#f3c7cf; background:#fdf2f4; color:#9f1f35; }
+	.roll-target-ok { font-weight:600; }
+	.roll-target-bad { font-weight:600; }
+	.history-block { margin-top:16px; padding-top:14px; border-top:1px solid var(--color-line); }
+	.history-block h4 { font-size:13px; font-weight:700; color:var(--color-ink); }
+	.history-rolling { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:10px; }
+	.history-rolling div { padding:8px 10px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
+	.history-rolling span { display:block; color:var(--color-muted); font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+	.history-rolling strong { display:block; margin-top:2px; font-size:12.5px; color:var(--color-ink); }
+	.history-note { margin-top:6px; color:var(--color-muted); font-size:11px; line-height:1.45; }
+	.history-empty { margin-top:8px; color:var(--color-muted); font-size:12px; }
+	.history-day { margin-top:8px; padding:10px; border:1px solid var(--color-line); border-radius:9px; }
+	.history-day.is-empty { opacity:.7; }
+	.history-day > strong { display:block; font-size:12px; color:var(--color-ink); }
+	.history-sessions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:6px; }
+	.history-sessions div { min-width:0; }
+	.history-sessions span { display:block; color:var(--color-muted); font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+	.history-sessions strong { display:block; margin-top:1px; font-size:11.5px; font-weight:600; color:var(--color-ink); overflow-wrap:anywhere; }
+	@media (max-width:1023px) {
+		.roling-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:0 0 4px; }
+		.roling-table-scroll { display:none; }
+	}
+	@media (max-width:767px) {
+		.roling-cards { grid-template-columns:1fr; }
+		.roling-card-actions :global(button) { flex:1 1 calc(50% - 4px); min-height:42px; justify-content:center; }
+		.history-rolling { grid-template-columns:1fr 1fr; }
+		.history-sessions { grid-template-columns:1fr; }
+	}
+</style>

@@ -16,7 +16,6 @@ export const KOLOM_ROLLING = new Set([
   'posisi_dari',
   'tanggal',
   'id',
-  'bentuk',
   'hasil',
   'kualitas',
   'catatan',
@@ -38,6 +37,37 @@ export function rollingTerbaru(nis) {
   return get(
     `SELECT r.* FROM roling r WHERE r.nis = ? AND ${FILTER_LULUS} ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`,
     [nis]
+  );
+}
+
+/** Rolling lulus terakhir sebelum tanggal tertentu (acuan kolom "Rolling Akhir"). */
+export function rollingTerakhirSebelum(nis, tanggal) {
+  return get(
+    `SELECT r.* FROM roling r WHERE r.nis = ? AND r.tanggal < ? AND ${FILTER_LULUS}
+      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`,
+    [nis, tanggal]
+  );
+}
+
+/** Rolling lulus terbaru pada tanggal tertentu (kolom "Rolling Baru"). */
+export function rollingTerbaruPada(nis, tanggal) {
+  return get(
+    `SELECT r.* FROM roling r WHERE r.nis = ? AND r.tanggal = ? AND ${FILTER_LULUS}
+      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`,
+    [nis, tanggal]
+  );
+}
+
+/**
+ * Rolling lulus terbaru sampai tanggal tertentu. Dipakai sebagai acuan input:
+ * bila sudah ada input hari itu, input berikutnya melanjutkan dari rolling
+ * terbaru hari tersebut.
+ */
+export function rollingAcuan(nis, tanggal) {
+  return get(
+    `SELECT r.* FROM roling r WHERE r.nis = ? AND r.tanggal <= ? AND ${FILTER_LULUS}
+      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`,
+    [nis, tanggal]
   );
 }
 

@@ -8,14 +8,16 @@
 	let errorMessage = $state('');
 	let loading = $state(true);
 	const canApprove = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
+	const isSuperAdmin = $derived(user.peran.includes('super_admin'));
 	const shortcuts = [
 		{ name: 'Pengguna', description: 'Asatidz, Staf, Santri, dan Kelompok', href: '/app/pengguna', icon: '◍' },
 		{ name: 'Kalender Pendidikan', description: 'Tahun ajaran, Mid, dan hari efektif', href: '/app/tahun', icon: '▤' },
 		{ name: 'Setoran Harian', description: 'Kehadiran, ziyadah, dan murajaah', href: '/app/setoran', icon: '✎' },
 		{ name: 'Roling', description: 'Posisi hafalan dan kualitas', href: '/app/roling', icon: '↗' },
-		{ name: 'UHQ', description: "Ujian Hifdz Al-Qur'an", href: '/app/uhq', icon: '❖' },
-		{ name: 'Hasil & Raport', description: 'Nilai Proses, narasi, dan cetak', href: '/app/hasil', icon: '▣' }
+		{ name: 'UHQ', description: "Ujian Hifdz Al-Qur'an", href: '/app/uhq', icon: '❖', soon: true },
+		{ name: 'Hasil & Raport', description: 'Nilai Proses, narasi, dan cetak', href: '/app/hasil', icon: '▣', soon: true }
 	];
+	const visibleShortcuts = $derived(shortcuts.filter((item) => !item.soon || isSuperAdmin));
 
 	async function muat() {
 		try {
@@ -25,8 +27,14 @@
 			]);
 			const counts = Object.fromEntries(diagnosis.tabel.map((table: any) => [table.tabel, table.jumlah]));
 			if (canApprove) {
-				const requests = await api('/operasional/permintaan-edit').catch(() => []);
-				pendingApprovals = (Array.isArray(requests) ? requests : []).filter((row: any) => row.status === 'diajukan');
+				const [setoran, rolling] = await Promise.all([
+					api('/operasional/permintaan-edit').catch(() => []),
+					api('/operasional/permintaan-edit-roling').catch(() => [])
+				]);
+				pendingApprovals = [
+					...(Array.isArray(setoran) ? setoran.map((row: any) => ({ ...row, jenis: 'setoran' })) : []),
+					...(Array.isArray(rolling) ? rolling.map((row: any) => ({ ...row, jenis: 'rolling' })) : [])
+				].filter((row: any) => row.status === 'diajukan');
 			}
 			summary = {
 				students: students.length,
@@ -70,7 +78,7 @@
 			<p class="mt-1 max-w-2xl text-sm leading-6 text-muted">Satu sumber data dari setoran harian, roling, UHQ, sampai Raport Ketahfidhan.</p>
 			<div class="mt-3 flex flex-wrap gap-2">{#each user.peran as role}<span class="rounded-full bg-cream px-2.5 py-1 text-[11px] text-muted">{role.replaceAll('_', ' ')}</span>{/each}</div>
 		</div>
-		<div class="text-right">
+		<div class="greeting-year text-right">
 			<p class="text-[11px] uppercase tracking-wide text-muted">Tahun ajaran</p>
 			<p class="mt-1 text-lg font-bold text-ink">{summary?.year?.nama || 'Belum ada'}</p>
 			<p class="mt-1 text-xs font-semibold text-leaf">{summary?.year?.status || '—'}</p>
@@ -82,7 +90,7 @@
 	<section class="home-card approval-card" class:has-pending={pendingApprovals.length > 0}>
 		<div class="approval-head">
 			<div>
-				<h3>Persetujuan edit setoran</h3>
+				<h3>Persetujuan edit setoran &amp; rolling</h3>
 				{#if pendingApprovals.length}
 					<p class="approval-lead"><strong>{pendingApprovals.length} permintaan</strong> menunggu persetujuan Anda.</p>
 				{:else}
@@ -98,7 +106,7 @@
 						<span class="approval-dot" aria-hidden="true">!</span>
 						<span class="approval-message-copy">
 							<strong>{row.nama_kelompok || row.kode_kelompok || '—'} · {formatTanggal(row.tanggal)}</strong>
-							<small>{row.diajukan_oleh || '—'} mengajukan: {row.alasan}</small>
+							<small>{row.jenis === 'rolling' ? 'Rolling' : 'Setoran'} · {row.diajukan_oleh || '—'} mengajukan: {row.alasan}</small>
 						</span>
 						<span class="approval-since">{formatTanggalSingkat(row.created_at)}</span>
 					</a>
@@ -118,10 +126,11 @@
 <section class="home-card">
 	<h3>Akses cepat</h3>
 	<div class="shortcuts">
-		{#each shortcuts as item}
+		{#each visibleShortcuts as item}
 			<a href={item.href} class="shortcut">
 				<span class="shortcut-icon">{item.icon}</span>
-				<span><strong>{item.name}</strong><small>{item.description}</small></span>
+				<span class="shortcut-copy"><strong>{item.name}</strong><small>{item.description}</small></span>
+				{#if item.soon}<span class="shortcut-soon">Soon</span>{/if}
 			</a>
 		{/each}
 	</div>
@@ -146,6 +155,8 @@
 	.shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid #e4ebe7; border-radius:10px; color:var(--color-ink); transition:background .15s ease, border-color .15s ease; }
 	.shortcut:hover { background:#f5f9f6; border-color:#d6e3db; }
 	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; }
+	.shortcut-copy { min-width:0; flex:1; }
+	.shortcut-soon { flex-shrink:0; padding:1px 5px; border:1px solid #f0d3a4; border-radius:999px; background:#fff8ea; color:#8a5a12; font-size:9px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
 	.shortcut strong { display:block; font-size:12.5px; font-weight:600; }
 	.shortcut small { display:block; color:#7b8a81; font-size:10.5px; }
 	.about { color:#7b8a81; font-size:12px; }
@@ -164,5 +175,16 @@
 	.approval-message-copy strong { display:block; font-size:12px; font-weight:650; }
 	.approval-message-copy small { display:block; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#7b8a81; font-size:10.5px; }
 	.approval-since { flex-shrink:0; color:#9a8a70; font-size:10px; }
-	@media (max-width:767px) { .stats { grid-template-columns:repeat(2,1fr); gap:8px; } .home-card { padding:14px; } }
+	@media (max-width:767px) {
+		.stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+		.stat { min-width:0; }
+		.stat p { overflow-wrap:anywhere; }
+		.home-card { padding:14px; }
+		.greeting-year { width:100%; text-align:left; }
+		.approval-head { align-items:flex-start; }
+		.approval-manage { width:100%; text-align:center; }
+		.approval-messages { max-height:none; }
+		.approval-message-copy small { white-space:normal; }
+		.approval-since { display:none; }
+	}
 </style>

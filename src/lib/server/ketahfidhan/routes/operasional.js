@@ -1,13 +1,13 @@
 import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log, getPengaturan } from '../db/index.js';
-import { kualitasRoling } from '../lib/grading.js';
+import { kualitasRoling, halamanKeJuz } from '../lib/grading.js';
 import { midTerbuka, midTerbukaUntukTanggal, midUntukTanggal, periodeTerkunci, periodeUntukTanggal } from './periode.js';
 import { galatTanggalTahunAjaran } from '../lib/tahun.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { kelompokKhotimin } from '../lib/data-induk.js';
 import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
-import { subqueryRollingTerbaru } from '../lib/rolling.js';
+import { subqueryRollingTerbaru, rollingTerakhirSebelum, rollingTerbaruPada, rollingAcuan } from '../lib/rolling.js';
 import { pesanRentangMurojaah } from '#lib/murojaah.js';
 
 export const operasionalRouter = Router();
@@ -24,18 +24,67 @@ function hariIniJakarta() {
 }
 
 /**
- * Persetujuan admin yang masih berlaku untuk sesi login ini.
- * Izin edit hanya berlaku pada sesi login tempat pengajuan dibuka; setelah
- * pengguna logout dan login ulang (token baru), izin lama tidak berlaku lagi.
+ * Masa akses edit: satu jam sejak tombol Edit pada notifikasi ditekan
+ * (`dibuka_at`), bukan sejak login dan bukan sejak persetujuan. Tombol
+ * "Edit selesai" dapat menutup akses lebih awal. Akses yang kedaluwarsa tidak
+ * diperpanjang dengan menekan Edit lagi; pengguna harus mengajukan izin baru.
+ */
+const IZIN_EDIT_MENIT = 60;
+
+function batasIzinEdit(row) {
+  const mulai = Date.parse(row?.dibuka_at || '');
+  if (!Number.isFinite(mulai)) return null;
+  return new Date(mulai + IZIN_EDIT_MENIT * 60_000).toISOString();
+}
+
+function izinEditKedaluwarsa(row) {
+  const batas = batasIzinEdit(row);
+  return Boolean(batas) && Date.parse(batas) <= Date.now();
+}
+
+/** Tutup izin yang sudah melewati batas satu jam agar tidak dapat dipakai lagi. */
+function tutupIzinKedaluwarsa(tabel, row) {
+  if (!row || row.status !== 'disetujui' || row.selesai_at) return row;
+  if (!izinEditKedaluwarsa(row)) return row;
+  run(`UPDATE \`${tabel}\` SET selesai_at=? WHERE id=? AND selesai_at IS NULL`, [now(), row.id]);
+  row.selesai_at = now();
+  return row;
+}
+
+/**
+ * Persetujuan admin yang sudah dibuka dan masih berlaku untuk pengguna ini.
+ * Izin melekat pada akun pengaju (`diajukan_username`), bukan pada sesi
+ * login, sehingga logout/login ulang tidak menghilangkan akses selama masih
+ * dalam batas satu jam sejak tombol Edit ditekan. Akses berakhir otomatis
+ * saat waktu habis atau saat tombol "Edit selesai" ditekan.
  */
 function persetujuanEditAktif(tanggal, kelompokId, user) {
   if (!tanggal || !kelompokId) return null;
-  const token = String(user?.sesi_token || '');
-  if (!token) return null;
-  return get(`SELECT * FROM permintaan_edit_setoran
-              WHERE tanggal=? AND kelompok_id=? AND status='disetujui'
-                AND selesai_at IS NULL AND dilihat_sesi=?
-              ORDER BY id DESC LIMIT 1`, [tanggal, kelompokId, token]) || null;
+  const username = String(user?.username || '');
+  if (!username) return null;
+  const row = get(`SELECT * FROM permintaan_edit_setoran
+                   WHERE tanggal=? AND kelompok_id=? AND status='disetujui'
+                     AND selesai_at IS NULL AND dibuka_at IS NOT NULL
+                     AND diajukan_username=?
+                   ORDER BY id DESC LIMIT 1`, [tanggal, kelompokId, username]) || null;
+  if (!row) return null;
+  tutupIzinKedaluwarsa('permintaan_edit_setoran', row);
+  return row.selesai_at ? null : row;
+}
+
+/** Izin edit rolling terpisah dari setoran, berlaku per tanggal + kelompok. */
+function persetujuanEditRolingAktif(tanggal, kelompokId, user) {
+  if (!tanggal || !kelompokId) return null;
+  const username = String(user?.username || '');
+  if (!username) return null;
+  const row = get(`SELECT * FROM permintaan_edit_roling
+                   WHERE tanggal=? AND kelompok_id=? AND status='disetujui'
+                     AND selesai_at IS NULL AND dibuka_at IS NOT NULL
+                     AND diajukan_username=?
+                   ORDER BY id DESC LIMIT 1`, [tanggal, kelompokId, username]) || null;
+  if (!row) return null;
+  tutupIzinKedaluwarsa('permintaan_edit_roling', row);
+  return row.selesai_at ? null : row;
 }
 
 function bebasBatasHarian(user) {
@@ -56,6 +105,36 @@ function tandaiIzinDipakai(tanggal, kelompokId, user) {
   const izin = persetujuanEditAktif(tanggal, kelompokId, user);
   if (izin && !izin.digunakan_at)
     run('UPDATE permintaan_edit_setoran SET digunakan_at=? WHERE id=?', [now(), izin.id]);
+}
+
+/** Mursyid hanya boleh mengisi rolling hari ini; tanggal lampau butuh izin rolling. */
+function pesanBatasHarianRoling(tanggal, kelompokId, user) {
+  if (user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return null;
+  if (tanggal === hariIniJakarta()) return null;
+  if (persetujuanEditRolingAktif(tanggal, kelompokId, user)) return null;
+  return `Rolling hanya dapat diisi untuk hari ini (${hariIniJakarta()}). Untuk tanggal ${tanggal}, ajukan izin edit rolling lalu tunggu persetujuan admin.`;
+}
+
+function tandaiIzinRolingDipakai(tanggal, kelompokId, user) {
+  if (tanggal === hariIniJakarta()) return;
+  if (user.peran.some((p) => ['admin', 'super_admin'].includes(p))) return;
+  const izin = persetujuanEditRolingAktif(tanggal, kelompokId, user);
+  if (izin && !izin.digunakan_at)
+    run('UPDATE permintaan_edit_roling SET digunakan_at=? WHERE id=?', [now(), izin.id]);
+}
+
+/** "2.10" untuk pesan validasi jumlah halaman rolling. */
+function posisiRingkas(posisi) {
+  const bagian = halamanKeJuz(Number(posisi));
+  if (!bagian) return '—';
+  return `${bagian.juz}.${String(bagian.halaman).padStart(2, '0')}`;
+}
+
+function tanggalMundur(tanggal, hari) {
+  const [tahun, bulan, tanggalAngka] = String(tanggal).split('-').map(Number);
+  const dt = new Date(Date.UTC(tahun, bulan - 1, tanggalAngka));
+  dt.setUTCDate(dt.getUTCDate() - hari);
+  return dt.toISOString().slice(0, 10);
 }
 
 /** Alihan aktif pada tanggal tertentu, beserta nama penerimanya. */
@@ -518,11 +597,11 @@ function tanpaTokenSesi(rows) {
   });
 }
 
-operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => {
+function daftarPermintaanEdit(tabel, req, res) {
   const admin = req.user.peran.some((p) => PERAN_PUTUS_EDIT.includes(p));
   const { tanggal, kelompok_id, status } = req.query;
   let sql = `SELECT p.*, k.nama AS nama_kelompok, k.kode AS kode_kelompok, o.nama AS nama_muhaffidh
-             FROM permintaan_edit_setoran p
+             FROM \`${tabel}\` p
              LEFT JOIN kelompok k ON k.id = p.kelompok_id
              LEFT JOIN orang o ON o.id = k.muhaffidh_id
              WHERE 1=1`;
@@ -533,24 +612,25 @@ operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => {
   if (status) { sql += ' AND p.status = ?'; params.push(status); }
   sql += ' ORDER BY p.id DESC LIMIT 200';
   const rows = all(sql, params);
+  // Akses satu jam yang sudah lewat ditutup lebih dulu, termasuk untuk admin.
+  for (const row of rows) tutupIzinKedaluwarsa(tabel, row);
   if (admin) return sukses(res, tanpaTokenSesi(rows));
 
-  // Penandaan "sekali tampil" hanya dilakukan saat halaman Setoran meminta
+  // Penandaan "sekali tampil" hanya dilakukan saat halaman terkait meminta
   // daftar notifikasi, agar permintaan tidak habis dibaca halaman lain.
   if (String(req.query.notifikasi || '') !== '1') return sukses(res, tanpaTokenSesi(rows));
 
-  // Notifikasi hanya tampil sekali, pada sesi login pertama yang membukanya.
-  // Persetujuan edit melekat pada token sesi tersebut; sesi login berikutnya
-  // tidak melihat notifikasi lama dan tidak mendapat akses edit.
+  // Persetujuan edit melekat pada akun pengaju, bukan token sesi login.
+  // Notifikasi dan akses tetap tersedia setelah logout/login ulang selama
+  // masa satu jam sejak disetujui belum berakhir.
   const token = String(req.user.sesi_token || '');
   const tampil = [];
   for (const row of rows) {
     if (row.status === 'diajukan') { tampil.push(row); continue; }
     if (row.status === 'disetujui') {
       if (row.selesai_at) continue;
-      if (row.dilihat_sesi && row.dilihat_sesi !== token) continue;
       if (!row.dilihat_sesi) {
-        run('UPDATE permintaan_edit_setoran SET dilihat_sesi=?, dilihat_at=? WHERE id=? AND dilihat_sesi IS NULL',
+        run(`UPDATE \`${tabel}\` SET dilihat_sesi=?, dilihat_at=? WHERE id=? AND dilihat_sesi IS NULL`,
           [token, now(), row.id]);
         row.dilihat_sesi = token;
       }
@@ -559,14 +639,16 @@ operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => {
     }
     if (row.status === 'ditolak') {
       if (row.dilihat_sesi) continue;
-      run('UPDATE permintaan_edit_setoran SET dilihat_sesi=?, dilihat_at=? WHERE id=? AND dilihat_sesi IS NULL',
+      run(`UPDATE \`${tabel}\` SET dilihat_sesi=?, dilihat_at=? WHERE id=? AND dilihat_sesi IS NULL`,
         [token, now(), row.id]);
       row.dilihat_sesi = token;
       tampil.push(row);
     }
   }
   return sukses(res, tanpaTokenSesi(tampil));
-}));
+}
+
+operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => daftarPermintaanEdit('permintaan_edit_setoran', req, res)));
 
 operasionalRouter.post('/permintaan-edit', peran('muhaffidh'), asyncHandler((req, res) => {
   const b = body(req);
@@ -585,6 +667,11 @@ operasionalRouter.post('/permintaan-edit', peran('muhaffidh'), asyncHandler((req
   const menunggu = get(`SELECT id FROM permintaan_edit_setoran
                         WHERE tanggal=? AND kelompok_id=? AND status='diajukan'`, [tanggal, kelompokId]);
   if (menunggu) return gagal(res, 409, 'Permintaan edit untuk tanggal dan kelompok ini masih menunggu persetujuan admin.');
+  const belumDibuka = get(`SELECT id FROM permintaan_edit_setoran
+                           WHERE tanggal=? AND kelompok_id=? AND status='disetujui'
+                             AND selesai_at IS NULL AND dibuka_at IS NULL AND diajukan_username=?`,
+    [tanggal, kelompokId, req.user.username]);
+  if (belumDibuka) return gagal(res, 409, 'Edit tanggal ini sudah disetujui. Buka notifikasi persetujuan lalu tekan tombol Edit untuk memulai masa akses satu jam.');
   const disetujui = persetujuanEditAktif(tanggal, kelompokId, req.user);
   if (disetujui) return sukses(res, tanpaTokenSesi([disetujui])[0], `Edit tanggal ${tanggal} sudah disetujui admin.`);
   const id = run(`INSERT INTO permintaan_edit_setoran
@@ -633,13 +720,16 @@ operasionalRouter.post('/permintaan-edit/:id/buka', peran('muhaffidh'), asyncHan
     return gagal(res, 403, 'Permintaan edit ini bukan milik Anda.');
   if (p.status !== 'disetujui') return gagal(res, 400, 'Permintaan edit belum disetujui.');
   if (p.selesai_at) return gagal(res, 400, 'Masa edit sudah selesai.');
-  if (String(p.dilihat_sesi || '') !== String(req.user.sesi_token || ''))
-    return gagal(res, 403, 'Izin edit hanya berlaku pada sesi login saat notifikasi dibuka.');
+  if (izinEditKedaluwarsa(p)) {
+    tutupIzinKedaluwarsa('permintaan_edit_setoran', p);
+    return gagal(res, 400, 'Masa edit satu jam sudah berakhir. Ajukan izin edit baru untuk tanggal ini.');
+  }
   if (!p.dibuka_at) {
-    run('UPDATE permintaan_edit_setoran SET dibuka_at=? WHERE id=?', [now(), p.id]);
+    p.dibuka_at = now();
+    run('UPDATE permintaan_edit_setoran SET dibuka_at=? WHERE id=?', [p.dibuka_at, p.id]);
     log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'buka_edit', oleh: req.user.username });
   }
-  return sukses(res, null, 'Mode edit dibuka.');
+  return sukses(res, { dibuka_at: p.dibuka_at, berlaku_sampai: batasIzinEdit(p) }, 'Mode edit dibuka. Akses berlaku satu jam.');
 }));
 
 /** Selesaikan masa edit sehingga akses edit ditutup. */
@@ -650,14 +740,111 @@ operasionalRouter.post('/permintaan-edit/:id/selesai', peran('muhaffidh'), async
     return gagal(res, 403, 'Permintaan edit ini bukan milik Anda.');
   if (p.status !== 'disetujui') return gagal(res, 400, 'Hanya persetujuan edit yang dapat diselesaikan.');
   if (p.selesai_at) return sukses(res, null, 'Edit sudah diselesaikan.');
-  if (String(p.dilihat_sesi || '') !== String(req.user.sesi_token || ''))
-    return gagal(res, 403, 'Izin edit hanya berlaku pada sesi login saat notifikasi dibuka.');
   const waktu = now();
   run(`UPDATE permintaan_edit_setoran
        SET selesai_at=?, dibuka_at=COALESCE(dibuka_at, ?), digunakan_at=COALESCE(digunakan_at, ?)
        WHERE id=?`, [waktu, waktu, waktu, p.id]);
   log({ tabel: 'permintaan_edit_setoran', ref_id: String(p.id), aksi: 'selesai_edit', oleh: req.user.username });
   return sukses(res, null, 'Edit selesai. Akses edit ditutup.');
+}));
+
+// ---------- Permintaan izin edit rolling (terpisah dari setoran) ----------
+operasionalRouter.get('/permintaan-edit-roling', asyncHandler((req, res) =>
+  daftarPermintaanEdit('permintaan_edit_roling', req, res)));
+
+operasionalRouter.post('/permintaan-edit-roling', peran('mursyid'), asyncHandler((req, res) => {
+  const b = body(req);
+  const tanggal = String(b.tanggal || '').trim();
+  const kelompokId = String(b.kelompok_id || '').trim();
+  const alasan = String(b.alasan || '').trim();
+  if (!tanggal || !kelompokId || !alasan)
+    return gagal(res, 400, 'Tanggal, kelompok, dan alasan pengajuan wajib diisi.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return gagal(res, 400, 'Format tanggal tidak valid.');
+  if (tanggal >= hariIniJakarta())
+    return gagal(res, 400, 'Ajukan izin edit rolling hanya untuk tanggal sebelum hari ini. Rolling hari ini dapat langsung diisi.');
+  if (!get('SELECT id FROM kelompok WHERE id=? AND mursyid_id=? AND terhapus=0', [kelompokId, req.user.orang_id]))
+    return gagal(res, 403, 'Anda hanya dapat mengajukan izin edit rolling untuk kelompok yang Anda ampu sebagai mursyid.');
+  const menunggu = get(`SELECT id FROM permintaan_edit_roling
+                        WHERE tanggal=? AND kelompok_id=? AND status='diajukan'`, [tanggal, kelompokId]);
+  if (menunggu) return gagal(res, 409, 'Permintaan izin edit rolling untuk tanggal dan kelompok ini masih menunggu persetujuan admin.');
+  const belumDibuka = get(`SELECT id FROM permintaan_edit_roling
+                           WHERE tanggal=? AND kelompok_id=? AND status='disetujui'
+                             AND selesai_at IS NULL AND dibuka_at IS NULL AND diajukan_username=?`,
+    [tanggal, kelompokId, req.user.username]);
+  if (belumDibuka) return gagal(res, 409, 'Izin edit rolling tanggal ini sudah disetujui. Buka notifikasi persetujuan lalu tekan tombol Edit untuk memulai masa akses satu jam.');
+  const disetujui = persetujuanEditRolingAktif(tanggal, kelompokId, req.user);
+  if (disetujui) return sukses(res, tanpaTokenSesi([disetujui])[0], `Izin edit rolling tanggal ${tanggal} sudah disetujui admin.`);
+  const id = run(`INSERT INTO permintaan_edit_roling
+      (tanggal, kelompok_id, alasan, diajukan_oleh, diajukan_username, status, created_at)
+      VALUES (?, ?, ?, ?, ?, 'diajukan', ?)`,
+    [tanggal, kelompokId, alasan, req.user.nama, req.user.username, now()]).lastInsertRowid;
+  log({ tabel: 'permintaan_edit_roling', ref_id: String(id), aksi: 'ajukan', alasan, detail: { tanggal, kelompok_id: kelompokId }, oleh: req.user.username });
+  return sukses(res, get('SELECT * FROM permintaan_edit_roling WHERE id=?', [Number(id)]), 'Permintaan izin edit rolling diajukan; menunggu persetujuan admin.');
+}));
+
+operasionalRouter.post('/permintaan-edit-roling/:id/setujui', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_roling WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan izin edit rolling tidak ditemukan.');
+  if (p.status !== 'diajukan') return gagal(res, 400, 'Permintaan izin edit rolling sudah diproses.');
+  if (String(p.diajukan_username || '') === String(req.user.username))
+    return gagal(res, 403, 'Persetujuan edit harus dilakukan oleh admin lain.');
+  run(`UPDATE permintaan_edit_roling
+       SET status='disetujui', diputuskan_oleh=?, diputuskan_at=?,
+           dilihat_sesi=NULL, dilihat_at=NULL, dibuka_at=NULL, selesai_at=NULL
+       WHERE id=?`,
+    [req.user.nama, now(), p.id]);
+  log({ tabel: 'permintaan_edit_roling', ref_id: String(p.id), aksi: 'setujui', oleh: req.user.username });
+  return sukses(res, null, 'Izin edit rolling disetujui. Mursyid dapat memperbarui rolling pada tanggal tersebut.');
+}));
+
+operasionalRouter.post('/permintaan-edit-roling/:id/tolak', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_roling WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan izin edit rolling tidak ditemukan.');
+  if (p.status !== 'diajukan') return gagal(res, 400, 'Permintaan izin edit rolling sudah diproses.');
+  const catatan = String(body(req).catatan || body(req).alasan || '').trim();
+  if (!catatan) return gagal(res, 400, 'Alasan penolakan wajib diisi.');
+  run(`UPDATE permintaan_edit_roling
+       SET status='ditolak', catatan=?, diputuskan_oleh=?, diputuskan_at=?,
+           dilihat_sesi=NULL, dilihat_at=NULL, dibuka_at=NULL, selesai_at=NULL
+       WHERE id=?`,
+    [catatan, req.user.nama, now(), p.id]);
+  log({ tabel: 'permintaan_edit_roling', ref_id: String(p.id), aksi: 'tolak', alasan: catatan, oleh: req.user.username });
+  return sukses(res, null, 'Permintaan izin edit rolling ditolak.');
+}));
+
+/** Tombol Edit pada notifikasi rolling: mulai hitungan satu jam. */
+operasionalRouter.post('/permintaan-edit-roling/:id/buka', peran('mursyid'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_roling WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan izin edit rolling tidak ditemukan.');
+  if (String(p.diajukan_username || '') !== String(req.user.username))
+    return gagal(res, 403, 'Permintaan izin edit rolling ini bukan milik Anda.');
+  if (p.status !== 'disetujui') return gagal(res, 400, 'Permintaan izin edit rolling belum disetujui.');
+  if (p.selesai_at) return gagal(res, 400, 'Masa edit rolling sudah selesai.');
+  if (izinEditKedaluwarsa(p)) {
+    tutupIzinKedaluwarsa('permintaan_edit_roling', p);
+    return gagal(res, 400, 'Masa edit satu jam sudah berakhir. Ajukan izin edit baru untuk tanggal ini.');
+  }
+  if (!p.dibuka_at) {
+    p.dibuka_at = now();
+    run('UPDATE permintaan_edit_roling SET dibuka_at=? WHERE id=?', [p.dibuka_at, p.id]);
+    log({ tabel: 'permintaan_edit_roling', ref_id: String(p.id), aksi: 'buka_edit', oleh: req.user.username });
+  }
+  return sukses(res, { dibuka_at: p.dibuka_at, berlaku_sampai: batasIzinEdit(p) }, 'Mode edit rolling dibuka. Akses berlaku satu jam.');
+}));
+
+operasionalRouter.post('/permintaan-edit-roling/:id/selesai', peran('mursyid'), asyncHandler((req, res) => {
+  const p = get('SELECT * FROM permintaan_edit_roling WHERE id=?', [req.params.id]);
+  if (!p) return gagal(res, 404, 'Permintaan izin edit rolling tidak ditemukan.');
+  if (String(p.diajukan_username || '') !== String(req.user.username))
+    return gagal(res, 403, 'Permintaan izin edit rolling ini bukan milik Anda.');
+  if (p.status !== 'disetujui') return gagal(res, 400, 'Hanya izin edit rolling yang dapat diselesaikan.');
+  if (p.selesai_at) return sukses(res, null, 'Edit rolling sudah diselesaikan.');
+  const waktu = now();
+  run(`UPDATE permintaan_edit_roling
+       SET selesai_at=?, dibuka_at=COALESCE(dibuka_at, ?), digunakan_at=COALESCE(digunakan_at, ?)
+       WHERE id=?`, [waktu, waktu, waktu, p.id]);
+  log({ tabel: 'permintaan_edit_roling', ref_id: String(p.id), aksi: 'selesai_edit', oleh: req.user.username });
+  return sukses(res, null, 'Edit rolling selesai. Akses edit ditutup.');
 }));
 
 // ---------- Roling ----------
@@ -672,27 +859,168 @@ operasionalRouter.get('/roling', asyncHandler((req, res) => {
   return sukses(res, all(sql, p));
 }));
 
+/**
+ * Jadwal sesi Tasmi' untuk tanggal rolling. Rolling mengikuti kalender yang
+ * sama dengan Setoran Harian: hari libur atau tanggal tanpa sesi tidak boleh
+ * diakses maupun diisi.
+ */
+function jadwalRolling(tanggal) {
+  const tersimpan = get('SELECT * FROM kalender_efektif WHERE tanggal = ?', [tanggal]) || null;
+  const otomatis = sesiUntukTanggal(tanggal, getSesiConfig());
+  const sesi = tersimpan
+    ? ['pagi', 'sore', 'malam'].filter((id) => Number(tersimpan[`sesi_${id}`]) === 1)
+    : otomatis.ids;
+  const efektif = (tersimpan ? Number(tersimpan.efektif) === 1 : otomatis.ids.length > 0) && sesi.length > 0;
+  const hari = new Date(`${tanggal}T00:00:00Z`).getUTCDay();
+  return {
+    tanggal,
+    efektif,
+    sesi,
+    keterangan: tersimpan?.keterangan || (!efektif && hari === 5 ? 'Jumat' : ''),
+    sumber: tersimpan?.sumber || 'otomatis',
+  };
+}
+
+function pesanJadwalRolling(jadwal) {
+  const keterangan = jadwal.keterangan ? ` (${jadwal.keterangan})` : '';
+  return `Tanggal ${jadwal.tanggal}${keterangan} tidak memiliki sesi Tasmi'. Rolling tidak dapat diakses atau diinput.`;
+}
+
+/**
+ * Data tabel Roling Mursyid: semua santri aktif (bukan hanya milik mursyid
+ * yang login) beserta hafalan terkini, rolling akhir, rolling baru, dan nama
+ * mursyid sebagai dasar validasi kepemilikan.
+ */
+operasionalRouter.get('/roling/santri', asyncHandler((req, res) => {
+  const { tanggal, kelompok } = req.query;
+  if (!tanggal) return gagal(res, 400, 'Tanggal wajib diisi.');
+  const jadwal = jadwalRolling(tanggal);
+  if (!jadwal.efektif) {
+    return sukses(res, {
+      tanggal,
+      kelompok: kelompok || null,
+      kalender: jadwal,
+      sesi_aktif: [],
+      santri: [],
+    });
+  }
+  const lulus = "(r.hasil IS NULL OR r.hasil <> 'Tidak Lulus')";
+  const params = [tanggal, tanggal, tanggal, tanggal];
+  let sql = `SELECT s.nis, s.nama, s.kelas, s.kelompok_id, s.posisi_kini_k,
+                    s.mursyid_id AS santri_mursyid_id,
+                    COALESCE(s.mursyid_id, k.mursyid_id) AS mursyid_efektif,
+                    k.nama AS nama_kelompok, k.kode AS kode_kelompok,
+                    om.nama AS nama_muhaffidh, omr.nama AS nama_mursyid,
+                    (SELECT r.posisi_sampai FROM roling r
+                      WHERE r.nis = s.nis AND r.tanggal < ? AND ${lulus}
+                      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS rolling_akhir,
+                    (SELECT r.posisi_sampai FROM roling r
+                      WHERE r.nis = s.nis AND r.tanggal = ? AND ${lulus}
+                      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS rolling_baru,
+                    (SELECT r.posisi_sampai FROM roling r
+                      WHERE r.nis = s.nis AND r.tanggal <= ? AND ${lulus}
+                      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS rolling_acuan,
+                    (SELECT COUNT(*) FROM roling r
+                      WHERE r.nis = s.nis AND r.tanggal = ?) AS sudah_input
+             FROM santri s
+             LEFT JOIN kelompok k ON k.id = s.kelompok_id
+             LEFT JOIN orang om ON om.id = k.muhaffidh_id
+             LEFT JOIN orang omr ON omr.id = COALESCE(s.mursyid_id, k.mursyid_id)
+             WHERE s.status = 'Aktif' AND s.terhapus = 0`;
+  if (kelompok) { sql += ' AND s.kelompok_id = ?'; params.push(kelompok); }
+  sql += " ORDER BY CAST(NULLIF(s.kelas, '') AS INTEGER), s.kelas, s.nama, s.nis";
+  return sukses(res, { tanggal, kelompok: kelompok || null, kalender: jadwal, sesi_aktif: jadwal.sesi, santri: all(sql, params) });
+}));
+
+/** Riwayat: satu rolling sebelumnya + muroja'ah H, H-1, H-2. */
+operasionalRouter.get('/roling/riwayat', asyncHandler((req, res) => {
+  const { nis, tanggal } = req.query;
+  if (!nis || !tanggal) return gagal(res, 400, 'NIS dan tanggal wajib diisi.');
+  const jadwal = jadwalRolling(tanggal);
+  if (!jadwal.efektif) return gagal(res, 409, pesanJadwalRolling(jadwal));
+  const rolling = get(`SELECT r.*, o.nama AS nama_mursyid FROM roling r
+                         LEFT JOIN orang o ON o.id = r.mursyid_id
+                        WHERE r.nis = ? AND r.tanggal < ?
+                        ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`, [nis, tanggal]) || null;
+  const dari = tanggalMundur(tanggal, 2);
+  const murojaah = all(`SELECT tanggal, murajaah, murajaah_pagi, murajaah_sore, murajaah_malam, dicatat_oleh
+                          FROM setoran_harian
+                         WHERE nis = ? AND tanggal >= ? AND tanggal <= ?
+                         ORDER BY tanggal DESC`, [nis, dari, tanggal]);
+  return sukses(res, { rolling, murojaah, dari, sampai: tanggal });
+}));
+
 operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', 'mursyid', 'admin', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
-  for (const k of ['nis','tanggal','posisi_dari','posisi_sampai','kelancaran','fashohah','tajwid'])
+  for (const k of ['nis','tanggal','posisi_dari','posisi_sampai'])
     if (b[k] === undefined || b[k] === '') return gagal(res, 400, `${k} wajib diisi.`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.tanggal))) return gagal(res, 400, 'Format tanggal tidak valid.');
+  const jadwal = jadwalRolling(b.tanggal);
+  if (!jadwal.efektif) return gagal(res, 409, pesanJadwalRolling(jadwal));
+  const sesi = String(b.sesi || '').trim();
+  if (sesi && !jadwal.sesi.includes(sesi))
+    return gagal(res, 400, `Sesi ${sesi} tidak aktif pada tanggal ${b.tanggal}. Pilih sesi sesuai kalender.`);
+  // Hasil kosong dianggap Lulus. Penilaian hanya wajib untuk hasil Lulus.
+  const hasil = String(b.hasil || '').trim() || 'Lulus';
+  const lulus = hasil !== 'Tidak Lulus';
+  // Data awal dari Setoran Harian: posisi awal santri, bukan setoran rolling.
+  const adalahAwal = hasil === 'Awal';
+  const santri = get(`SELECT s.nis, s.nama, s.kelompok_id, s.posisi_kini_k,
+                             COALESCE(s.mursyid_id, k.mursyid_id) AS mursyid_efektif,
+                             omr.nama AS nama_mursyid
+                        FROM santri s
+                        LEFT JOIN kelompok k ON k.id = s.kelompok_id
+                        LEFT JOIN orang omr ON omr.id = COALESCE(s.mursyid_id, k.mursyid_id)
+                       WHERE s.nis = ? AND s.terhapus = 0`, [b.nis]);
+  if (!santri) return gagal(res, 404, 'Santri tidak ditemukan.');
   const pesanMid = pesanMidBelumDibuka(b.tanggal);
   if (pesanMid) return gagal(res, 409, pesanMid);
   if (b.tanggal > hariIniJakarta()) return gagal(res, 400, 'Tanggal belum sampai.');
   const kunci = periodeTerkunci(b.tanggal);
   if (kunci) return gagal(res, 409, `Tanggal ${b.tanggal} berada di periode ${kunci.id} yang ${kunci.status}. Entri ditolak.`);
-  const kualitas = kualitasRoling(b);
-  if (kualitas === null) return gagal(res, 400, 'Nilai Kelancaran/Fashohah/Tajwid harus salah satu: Baik Sekali (9.9), Baik (8), Cukup (6), Kurang (4), Kurang Sekali (2).');
+
+  let posisiDari = Number(b.posisi_dari) || 0;
+  let posisiSampai = Number(b.posisi_sampai) || 0;
+  const pengelola = req.user.peran.some((p) => ['admin', 'super_admin'].includes(p));
+
+  if (!adalahAwal) {
+    // Mursyid hanya boleh mengisi hari ini, kecuali izin edit rolling disetujui.
+    const batasHarian = pesanBatasHarianRoling(b.tanggal, santri.kelompok_id, req.user);
+    if (batasHarian) return gagal(res, 403, batasHarian);
+    // Kepemilikan santri: mursyid lain boleh melihat, tetapi tidak boleh input.
+    if (!pengelola && String(santri.mursyid_efektif || '') !== String(req.user.orang_id)) {
+      const namaMursyid = santri.nama_mursyid || 'mursyid lain';
+      return gagal(res, 403, `Santri ${santri.nama} terdata di mursyid ${namaMursyid}, bukan di akun Anda${req.user.nama ? ` (${req.user.nama})` : ''}. Input rolling tidak dapat dilakukan.`);
+    }
+    const acuan = rollingAcuan(b.nis, b.tanggal);
+    const dasar = Number(acuan?.posisi_sampai ?? santri.posisi_kini_k ?? 0);
+    if (!dasar) return gagal(res, 400, `Santri ${santri.nama} belum memiliki acuan rolling. Lengkapi rolling awal melalui Setoran Harian.`);
+    if (posisiSampai < 1 || posisiSampai > 600)
+      return gagal(res, 400, 'Posisi rolling tujuan tidak valid (Juz 1–30, halaman 1–20).');
+    const selisih = posisiSampai - dasar;
+    if (![5, 10, 15, 20].includes(selisih))
+      return gagal(res, 400, `Rolling ${santri.nama} harus 5, 10, 15, atau 20 halaman dari posisi ${posisiRingkas(dasar)}. Posisi tujuan ${posisiRingkas(posisiSampai)} berjarak ${selisih} halaman.`);
+    posisiDari = dasar;
+  }
+
+  let kualitas = 0;
+  if (lulus) {
+    if (!b.kelancaran || !b.fashohah || !b.tajwid)
+      return gagal(res, 400, 'Hasil Lulus wajib mengisi nilai Kelancaran, Fashohah, dan Tajwid.');
+    kualitas = kualitasRoling(b);
+    if (kualitas === null) return gagal(res, 400, 'Nilai Kelancaran/Fashohah/Tajwid harus salah satu: Baik Sekali (9.9), Baik (8), Cukup (6), Kurang (4), Kurang Sekali (2).');
+  }
   const mursyidId = req.user.peran.includes('mursyid') ? req.user.orang_id : (b.mursyid_id || req.user.orang_id);
   const periodeId = midTerbukaUntukTanggal(b.tanggal)?.id || null;
-  const id = (run(`INSERT INTO roling (tanggal, periode_id, nis, mursyid_id, posisi_dari, posisi_sampai, bentuk, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, created_at)
+  const id = (run(`INSERT INTO roling (tanggal, periode_id, nis, mursyid_id, sesi, posisi_dari, posisi_sampai, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, created_at)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [b.tanggal, periodeId, b.nis, mursyidId, Number(b.posisi_dari), Number(b.posisi_sampai), b.bentuk || 'Maju',
-     b.hasil || null, b.kelancaran, b.fashohah, b.tajwid, kualitas, b.catatan || null, now()])).lastInsertRowid;
+    [b.tanggal, periodeId, b.nis, mursyidId, sesi || null, posisiDari, posisiSampai,
+     hasil, lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas, b.catatan || null, now()])).lastInsertRowid;
   // Posisi kini mengikuti roling terakhir (koreksi posisi masih terpisah).
   run('UPDATE santri SET updated_at = ? WHERE nis = ?', [now(), b.nis]);
-  log({ tabel: 'roling', ref_id: String(id), aksi: 'tambah', oleh: req.user.username });
-  return sukses(res, get('SELECT * FROM roling WHERE id = ?', [Number(id)]), 'Roling tersimpan.');
+  if (!adalahAwal) tandaiIzinRolingDipakai(b.tanggal, santri.kelompok_id, req.user);
+  log({ tabel: 'roling', ref_id: String(id), aksi: adalahAwal ? 'tambah_awal' : 'tambah', oleh: req.user.username });
+  return sukses(res, get('SELECT * FROM roling WHERE id = ?', [Number(id)]), 'Rolling tersimpan.');
 }));
 
 // ---------- Target ----------

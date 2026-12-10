@@ -6,11 +6,12 @@
 
 	let { user, children }: { user: { id: number; nama: string; username: string; peran: string[] }; children: () => unknown } = $props();
 	let sidebarOpen = $state(false);
-	let sidebarCollapsed = $state(false);
+	// Halaman pertama setelah login tampil dengan sidebar tersembunyi.
+	let sidebarCollapsed = $state(true);
 	let accountOpen = $state(false);
 	let errorMessage = $state('');
 	let tema = $state<'terang' | 'gelap'>('terang');
-	let mobileLayout = $state(false);
+	let drawerLayout = $state(false);
 	let openGroups = $state<string[]>(['Utama']);
 	let previousPath = $state('');
 
@@ -67,9 +68,21 @@
 	];
 
 	const can = (roles: string[]) => !roles.length || roles.some((role) => user.peran.includes(role) || (role === 'mudir' && user.peran.some((item) => item.startsWith('mudir'))));
-	const visibleGroups = $derived(groups.map((group) => ({ ...group, items: group.items.filter((item) => can(item.roles)) })).filter((group) => group.items.length));
+	// Menu yang belum aktif tetap disimpan kodenya. Hanya super admin yang
+	// dapat melihat pratinjaunya; pengguna lain tidak melihat menu ini sama sekali.
+	const segeraIds = new Set([
+		'tutup-mid', 'diagnosa', 'uhq', 'uhq-nonformal', 'target-uhq', 'hasil-uhq',
+		'rubrik', 'target', 'hasil', 'raport', 'evaluasi'
+	]);
+	const isSuperAdmin = $derived(user.peran.includes('super_admin'));
+	const visibleGroups = $derived(groups
+		.map((group) => ({
+			...group,
+			items: group.items.filter((item) => can(item.roles) && (isSuperAdmin || !segeraIds.has(item.id)))
+		}))
+		.filter((group) => group.items.length));
 	const initials = $derived((user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
-	const sidebarExpanded = $derived(mobileLayout ? sidebarOpen : !sidebarCollapsed);
+	const sidebarExpanded = $derived(drawerLayout ? sidebarOpen : !sidebarCollapsed);
 
 	$effect(() => {
 		const pathname = page.url.pathname;
@@ -88,10 +101,11 @@
 		}
 		applyTheme(tema);
 
-		const media = window.matchMedia('(max-width: 767px)');
+		// Sidebar menjadi drawer sampai ukuran tablet agar konten tetap lebar.
+		const media = window.matchMedia('(max-width: 1023px)');
 		const updateLayout = () => {
-			mobileLayout = media.matches;
-			if (!mobileLayout) sidebarOpen = false;
+			drawerLayout = media.matches;
+			if (!drawerLayout) sidebarOpen = false;
 		};
 		updateLayout();
 		media.addEventListener('change', updateLayout);
@@ -117,7 +131,7 @@
 	}
 
 	function toggleSidebar() {
-		if (mobileLayout) sidebarOpen = !sidebarOpen;
+		if (drawerLayout) sidebarOpen = !sidebarOpen;
 		else sidebarCollapsed = !sidebarCollapsed;
 	}
 
@@ -186,8 +200,10 @@
 						{#if openGroups.includes(group.title)}
 							<div>
 								{#each group.items as item}
-									<a href={item.href} aria-current={page.url.pathname === item.href ? 'page' : undefined} onclick={() => (sidebarOpen = false)} class={`nav-item ${page.url.pathname === item.href ? 'aktif' : ''}`}>
-										<span class="nav-icon">{item.icon}</span><span>{item.name}</span>
+									<a href={item.href} aria-current={page.url.pathname === item.href ? 'page' : undefined} onclick={() => (sidebarOpen = false)} class={`nav-item ${page.url.pathname === item.href ? 'aktif' : ''} ${segeraIds.has(item.id) ? 'segera' : ''}`}>
+										<span class="nav-icon">{item.icon}</span>
+										<span class="nav-label">{item.name}</span>
+										{#if segeraIds.has(item.id)}<span class="nav-soon">Soon</span>{/if}
 									</a>
 								{/each}
 							</div>
@@ -277,6 +293,9 @@
 	.nav-item { display:flex; align-items:center; gap:10px; margin-bottom:2px; padding:9px 10px; border-radius:8px; color:var(--color-ink); text-decoration:none; font-size:12.5px; transition:background .15s,color .15s; }
 	.nav-item:hover { background:var(--color-cream); color:var(--color-leaf); }
 	.nav-item.aktif { background:#e5f5e9; color:var(--color-leaf); font-weight:600; }
+	.nav-item.segera { color:var(--color-muted); }
+	.nav-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+	.nav-soon { flex-shrink:0; padding:1px 6px; border:1px solid #f0d3a4; border-radius:999px; background:#fff8ea; color:#8a5a12; font-size:9px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
 	.nav-icon { display:grid; place-items:center; width:20px; flex-shrink:0; color:var(--color-muted); font-size:14px; }
 	.nav-item.aktif .nav-icon { color:var(--color-leaf); }
 	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:transparent; }
@@ -335,15 +354,21 @@
 	:global(html[data-tema='gelap']) .account-menu { border-color:var(--color-line); background:var(--color-paper); }
 	:global(html[data-tema='gelap']) .account-menu > button:hover,
 	:global(html[data-tema='gelap']) .account-menu > a:hover { background:var(--color-cream); }
+	/* Tablet portrait dan HP memakai drawer agar area konten tidak terpotong sidebar. */
+	@media (max-width:1023px) {
+		.sidebar { position:fixed; top:var(--ds-topbar-height, 64px); bottom:0; left:0; width:min(280px,86vw); max-width:280px; height:auto; padding:10px 12px 14px; transform:translateX(-105%); transition:transform .2s ease; box-shadow:8px 0 28px rgb(20 35 27 / .08); overscroll-behavior:contain; }
+		.sidebar.tersembunyi { width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; border-right:1px solid var(--color-line); }
+		.sidebar.buka { transform:translateX(0); }
+		.workspace-overlay { position:fixed; inset:var(--ds-topbar-height, 64px) 0 0; z-index:45; display:block; border:0; background:rgb(10 25 17 / .25); }
+	}
 	@media (max-width:767px) {
 		.topbar { height:var(--ds-topbar-height-mobile, 58px); padding:0 12px; }
 		.brand-area { gap:8px; }
 		.brand-copy small { display:none; }
 		.account-copy { display:none; }
-		.sidebar { position:fixed; top:var(--ds-topbar-height-mobile, 58px); bottom:0; left:0; width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; transform:translateX(-105%); transition:transform .2s ease; box-shadow:8px 0 28px rgb(20 35 27 / .08); }
-		.sidebar.tersembunyi { width:min(280px,86vw); max-width:280px; padding:10px 12px 14px; border-right:1px solid var(--color-line); }
-		.sidebar.buka { transform:translateX(0); }
-		.workspace-overlay { position:fixed; inset:var(--ds-topbar-height-mobile, 58px) 0 0; z-index:45; display:block; border:0; background:rgb(10 25 17 / .25); }
+		.sidebar { top:var(--ds-topbar-height-mobile, 58px); }
+		.workspace-overlay { inset:var(--ds-topbar-height-mobile, 58px) 0 0; }
+		.account-menu { width:min(230px, calc(100vw - 24px)); }
 		.konten { padding:14px 0 16px var(--ds-page-gutter-mobile, 16px); }
 		.halaman { padding-right:var(--ds-page-gutter-mobile, 16px); }
 	}
