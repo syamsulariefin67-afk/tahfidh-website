@@ -129,7 +129,7 @@
 
 <div class="pantau-tabs mb-4">
 	<Button variant={tab === 'input' ? 'solid' : 'secondary'} onclick={() => chooseTab('input')}>Pantau input</Button>
-	<Button variant={tab === 'roling' ? 'solid' : 'secondary'} onclick={() => chooseTab('roling')}>Belum roling</Button>
+	<Button variant={tab === 'roling' ? 'solid' : 'secondary'} onclick={() => chooseTab('roling')}>Pantau rolling</Button>
 	{#if canApprove && pendingApprovals.length}
 		<span class="pantau-pending-pill" title="Permintaan edit setoran/rolling menunggu persetujuan">{pendingApprovals.length} permintaan edit menunggu</span>
 	{/if}
@@ -150,10 +150,7 @@
 			</div>
 			<div class="pantau-controls border-b border-line p-3">
 				<label class="text-sm font-medium">Tanggal<DateField bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={load} /></label>
-				<div class="pantau-search">
-					<span class="pantau-search-label">Cari kelompok atau muhaffidh</span>
-					<SearchField bind:value={query} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok atau muhaffidh..." oninput={() => page = 1} />
-				</div>
+				<SearchField bind:value={query} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok atau muhaffidh..." oninput={() => page = 1} />
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
 				<table class="pantau-input-table w-full text-left text-sm">
@@ -270,10 +267,7 @@
 			</div>
 			<div class="pantau-controls border-b border-line p-3">
 				<label class="text-sm font-medium">Bulan<DateField type="month" bind:value={month} onchange={loadRolling} /></label>
-				<div class="pantau-search">
-					<span class="pantau-search-label">Cari NIS, nama, kelas, kelompok, atau mursyid</span>
-					<SearchField bind:value={query} ariaLabel="Cari santri belum roling" placeholder="Cari NIS, nama, kelas, kelompok, atau mursyid..." oninput={() => page = 1} />
-				</div>
+				<SearchField bind:value={query} ariaLabel="Cari santri pantau rolling" placeholder="Cari NIS, nama, kelas, kelompok, atau mursyid..." oninput={() => page = 1} />
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
 				<table class="pantau-rolling-table w-full min-w-[640px] text-left text-sm">
@@ -283,7 +277,7 @@
 					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Mursyid</th><th class="px-4 py-3">Status roling</th></tr></thead>
 					<tbody class="divide-y divide-line">
 						{#each pageRows as row}
-							<tr><td data-label="NIS">{row.nis}</td><td data-label="Nama"><span class="block font-medium text-ink">{row.nama}</span></td><td data-label="Kelas">{row.kelas || '—'}</td><td data-label="Kelompok">{row.nama_kelompok || row.kode_kelompok || '—'}</td><td class="is-left" data-label="Mursyid">{row.nama_mursyid || '—'}</td><td data-label="Status roling"><StatusBadge value="Belum roling" /></td></tr>
+							<tr><td data-label="NIS">{row.nis}</td><td data-label="Nama"><span class="block font-medium text-ink">{row.nama}</span></td><td data-label="Kelas">{row.kelas || '—'}</td><td data-label="Kelompok">{row.nama_kelompok || row.kode_kelompok || '—'}</td><td data-label="Mursyid">{row.nama_mursyid || '—'}</td><td data-label="Status roling"><StatusBadge value="Belum roling" /></td></tr>
 						{:else}
 							<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat pantauan…' : 'Semua santri sudah roling pada bulan ini.'}</td></tr>
 						{/each}
@@ -320,12 +314,9 @@
 	.approval-jenis.is-rolling { background:#f0eafb; color:#5a3a8a; }
 	.approval-count { flex-shrink:0; border-radius:999px; background:#fdf6e7; padding:4px 9px; font-size:10.5px; font-weight:700; color:#8a5a12; }
 	.approval-count.is-empty { background:#effaf2; color:#0a5c2e; }
-	.pantau-controls { display:grid; grid-template-columns:186px minmax(0,1fr); align-items:end; gap:10px; flex:0 0 auto; }
-	.pantau-search { display:flex; flex-direction:column; gap:6px; min-width:0; }
-	.pantau-search-label { font-size:12px; font-weight:650; color:var(--color-ink); }
-	.pantau-search :global(.search-field) { align-self:flex-start; }
-	.pantau-search :global(.search-field.expanded) { width:100%; }
-	.pantau-search :global(.search-field > input) { flex:1 1 auto; }
+	.pantau-controls { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; flex:0 0 auto; }
+	.pantau-controls > label { flex:0 0 186px; }
+	.pantau-controls :global(.search-field) { margin-left:auto; }
 	.pantau-table { flex:1 1 auto; min-height:0; overflow:auto; }
 	.pantau-table table { width:100%; }
 	.pantau-table :is(th, td) { min-width:0 !important; }
@@ -340,8 +331,6 @@
 	.pantau-rolling-table :is(th, td) { padding-left:16px !important; padding-right:16px !important; }
 	.pantau-table .pantau-rolling-table tbody tr { height:auto !important; }
 	.pantau-table .pantau-rolling-table tbody td { height:auto !important; white-space:normal !important; }
-	.pantau-rolling-table thead th:nth-child(2),
-	.pantau-rolling-table thead th:nth-child(5) { text-align:left !important; }
 	.pantau-input-table td.is-done { color:#15803d; font-weight:600; }
 	.pantau-input-table td.is-pending { color:#b45309; font-weight:600; }
 	.approval-scroll { flex:1 1 auto; min-height:0; max-height:620px; overflow:auto; }
@@ -361,7 +350,11 @@
 	.approval-clear:hover:not(:disabled) { border-color:#d98a8a !important; background:#fdecec !important; }
 	.approval-clear:disabled { opacity:.55; }
 	@media (min-width:768px) {
-		.pantau-input-table :is(th, td).is-num { padding-right:16px !important; text-align:right !important; }
+		/* Semua sel data di tengah, kecuali kolom Muhaffidh. */
+		.pantau-card .pantau-input-table tbody td,
+		.pantau-card .pantau-rolling-table tbody td { text-align:center !important; }
+		.pantau-card .pantau-input-table tbody td.is-left { text-align:left !important; }
+		.pantau-card .pantau-input-table thead th:nth-child(2) { text-align:left !important; }
 	}
 	@media (min-width:1024px) {
 		.pantau-rolling-table col:nth-child(1) { width:130px; }
@@ -383,7 +376,7 @@
 		.pantau-table, .approval-scroll { max-height:460px; }
 	}
 	@media (max-width:640px) {
-		.pantau-controls { grid-template-columns:1fr; }
+		.pantau-controls > label { flex:1 1 100%; }
 	}
 
 	/* Tabel pantau berubah menjadi kartu ringkas di HP. */
