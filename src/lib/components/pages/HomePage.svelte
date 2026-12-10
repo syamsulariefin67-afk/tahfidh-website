@@ -130,7 +130,6 @@
 			<a href={item.href} class="shortcut">
 				<span class="shortcut-icon">{item.icon}</span>
 				<span class="shortcut-copy"><strong>{item.name}</strong><small>{item.description}</small></span>
-				{#if item.soon}<span class="shortcut-soon">Soon</span>{/if}
 			</a>
 		{/each}
 	</div>
@@ -156,7 +155,6 @@
 	.shortcut:hover { background:#f5f9f6; border-color:#d6e3db; }
 	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; }
 	.shortcut-copy { min-width:0; flex:1; }
-	.shortcut-soon { flex-shrink:0; padding:1px 5px; border:1px solid #f0d3a4; border-radius:999px; background:#fff8ea; color:#8a5a12; font-size:9px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
 	.shortcut strong { display:block; font-size:12.5px; font-weight:600; }
 	.shortcut small { display:block; color:#7b8a81; font-size:10.5px; }
 	.about { color:#7b8a81; font-size:12px; }

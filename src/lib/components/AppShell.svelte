@@ -203,7 +203,6 @@
 									<a href={item.href} aria-current={page.url.pathname === item.href ? 'page' : undefined} onclick={() => (sidebarOpen = false)} class={`nav-item ${page.url.pathname === item.href ? 'aktif' : ''} ${segeraIds.has(item.id) ? 'segera' : ''}`}>
 										<span class="nav-icon">{item.icon}</span>
 										<span class="nav-label">{item.name}</span>
-										{#if segeraIds.has(item.id)}<span class="nav-soon">Soon</span>{/if}
 									</a>
 								{/each}
 							</div>
@@ -295,7 +294,6 @@
 	.nav-item.aktif { background:#e5f5e9; color:var(--color-leaf); font-weight:600; }
 	.nav-item.segera { color:var(--color-muted); }
 	.nav-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-	.nav-soon { flex-shrink:0; padding:1px 6px; border:1px solid #f0d3a4; border-radius:999px; background:#fff8ea; color:#8a5a12; font-size:9px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
 	.nav-icon { display:grid; place-items:center; width:20px; flex-shrink:0; color:var(--color-muted); font-size:14px; }
 	.nav-item.aktif .nav-icon { color:var(--color-leaf); }
 	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:transparent; }
