@@ -59,6 +59,59 @@ export function hariIniJakarta(): string {
 	}).format(new Date());
 }
 
+export type PekanBmtk = { dari: string; sampai: string; label: string };
+
+/** Geser tanggal `YYYY-MM-DD` sebanyak `jumlah` hari (boleh negatif). */
+export function tambahHari(tanggal: string, jumlah: number): string {
+	const d = new Date(`${String(tanggal).slice(0, 10)}T00:00:00Z`);
+	if (!Number.isFinite(d.getTime())) return String(tanggal).slice(0, 10);
+	d.setUTCDate(d.getUTCDate() + jumlah);
+	return d.toISOString().slice(0, 10);
+}
+
+/** Label pekan baku, mis. "Pekan 05–10 Des 2026". */
+export function labelPekanBmtk(dari: string, sampai: string): string {
+	const a = bagianTanggal(dari);
+	const b = bagianTanggal(sampai);
+	if (!a || !b) return `Pekan ${dari} – ${sampai}`;
+	const hariA = String(a.hari).padStart(2, '0');
+	const hariB = String(b.hari).padStart(2, '0');
+	if (a.tahun === b.tahun && a.bulan === b.bulan) {
+		return `Pekan ${hariA}–${hariB} ${BULAN_SINGKAT[b.bulan - 1]} ${b.tahun}`;
+	}
+	return `Pekan ${hariA} ${BULAN_SINGKAT[a.bulan - 1]} ${a.tahun} – ${hariB} ${BULAN_SINGKAT[b.bulan - 1]} ${b.tahun}`;
+}
+
+/**
+ * Pekan rekap BMTK baku: Sabtu sampai Kamis.
+ * Jumat tidak termasuk; tanggal Jumat dipetakan ke pekan yang baru selesai.
+ */
+export function pekanBmtk(anchor: string = hariIniJakarta()): PekanBmtk {
+	const teks = String(anchor || '').slice(0, 10);
+	const aman = /^\d{4}-\d{2}-\d{2}$/.test(teks) ? teks : hariIniJakarta();
+	const d = new Date(`${aman}T00:00:00Z`);
+	if (!Number.isFinite(d.getTime())) return pekanBmtk(hariIniJakarta());
+	const selisih = (d.getUTCDay() - 6 + 7) % 7;
+	const dari = tambahHari(aman, -selisih);
+	const sampai = tambahHari(dari, 5);
+	return { dari, sampai, label: labelPekanBmtk(dari, sampai) };
+}
+
+/** Daftar pekan baku dari tanggal mulai sampai tanggal akhir (inklusif pekan yang memuatnya). */
+export function daftarPekanBmtk(mulai: string, sampai: string): PekanBmtk[] {
+	if (!mulai || !sampai) return [];
+	const awal = pekanBmtk(mulai);
+	const akhir = pekanBmtk(sampai);
+	if (awal.dari > akhir.dari) return [];
+	const hasil: PekanBmtk[] = [];
+	let kursor = awal.dari;
+	while (kursor <= akhir.dari) {
+		hasil.push(pekanBmtk(kursor));
+		kursor = tambahHari(kursor, 7);
+	}
+	return hasil;
+}
+
 /** "Senin, 9 Desember 2026" — format utama aplikasi. */
 export function formatTanggal(value: unknown, opsi: { hari?: boolean; singkat?: boolean } = {}): string {
 	const bagian = bagianTanggal(value);

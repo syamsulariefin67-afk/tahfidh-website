@@ -7,27 +7,26 @@
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
 	import SearchField from '../ui/SearchField.svelte';
-	import { formatBulan, formatTanggalSingkat, hariIni } from '#lib/tanggal.js';
+	import { formatBulan, formatTanggalSingkat, hariIni, hariIniJakarta, pekanBmtk, daftarPekanBmtk, tambahHari } from '#lib/tanggal.js';
 	let { module, user } = $props();
 	const today = hariIni();
 	function tanggalKey(value: Date) {
 		return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 	}
-	function rentangPekan(reference = new Date()) {
-		const mula = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
-		mula.setDate(mula.getDate() - ((mula.getDay() + 6) % 7));
-		const akhir = new Date(mula);
-		akhir.setDate(akhir.getDate() + 6);
-		return { dari: tanggalKey(mula), sampai: tanggalKey(akhir) };
-	}
-	const pekanAwal = rentangPekan();
+	const pekanAwal = pekanBmtk(hariIniJakarta());
 	let rows = $state<any[]>([]);
 	let students = $state<any[]>([]);
 	let groups = $state<any[]>([]);
 	let periods = $state<any[]>([]);
 	let criteria = $state<any>({ responsivitas: [], afektif: [] });
 	let rekap = $state<any>(null);
+	let rekapMode = $state('mingguan');
 	let tabRekap = $state('kurang');
+	let pekanList = $state<any[]>([]);
+	let rekapToken = 0;
+	let rekapDetailBusy = $state(false);
+	let freeMid = $state('');
+	let bulanBebas = $state(today.slice(0, 7));
 	let rekapPage = $state(1);
 	let rekapSearch = $state('');
 	let rekapPageSize = $state(BARIS_PER_HALAMAN);
@@ -52,23 +51,6 @@
 	let historyStudent = $state<any>(null);
 	let historyRows = $state<any[]>([]);
 	let rolingFormOpen = $state(false);
-	const rekapCollator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
-	function urutKelasNama(a: any, b: any) {
-		return rekapCollator.compare(String(a.kelas || ''), String(b.kelas || ''))
-			|| rekapCollator.compare(String(a.nama || ''), String(b.nama || ''));
-	}
-	function totalSesiRekap(row: any) {
-		return Number(row.hadir_h || 0) + Number(row.hadir_a || 0)
-			+ Number(row.hadir_i || 0) + Number(row.hadir_s || 0);
-	}
-	const rekapAlpaRows = $derived((rekap?.santri || []).filter((row: any) => Number(row.hadir_a || 0) > 0).sort(urutKelasNama));
-	const rekapSumber = $derived(tabRekap === 'kurang'
-		? (rekap?.tidak_tercapai || [])
-		: tabRekap === 'alpa' ? rekapAlpaRows : (rekap?.santri || []));
-	const rekapFilteredRows = $derived(rekapSumber.filter((row: any) => `${row.nis ?? ''} ${row.nama ?? ''} ${row.kelas ?? ''} ${row.program ?? ''} ${row.muhaffidh ?? ''} ${row.kelompok ?? ''}`.toLowerCase().includes(rekapSearch.trim().toLowerCase())));
-	const rekapPageRows = $derived(rekapFilteredRows.slice((rekapPage - 1) * rekapPageSize, rekapPage * rekapPageSize));
-	const rekapPageCount = $derived(Math.max(1, Math.ceil(rekapFilteredRows.length / rekapPageSize)));
-	const rekapRowCount = $derived(rekapFilteredRows.length);
 	let koreksiPage = $state(1);
 	let koreksiPageSize = $state(BARIS_PER_HALAMAN);
 	const koreksiFiltered = $derived(rows.filter((row) => JSON.stringify(row).toLowerCase().includes(correctionSearch.trim().toLowerCase())));
@@ -119,6 +101,17 @@
 				if (!periodId) periodId = periods[0]?.id || '';
 				rows = periodId ? await api(`/operasional/penilaian?periode_id=${periodId}`) : [];
 			} else if (module === 'rekap') {
+				const [semuaPeriode, berjalan] = await Promise.all([
+					api('/periode'),
+					api('/periode/berjalan').catch(() => null)
+				]);
+				periods = semuaPeriode || [];
+				const pekanSekarang = pekanBmtk(hariIniJakarta());
+				const mulai = berjalan?.tahun?.mulai || tambahHari(pekanSekarang.dari, -25 * 7);
+				const daftar = daftarPekanBmtk(mulai, hariIniJakarta());
+				pekanList = daftar.length ? daftar : [pekanSekarang];
+				dari = pekanSekarang.dari;
+				sampai = pekanSekarang.sampai;
 				await muatRekap(dari, sampai);
 				return;
 			} else if (module === 'koreksi') {
@@ -206,13 +199,124 @@
 		try { await api(`/operasional/koreksi/${row.id}/setujui`, { method: 'POST', body: {} }); notice = 'Koreksi disetujui.'; await muat(); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Koreksi belum dapat disetujui.'; }
 	}
+	const rekapCollator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+	function urutKelasNama(a: any, b: any) {
+		return rekapCollator.compare(String(a.kelas || ''), String(b.kelas || ''))
+			|| rekapCollator.compare(String(a.nama || ''), String(b.nama || ''));
+	}
+	function totalSesiRekap(row: any) {
+		return Number(row.hadir_h || 0) + Number(row.hadir_a || 0)
+			+ Number(row.hadir_i || 0) + Number(row.hadir_s || 0);
+	}
+	const rekapAlpaRows = $derived((rekap?.santri || []).filter((row: any) => Number(row.hadir_a || 0) > 0).sort(urutKelasNama));
+	const rekapMuhaffidhRows = $derived(rekap?.muhaffidh_tidak_memenuhi || []);
+	const rekapSumber = $derived(
+		rekapMode === 'bebas'
+			? (tabRekap === 'alpa' ? rekapAlpaRows : (rekap?.santri || []))
+			: tabRekap === 'kurang' ? (rekap?.tidak_tercapai || [])
+				: tabRekap === 'alpa' ? rekapAlpaRows
+					: tabRekap === 'muhaffidh' ? rekapMuhaffidhRows
+						: (rekap?.santri || [])
+	);
+	function teksCariRekap(row: any) {
+		return [
+			row.nis, row.nama, row.kelas, row.program, row.muhaffidh, row.kelompok,
+			...(row.anggota || []).flatMap((item: any) => [item.nis, item.nama, item.kelas])
+		].filter(Boolean).join(' ').toLowerCase();
+	}
+	const rekapFilteredRows = $derived(rekapSumber.filter((row: any) => teksCariRekap(row).includes(rekapSearch.trim().toLowerCase())));
+	const rekapPageRows = $derived(rekapFilteredRows.slice((rekapPage - 1) * rekapPageSize, rekapPage * rekapPageSize));
+	const rekapPageCount = $derived(Math.max(1, Math.ceil(rekapFilteredRows.length / rekapPageSize)));
+	const rekapRowCount = $derived(rekapFilteredRows.length);
+	const pekanIndex = $derived(pekanList.findIndex((item: any) => item.dari === dari));
+	const midList = $derived((periods || []).filter((item: any) => item.jenis === 'mid' && item.tanggal_mulai && item.tanggal_selesai));
+	const tabAktifRekap = $derived(rekapMode === 'bebas' ? ['semua', 'alpa'] : ['kurang', 'semua', 'alpa', 'muhaffidh']);
+
+	function pilihModeRekap(mode: string) {
+		if (rekapMode === mode) return;
+		rekapMode = mode;
+		tabRekap = mode === 'bebas' ? 'semua' : 'kurang';
+		rekapPage = 1;
+		rekapSearch = '';
+		if (mode === 'mingguan') {
+			const pekan = pekanBmtk(hariIniJakarta());
+			dari = pekan.dari;
+			sampai = pekan.sampai;
+		} else {
+			const sekarang = new Date();
+			bulanBebas = `${sekarang.getFullYear()}-${String(sekarang.getMonth() + 1).padStart(2, '0')}`;
+			dari = `${bulanBebas}-01`;
+			sampai = `${bulanBebas}-${String(new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 0).getDate()).padStart(2, '0')}`;
+		}
+		void muatRekap(dari, sampai);
+	}
+
+	function pilihPekan(nilai: string, langsung = true) {
+		const pekan = pekanList.find((item: any) => item.dari === nilai) || pekanBmtk(nilai);
+		if (!pekanList.some((item: any) => item.dari === pekan.dari)) {
+			pekanList = [...pekanList, pekan].sort((a: any, b: any) => String(a.dari).localeCompare(String(b.dari)));
+		}
+		dari = pekan.dari;
+		sampai = pekan.sampai;
+		rekapPage = 1;
+		if (langsung) void muatRekap(dari, sampai);
+	}
+
+	function geserPekan(arah: number) {
+		const index = pekanList.findIndex((item: any) => item.dari === dari);
+		const tujuan = pekanList[index + arah];
+		if (tujuan) pilihPekan(tujuan.dari);
+	}
+
+	function presetPekan(jenis: string) {
+		const pekan = pekanBmtk(hariIniJakarta());
+		pilihPekan(jenis === 'lalu' ? tambahHari(pekan.dari, -7) : pekan.dari);
+	}
+
+	function presetBebas(jenis: string) {
+		const now = new Date();
+		let tanggalDari = dari;
+		let tanggalSampai = sampai;
+		if (jenis === '7hari') {
+			const akhir = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+			const awal = new Date(akhir);
+			awal.setDate(awal.getDate() - 6);
+			tanggalDari = tanggalKey(awal);
+			tanggalSampai = tanggalKey(akhir);
+		} else if (jenis === 'bulan') {
+			tanggalDari = tanggalKey(new Date(now.getFullYear(), now.getMonth(), 1));
+			tanggalSampai = tanggalKey(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+			bulanBebas = tanggalDari.slice(0, 7);
+		}
+		dari = tanggalDari;
+		sampai = tanggalSampai;
+		void muatRekap(tanggalDari, tanggalSampai);
+	}
+
+	function pakaiBulan() {
+		const [tahun, bulan] = bulanBebas.split('-').map(Number);
+		if (!tahun || !bulan) return;
+		dari = `${bulanBebas}-01`;
+		sampai = `${bulanBebas}-${String(new Date(tahun, bulan, 0).getDate()).padStart(2, '0')}`;
+		void muatRekap(dari, sampai);
+	}
+
+	function pakaiMid() {
+		const mid = midList.find((item: any) => item.id === freeMid);
+		if (!mid) return;
+		dari = mid.tanggal_mulai;
+		sampai = mid.tanggal_selesai;
+		void muatRekap(dari, sampai);
+	}
+
 	function rapikanRekap(data: any) {
 		return {
 			...data,
 			santri: [...(data?.santri || [])].sort(urutKelasNama),
 			tidak_tercapai: [...(data?.tidak_tercapai || [])].sort(urutKelasNama),
 			muhaffidh_tidak_memenuhi: [...(data?.muhaffidh_tidak_memenuhi || [])]
-				.sort((a: any, b: any) => rekapCollator.compare(String(a.muhaffidh || ''), String(b.muhaffidh || '')))
+				.sort((a: any, b: any) => rekapCollator.compare(String(a.muhaffidh || ''), String(b.muhaffidh || ''))
+					|| rekapCollator.compare(String(a.kelompok || ''), String(b.kelompok || '')))
 		};
 	}
 
@@ -229,38 +333,29 @@
 			errorMessage = 'Tanggal dari tidak boleh melebihi sampai.';
 			return;
 		}
-		if (jarak > 6) {
+		if (rekapMode === 'mingguan' && jarak !== 5) {
 			rekap = null;
-			errorMessage = 'Rentang rekap maksimal satu pekan (7 hari).';
+			errorMessage = 'Pekan baku BMTK harus Sabtu sampai Kamis.';
+			return;
+		}
+		if (rekapMode === 'bebas' && jarak > 365) {
+			rekap = null;
+			errorMessage = 'Rentang bebas maksimal 366 hari.';
 			return;
 		}
 		loading = true;
+		const token = ++rekapToken;
 		try {
-			rekap = rapikanRekap(await api('/operasional/rekap-bmtk?dari=' + encodeURIComponent(tanggalDari) + '&sampai=' + encodeURIComponent(tanggalSampai)));
+			const data = await api(`/operasional/rekap-bmtk?mode=${rekapMode}&dari=${encodeURIComponent(tanggalDari)}&sampai=${encodeURIComponent(tanggalSampai)}`);
+			if (token === rekapToken) rekap = rapikanRekap(data);
 		} catch (error) {
-			rekap = null;
-			errorMessage = error instanceof Error ? error.message : 'Rekap BMTK belum dapat dimuat.';
-		} finally { loading = false; }
-	}
-
-	function presetRekap(preset: string) {
-		const now = new Date();
-		let tanggalDari = dari;
-		let tanggalSampai = sampai;
-		if (preset === 'pekan') {
-			const pekan = rentangPekan(now);
-			tanggalDari = pekan.dari;
-			tanggalSampai = pekan.sampai;
-		} else if (preset === '7hari') {
-			const akhir = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-			const awal = new Date(akhir);
-			awal.setDate(awal.getDate() - 6);
-			tanggalDari = tanggalKey(awal);
-			tanggalSampai = tanggalKey(akhir);
+			if (token === rekapToken) {
+				rekap = null;
+				errorMessage = error instanceof Error ? error.message : 'Rekap BMTK belum dapat dimuat.';
+			}
+		} finally {
+			if (token === rekapToken) loading = false;
 		}
-		dari = tanggalDari;
-		sampai = tanggalSampai;
-		void muatRekap(tanggalDari, tanggalSampai);
 	}
 
 	function nilaiCsv(value: unknown) {
@@ -272,38 +367,76 @@
 		return '\uFEFFsep=;\r\n' + [header, ...records].map((row) => row.map(nilaiCsv).join(';')).join('\r\n');
 	}
 
-	function unduhRekap(jenis: string) {
+	function ringkasAnggota(row: any) {
+		const anggota = row.anggota || [];
+		const teks = anggota.slice(0, 3).map((item: any) => `${item.nis} - ${item.nama} (${item.kelas} - ${item.ziyadah}/${item.target})`).join(' | ');
+		return anggota.length > 3 ? `${teks} | +${anggota.length - 3} lainnya` : teks;
+	}
+
+	function labelStatusRekap(row: any) {
+		return row.status || (row.tercapai ? 'Tercapai' : row.dinilai === false ? 'Dikecualikan' : 'Tidak tercapai');
+	}
+
+	async function unduhRekap(jenis: string) {
 		if (!rekap) return;
 		const rentang = `${rekap.dari || dari}-sd-${rekap.sampai || sampai}`;
+		if (jenis === 'alpa') {
+			rekapDetailBusy = true;
+			errorMessage = '';
+			try {
+				const detail = await api(`/operasional/rekap-bmtk/alpa-detail?dari=${encodeURIComponent(rekap.dari || dari)}&sampai=${encodeURIComponent(rekap.sampai || sampai)}`);
+				const info = new Map((rekap.santri || []).map((row: any) => [row.nis, row]));
+				const urutan = new Map();
+				const records = (detail.kejadian || []).map((kejadian: any) => {
+					const santri = info.get(kejadian.nis) || {};
+					const ke = (urutan.get(kejadian.nis) || 0) + 1;
+					urutan.set(kejadian.nis, ke);
+					return [
+						kejadian.nis, kejadian.nama, kejadian.kelas,
+						kejadian.muhaffidh || '—', kejadian.kelompok || '—',
+						santri.hadir_a ?? ke, santri.total_sesi ?? totalSesiRekap(santri),
+						ke, kejadian.tanggal, kejadian.hari, kejadian.sesi_nama, kejadian.waktu_input || '—'
+					];
+				});
+				const header = ['NIS', 'Nama', 'Kelas', 'Muhaffidh', 'Kelompok', 'Jumlah Alpa', 'Total Sesi', 'Kejadian Ke', 'Tanggal', 'Hari', 'Sesi', 'Waktu Input'];
+				unduhCsv(`rekap-bmtk-alpa-detail-${rentang}.csv`, csvRekap(header, records));
+			} catch (error) {
+				errorMessage = error instanceof Error ? error.message : 'Rincian alpa belum dapat diunduh.';
+			} finally {
+				rekapDetailBusy = false;
+			}
+			return;
+		}
 		let header: string[];
 		let records: unknown[][];
 		let nama: string;
-		if (jenis === 'alpa') {
-			header = ['NIS', 'Nama', 'Kelas', 'Muhaffidh', 'Alpa', 'Total Sesi'];
-			records = [...rekapAlpaRows].sort(urutKelasNama).map((row: any) => [row.nis, row.nama, row.kelas, row.muhaffidh || '—', row.hadir_a, row.total_sesi ?? totalSesiRekap(row)]);
-			nama = 'rekap-bmtk-presensi-alpa';
-		} else if (jenis === 'muhaffidh') {
-			header = ['Muhaffidh', 'Kelompok', 'Jumlah anggota tidak memenuhi', 'Daftar anggota (NIS - Nama - Kelas)'];
+		if (jenis === 'muhaffidh') {
+			header = ['Muhaffidh', 'Kelompok', 'Jumlah Anggota Tidak Memenuhi', 'Daftar Anggota (NIS - Nama - Kelas - Ziyadah/Target)'];
 			records = (rekap.muhaffidh_tidak_memenuhi || []).map((row: any) => [
 				row.muhaffidh || '—',
-				(row.kelompok || []).join(', ') || '—',
+				row.kelompok || '—',
 				row.jumlah_anggota,
-				(row.anggota || []).map((item: any) => `${item.nis} - ${item.nama} (${item.kelas})`).join(' | ')
+				(row.anggota || []).map((item: any) => `${item.nis} - ${item.nama} (${item.kelas} - ${item.ziyadah}/${item.target})`).join(' | ')
 			]);
-			nama = 'rekap-bmtk-muhaffidh';
+			nama = 'rekap-bmtk-mingguan-muhaffidh';
 		} else if (jenis === 'kurang') {
-			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Ziyadah (halaman)', 'Kekurangan (halaman)', 'Sesi Presensi Saja'];
-			records = [...(rekap.tidak_tercapai || [])].sort(urutKelasNama).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh || '—', row.total_ziyadah, row.kurang, row.sesi_tanpa_ziyadah || 0]);
-			nama = 'rekap-bmtk-tidak-tercapai';
+			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Kelompok', 'Ziyadah (halaman)', 'Target (halaman)', 'Kekurangan (halaman)', 'Sesi Presensi Saja'];
+			records = [...(rekap.tidak_tercapai || [])].sort(urutKelasNama).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh || '—', row.kelompok || '—', row.total_ziyadah, row.target_ziyadah, row.kurang, row.sesi_tanpa_ziyadah || 0]);
+			nama = 'rekap-bmtk-mingguan-tidak-tercapai';
+		} else if (rekapMode === 'bebas' || jenis === 'akumulasi') {
+			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Kelompok', 'Ziyadah', 'Hadir', 'Alpa', 'Izin', 'Sakit', 'Total Sesi', 'Hari Setor'];
+			records = [...(rekap.santri || [])].sort(urutKelasNama).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh || '—', row.kelompok || '—', row.total_ziyadah, row.hadir_h, row.hadir_a, row.hadir_i, row.hadir_s, row.total_sesi ?? totalSesiRekap(row), row.hari_setor]);
+			nama = 'rekap-bmtk-bebas-akumulasi';
 		} else {
-			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Total Ziyadah (halaman)', 'Target (halaman)', 'Sesi Presensi Saja', 'Status', 'Hadir (H)', 'Alpa (A)', 'Izin (I)', 'Sakit (S)'];
-			records = [...(rekap.santri || [])].sort(urutKelasNama).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh || '—', row.total_ziyadah, row.target_ziyadah, row.sesi_tanpa_ziyadah || 0, row.tercapai ? 'Tercapai' : 'Tidak tercapai', row.hadir_h, row.hadir_a, row.hadir_i, row.hadir_s]);
-			nama = 'rekap-bmtk-semua';
+			header = ['NIS', 'Nama', 'Kelas', 'Program', 'Muhaffidh', 'Kelompok', 'Total Ziyadah (halaman)', 'Target (halaman)', 'Sesi Presensi Saja', 'Status', 'Hadir (H)', 'Alpa (A)', 'Izin (I)', 'Sakit (S)'];
+			records = [...(rekap.santri || [])].sort(urutKelasNama).map((row: any) => [row.nis, row.nama, row.kelas, row.program, row.muhaffidh || '—', row.kelompok || '—', row.total_ziyadah, row.target_ziyadah ?? '—', row.sesi_tanpa_ziyadah || 0, labelStatusRekap(row), row.hadir_h, row.hadir_a, row.hadir_i, row.hadir_s]);
+			nama = 'rekap-bmtk-mingguan-semua';
 		}
-		unduhCsv(nama + '-' + rentang + '.csv', csvRekap(header, records));
+		unduhCsv(`${nama}-${rentang}.csv`, csvRekap(header, records));
 	}
 
 	function pilihTabRekap(tab: string) {
+		if (!tabAktifRekap.includes(tab)) return;
 		tabRekap = tab;
 		rekapPage = 1;
 		rekapSearch = '';
@@ -355,56 +488,167 @@
 
 {#if module === 'rekap'}
 	<div class="rekap-layout">
+	<div class="rekap-mode" role="tablist" aria-label="Mode rekap BMTK">
+		<button type="button" class:is-active={rekapMode === 'mingguan'} onclick={() => pilihModeRekap('mingguan')}>Mingguan BMTK (Sabtu–Kamis)</button>
+		<button type="button" class:is-active={rekapMode === 'bebas'} onclick={() => pilihModeRekap('bebas')}>Rentang Bebas</button>
+	</div>
+
 	<section class="rekap-filter rounded-2xl border border-line bg-white p-2">
-		<div class="rekap-filter-row">
-			<div class="rekap-presets">
-				<button type="button" onclick={() => presetRekap('pekan')} class="rekap-preset">Pekan ini</button>
-				<button type="button" onclick={() => presetRekap('7hari')} class="rekap-preset">7 hari terakhir</button>
+		{#if rekapMode === 'mingguan'}
+			<div class="rekap-filter-row">
+				<div class="rekap-week-nav">
+					<button type="button" class="rekap-nav" aria-label="Pekan sebelumnya" disabled={pekanIndex <= 0} onclick={() => geserPekan(-1)}>‹</button>
+					<select class="rekap-select" value={dari} onchange={(event) => pilihPekan((event.currentTarget as HTMLSelectElement).value)} aria-label="Pilih pekan BMTK">
+						{#each pekanList as pekan}
+							<option value={pekan.dari}>{pekan.label}</option>
+						{/each}
+					</select>
+					<button type="button" class="rekap-nav" aria-label="Pekan berikutnya" disabled={pekanIndex < 0 || pekanIndex >= pekanList.length - 1} onclick={() => geserPekan(1)}>›</button>
+				</div>
+				<div class="rekap-presets">
+					<button type="button" class="rekap-preset" onclick={() => presetPekan('ini')}>Pekan ini</button>
+					<button type="button" class="rekap-preset" onclick={() => presetPekan('lalu')}>Pekan lalu</button>
+				</div>
 			</div>
-			<label class="rekap-date">Dari tanggal<DateField bind:value={dari} /></label>
-			<label class="rekap-date">Sampai tanggal<DateField bind:value={sampai} /></label>
-			<Button onclick={() => void muatRekap()} disabled={loading || !dari || !sampai}>{loading ? 'Memuat…' : 'Tampilkan'}</Button>
-		</div>
-		<p class="rekap-hint">Maksimal 7 hari (satu pekan). Ketentuan BMTK: program Biasa minimal 2 halaman; Takhassus dan MAK minimal 5 halaman per pekan. Santri kelompok Khotimin hanya menyetor murajaah sehingga tidak dihitung. Sesi yang hanya berisi presensi tidak menambah halaman dan tetap masuk daftar tidak tercapai bila target belum terpenuhi.</p>
+		{:else}
+			<div class="rekap-filter-row">
+				<div class="rekap-presets">
+					<button type="button" class="rekap-preset" onclick={() => presetBebas('7hari')}>7 hari terakhir</button>
+					<button type="button" class="rekap-preset" onclick={() => presetBebas('bulan')}>Bulan ini</button>
+				</div>
+				<label class="rekap-date">Bulan<input type="month" class="rekap-input" bind:value={bulanBebas} onchange={pakaiBulan} /></label>
+				<label class="rekap-date">Mid<select class="rekap-select" bind:value={freeMid} onchange={pakaiMid}><option value="">Pilih Mid…</option>{#each midList as mid}<option value={mid.id}>{mid.nama} · {formatTanggalSingkat(mid.tanggal_mulai)}–{formatTanggalSingkat(mid.tanggal_selesai)}</option>{/each}</select></label>
+				<label class="rekap-date">Dari tanggal<DateField bind:value={dari} /></label>
+				<label class="rekap-date">Sampai tanggal<DateField bind:value={sampai} /></label>
+				<Button onclick={() => void muatRekap()} disabled={loading || !dari || !sampai}>{loading ? 'Memuat…' : 'Tampilkan'}</Button>
+			</div>
+		{/if}
+		<p class="rekap-hint">
+			{#if rekapMode === 'mingguan'}
+				Pekan baku BMTK: Sabtu sampai Kamis (Jumat tidak dihitung). Target: Biasa minimal 2 halaman; Takhassus dan MAK minimal 5 halaman per pekan. Khotimin hanya murajaah sehingga tidak dinilai ziyadah. Sesi presensi saja tidak menambah halaman.
+			{:else}
+				Mode informasi akumulasi. Target mingguan tidak dihitung. Pilih bulan, Mid, atau rentang tanggal sendiri; maksimal 366 hari.
+			{/if}
+		</p>
 	</section>
 
 	{#if rekap}
-		<section class="rekap-summary grid grid-cols-1 gap-2 sm:grid-cols-3">
-			<div class="rekap-stat"><p>Total santri aktif</p><strong>{rekap.ringkasan.total_santri}</strong></div>
-			<div class="rekap-stat"><p>Tercapai</p><strong class="is-ok">{rekap.ringkasan.tercapai}</strong></div>
-			<div class="rekap-stat"><p>Belum tercapai</p><strong class="is-warn">{rekap.ringkasan.tidak_tercapai}</strong></div>
+		<section class="rekap-summary grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+			{#if rekapMode === 'mingguan'}
+				<div class="rekap-stat"><p>Total santri</p><strong>{rekap.ringkasan.total_santri}</strong></div>
+				<div class="rekap-stat"><p>Dinilai</p><strong>{rekap.ringkasan.dinilai}</strong></div>
+				<div class="rekap-stat"><p>Tercapai</p><strong class="is-ok">{rekap.ringkasan.tercapai}</strong></div>
+				<div class="rekap-stat"><p>Belum tercapai</p><strong class="is-warn">{rekap.ringkasan.tidak_tercapai}</strong></div>
+				<div class="rekap-stat"><p>Muhaffidh ≥3</p><strong class="is-warn">{rekap.ringkasan.muhaffidh_bermasalah}</strong></div>
+			{:else}
+				<div class="rekap-stat"><p>Total santri</p><strong>{rekap.ringkasan.total_santri}</strong></div>
+				<div class="rekap-stat"><p>Total ziyadah</p><strong>{rekap.ringkasan.total_ziyadah}</strong></div>
+				<div class="rekap-stat"><p>Total alpa</p><strong class="is-warn">{rekap.ringkasan.total_alpa}</strong></div>
+				<div class="rekap-stat"><p>Total izin</p><strong>{rekap.ringkasan.total_izin}</strong></div>
+				<div class="rekap-stat"><p>Santri alpa</p><strong>{rekap.ringkasan.santri_alpa}</strong></div>
+			{/if}
 		</section>
 	{/if}
 
 	<section class="rekap-card overflow-hidden rounded-2xl border border-line bg-white">
 		<div class="rekap-toolbar">
 			<div class="rekap-tabs">
-				<button onclick={() => pilihTabRekap('kurang')} class={kelasTab('kurang')}>Tidak mencapai target ({rekap?.tidak_tercapai?.length ?? 0})</button>
-				<button onclick={() => pilihTabRekap('semua')} class={kelasTab('semua')}>Seluruh santri ({rekap?.santri?.length ?? 0})</button>
-				<button onclick={() => pilihTabRekap('alpa')} class={kelasTab('alpa')}>Presensi alpa ({rekapAlpaRows.length})</button>
+				{#if rekapMode === 'mingguan'}
+					<button type="button" onclick={() => pilihTabRekap('kurang')} class={kelasTab('kurang')}>Tidak mencapai target ({rekap?.tidak_tercapai?.length ?? 0})</button>
+					<button type="button" onclick={() => pilihTabRekap('semua')} class={kelasTab('semua')}>Seluruh santri ({rekap?.santri?.length ?? 0})</button>
+					<button type="button" onclick={() => pilihTabRekap('alpa')} class={kelasTab('alpa')}>Presensi alpa ({rekapAlpaRows.length})</button>
+					<button type="button" onclick={() => pilihTabRekap('muhaffidh')} class={kelasTab('muhaffidh')}>Muhaffidh ≥3 ({rekapMuhaffidhRows.length})</button>
+				{:else}
+					<button type="button" onclick={() => pilihTabRekap('semua')} class={kelasTab('semua')}>Akumulasi santri ({rekap?.santri?.length ?? 0})</button>
+					<button type="button" onclick={() => pilihTabRekap('alpa')} class={kelasTab('alpa')}>Presensi alpa ({rekapAlpaRows.length})</button>
+				{/if}
 			</div>
 			<div class="rekap-actions">
-				<button type="button" onclick={() => unduhRekap('alpa')} disabled={!rekapAlpaRows.length} class="rekap-export">Unduh alpa</button>
-				<button type="button" onclick={() => unduhRekap('kurang')} disabled={!rekap?.tidak_tercapai?.length} class="rekap-export">Unduh tidak tercapai</button>
-				<button type="button" onclick={() => unduhRekap('muhaffidh')} disabled={!rekap?.muhaffidh_tidak_memenuhi?.length} class="rekap-export">Unduh muhaffidh ≥3</button>
-				<button type="button" onclick={() => unduhRekap('semua')} disabled={!rekap?.santri?.length} class="rekap-export is-muted">Unduh semua</button>
+				{#if rekapMode === 'mingguan'}
+					<button type="button" onclick={() => void unduhRekap('kurang')} disabled={!rekap?.tidak_tercapai?.length} class="rekap-export">Unduh tidak tercapai</button>
+					<button type="button" onclick={() => void unduhRekap('muhaffidh')} disabled={!rekap?.muhaffidh_tidak_memenuhi?.length} class="rekap-export">Unduh muhaffidh ≥3</button>
+					<button type="button" onclick={() => void unduhRekap('semua')} disabled={!rekap?.santri?.length} class="rekap-export is-muted">Unduh semua</button>
+				{:else}
+					<button type="button" onclick={() => void unduhRekap('akumulasi')} disabled={!rekap?.santri?.length} class="rekap-export">Unduh akumulasi</button>
+				{/if}
+				<button type="button" onclick={() => void unduhRekap('alpa')} disabled={!rekapAlpaRows.length || rekapDetailBusy} class="rekap-export">{rekapDetailBusy ? 'Menyiapkan…' : 'Unduh alpa'}</button>
 			</div>
 		</div>
-		<div class="rekap-search-row flex flex-wrap items-center justify-between gap-3 border-b border-line p-2 pl-4"><span class="text-sm font-medium">Cari santri</span><SearchField bind:value={rekapSearch} ariaLabel="Cari santri pada rekap" placeholder="NIS, nama, kelas, program..." oninput={() => rekapPage = 1} /></div><div class="ops-cards" aria-label="Daftar rekap BMTK">{#each rekapPageRows as row}<article class="ops-card"><header class="ops-card-head"><div class="ops-card-title"><strong>{row.nama}</strong><span>{row.nis} · {row.kelas || '—'} · {row.program || '—'}</span></div>{#if tabRekap === 'kurang'}<span class="ops-tag ops-tag-danger">Kurang {row.kurang} hlm</span>{:else if tabRekap === 'semua'}<StatusBadge value={row.tercapai ? 'Tercapai' : 'Tidak tercapai'} />{:else if tabRekap === 'alpa'}<span class="ops-tag ops-tag-danger">Alpa {row.hadir_a}×</span>{/if}</header><dl class="ops-card-grid"><div><dt>Muhaffidh</dt><dd>{row.muhaffidh || '—'}</dd></div>{#if tabRekap === 'alpa'}<div><dt>Alpa</dt><dd class="ops-danger">{row.hadir_a}</dd></div><div><dt>Total sesi</dt><dd>{row.total_sesi ?? totalSesiRekap(row)}</dd></div>{:else}<div><dt>Ziyadah</dt><dd>{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</dd></div><div><dt>Target</dt><dd>{row.target_ziyadah} hlm</dd></div><div><dt>Presensi saja</dt><dd>{row.sesi_tanpa_ziyadah || 0} sesi</dd></div>{#if tabRekap === 'kurang'}<div><dt>Kekurangan</dt><dd class="ops-danger">{row.kurang} hlm</dd></div>{:else}<div class="ops-card-wide"><dt>Kehadiran H/A/I/S</dt><dd>H:{row.hadir_h} A:{row.hadir_a} I:{row.hadir_i} S:{row.hadir_s}</dd></div>{/if}{/if}</dl></article>{:else}<p class="ops-cards-empty">{loading ? 'Memuat rekap…' : rekap ? 'Tidak ada data pada tab ini.' : 'Pilih rentang tanggal lalu tekan Tampilkan.'}</p>{/each}</div><div class="rekap-table-scroll ops-table-scroll overflow-x-auto" use:paginasiTinggi={{ onSize: (n) => { rekapPageSize = n; if (rekapPage > rekapPageCount) rekapPage = rekapPageCount; }, min: 4, data: rekapFilteredRows.length }}>
+		<div class="rekap-search-row flex flex-wrap items-center justify-between gap-3 border-b border-line p-2 pl-4">
+			<span class="text-sm font-medium">Cari data</span>
+			<SearchField bind:value={rekapSearch} ariaLabel="Cari data rekap BMTK" placeholder={tabRekap === 'muhaffidh' ? 'Muhaffidh, kelompok, atau anggota...' : 'NIS, nama, kelas, program...'} oninput={() => rekapPage = 1} />
+		</div>
+		<div class="ops-cards" aria-label="Daftar rekap BMTK">
+			{#each rekapPageRows as row}
+				<article class="ops-card">
+					<header class="ops-card-head">
+						{#if tabRekap === 'muhaffidh'}
+							<div class="ops-card-title"><strong>{row.muhaffidh || '—'}</strong><span>{row.kelompok || '—'} · {row.jumlah_anggota} anggota tidak memenuhi</span></div>
+							<span class="ops-tag ops-tag-danger">≥3</span>
+						{:else}
+							<div class="ops-card-title"><strong>{row.nama}</strong><span>{row.nis} · {row.kelas || '—'} · {row.program || '—'}</span></div>
+							{#if rekapMode === 'mingguan' && tabRekap === 'kurang'}<span class="ops-tag ops-tag-danger">Kurang {row.kurang} hlm</span>
+							{:else if rekapMode === 'mingguan' && tabRekap === 'semua'}<StatusBadge value={labelStatusRekap(row)} />
+							{:else if tabRekap === 'alpa'}<span class="ops-tag ops-tag-danger">Alpa {row.hadir_a}×</span>{/if}
+						{/if}
+					</header>
+					{#if tabRekap === 'muhaffidh'}
+						<dl class="ops-card-grid">
+							<div class="ops-card-wide"><dt>Anggota tidak memenuhi</dt><dd>{ringkasAnggota(row)}</dd></div>
+						</dl>
+					{:else}
+						<dl class="ops-card-grid">
+							<div><dt>Muhaffidh</dt><dd>{row.muhaffidh || '—'}</dd></div>
+							<div><dt>Kelompok</dt><dd>{row.kelompok || '—'}</dd></div>
+							{#if tabRekap === 'alpa'}
+								<div><dt>Alpa</dt><dd class="ops-danger">{row.hadir_a}</dd></div>
+								<div><dt>Total sesi</dt><dd>{row.total_sesi ?? totalSesiRekap(row)}</dd></div>
+							{:else if rekapMode === 'bebas'}
+								<div><dt>Ziyadah</dt><dd>{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</dd></div>
+								<div><dt>Hadir</dt><dd>{row.hadir_h}</dd></div>
+								<div><dt>Alpa</dt><dd class="ops-danger">{row.hadir_a}</dd></div>
+								<div><dt>Izin</dt><dd>{row.hadir_i}</dd></div>
+								<div><dt>Sakit</dt><dd>{row.hadir_s}</dd></div>
+								<div><dt>Total sesi</dt><dd>{row.total_sesi ?? totalSesiRekap(row)}</dd></div>
+								<div><dt>Hari setor</dt><dd>{row.hari_setor}</dd></div>
+							{:else}
+								<div><dt>Ziyadah</dt><dd>{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</dd></div>
+								<div><dt>Target</dt><dd>{row.target_ziyadah ?? '—'} hlm</dd></div>
+								<div><dt>Presensi saja</dt><dd>{row.sesi_tanpa_ziyadah || 0} sesi</dd></div>
+								{#if tabRekap === 'kurang'}
+									<div><dt>Kekurangan</dt><dd class="ops-danger">{row.kurang} hlm</dd></div>
+								{:else}
+									<div class="ops-card-wide"><dt>Kehadiran H/A/I/S</dt><dd>H:{row.hadir_h} A:{row.hadir_a} I:{row.hadir_i} S:{row.hadir_s}</dd></div>
+								{/if}
+							{/if}
+						</dl>
+					{/if}
+				</article>
+			{:else}
+				<p class="ops-cards-empty">{loading ? 'Memuat rekap…' : rekap ? (tabRekap === 'alpa' ? 'Tidak ada santri dengan alpa pada rentang ini.' : 'Tidak ada data pada tab ini.') : 'Pilih pekan atau rentang tanggal lalu tekan Tampilkan.'}</p>
+			{/each}
+		</div>
+		<div class="rekap-table-scroll ops-table-scroll overflow-x-auto" use:paginasiTinggi={{ onSize: (n) => { rekapPageSize = n; if (rekapPage > rekapPageCount) rekapPage = rekapPageCount; }, min: 4, data: rekapFilteredRows.length }}>
 			<table class="w-full min-w-[980px] text-left text-sm">
-				{#if tabRekap === 'kurang'}
-					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Kekurangan</th><th class="px-4 py-3">Presensi saja</th></tr></thead>
-					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</td><td class="px-4 py-3">{row.target_ziyadah} hlm</td><td class="px-4 py-3 font-semibold text-rose-700">{row.kurang} hlm</td><td class="px-4 py-3">{row.sesi_tanpa_ziyadah || 0} sesi</td></tr>{:else}<tr><td colspan="9" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Semua santri mencapai ketentuan pada rentang ini.' : 'Pilih rentang tanggal lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
+				{#if tabRekap === 'muhaffidh'}
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Jumlah</th><th class="px-4 py-3">Anggota tidak memenuhi</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3 font-medium">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.kelompok || '—'}</td><td class="px-4 py-3 font-semibold text-rose-700">{row.jumlah_anggota}</td><td class="px-4 py-3 text-xs leading-5">{ringkasAnggota(row)}</td></tr>{:else}<tr><td colspan="4" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Tidak ada kelompok dengan ≥3 anggota tidak memenuhi.' : 'Pilih pekan lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
 				{:else if tabRekap === 'alpa'}
-					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Alpa</th><th class="px-4 py-3">Total sesi</th></tr></thead>
-					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3 font-semibold text-rose-700">{row.hadir_a}</td><td class="px-4 py-3">{row.total_sesi ?? totalSesiRekap(row)}</td></tr>{:else}<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Tidak ada santri dengan alpa pada rentang ini.' : 'Pilih rentang tanggal lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Alpa</th><th class="px-4 py-3">Total sesi</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.kelompok || '—'}</td><td class="px-4 py-3 font-semibold text-rose-700">{row.hadir_a}</td><td class="px-4 py-3">{row.total_sesi ?? totalSesiRekap(row)}</td></tr>{:else}<tr><td colspan="7" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Tidak ada santri dengan alpa pada rentang ini.' : 'Pilih pekan atau rentang lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
+				{:else if rekapMode === 'bebas'}
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Hadir</th><th class="px-4 py-3">Alpa</th><th class="px-4 py-3">Izin</th><th class="px-4 py-3">Sakit</th><th class="px-4 py-3">Total sesi</th><th class="px-4 py-3">Hari setor</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.kelompok || '—'}</td><td class="px-4 py-3">{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</td><td class="px-4 py-3">{row.hadir_h}</td><td class="px-4 py-3 font-semibold text-rose-700">{row.hadir_a}</td><td class="px-4 py-3">{row.hadir_i}</td><td class="px-4 py-3">{row.hadir_s}</td><td class="px-4 py-3">{row.total_sesi ?? totalSesiRekap(row)}</td><td class="px-4 py-3">{row.hari_setor}</td></tr>{:else}<tr><td colspan="13" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Tidak ada data pada rentang ini.' : 'Pilih rentang lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
+				{:else if tabRekap === 'kurang'}
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Kekurangan</th><th class="px-4 py-3">Presensi saja</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.kelompok || '—'}</td><td class="px-4 py-3">{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</td><td class="px-4 py-3">{row.target_ziyadah} hlm</td><td class="px-4 py-3 font-semibold text-rose-700">{row.kurang} hlm</td><td class="px-4 py-3">{row.sesi_tanpa_ziyadah || 0} sesi</td></tr>{:else}<tr><td colspan="10" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Semua santri mencapai ketentuan pada pekan ini.' : 'Pilih pekan lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
 				{:else}
-					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Presensi saja</th><th class="px-4 py-3">Kehadiran H/A/I/S</th><th class="px-4 py-3">Status</th></tr></thead>
-					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</td><td class="px-4 py-3">{row.target_ziyadah} hlm</td><td class="px-4 py-3">{row.sesi_tanpa_ziyadah || 0} sesi</td><td class="px-4 py-3">H:{row.hadir_h} A:{row.hadir_a} I:{row.hadir_i} S:{row.hadir_s}</td><td class="px-4 py-3"><StatusBadge value={row.tercapai ? 'Tercapai' : 'Tidak tercapai'} /></td></tr>{:else}<tr><td colspan="10" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : 'Tidak ada data santri.'}</td></tr>{/each}</tbody>
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Program</th><th class="px-4 py-3">Muhaffidh</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Ziyadah</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Presensi saja</th><th class="px-4 py-3">Kehadiran H/A/I/S</th><th class="px-4 py-3">Status</th></tr></thead>
+					<tbody class="divide-y divide-line">{#each rekapPageRows as row}<tr><td class="px-4 py-3">{row.nis}</td><td class="px-4 py-3 font-medium">{row.nama}</td><td class="px-4 py-3">{row.kelas}</td><td class="px-4 py-3">{row.program}</td><td class="px-4 py-3">{row.muhaffidh || '—'}</td><td class="px-4 py-3">{row.kelompok || '—'}</td><td class="px-4 py-3">{row.total_ziyadah ? row.total_ziyadah + ' hlm' : '-'}</td><td class="px-4 py-3">{row.target_ziyadah ?? '—'} hlm</td><td class="px-4 py-3">{row.sesi_tanpa_ziyadah || 0} sesi</td><td class="px-4 py-3">H:{row.hadir_h} A:{row.hadir_a} I:{row.hadir_i} S:{row.hadir_s}</td><td class="px-4 py-3"><StatusBadge value={labelStatusRekap(row)} /></td></tr>{:else}<tr><td colspan="11" class="p-8 text-center text-muted">{loading ? 'Memuat rekap…' : rekap ? 'Tidak ada data santri.' : 'Pilih pekan lalu tekan Tampilkan.'}</td></tr>{/each}</tbody>
 				{/if}
 			</table>
 		</div>
-		<div data-paginasi class="rekap-pagination flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2 text-sm"><span class="text-muted">Menampilkan {rekapRowCount ? (rekapPage - 1) * rekapPageSize + 1 : 0} - {Math.min(rekapPage * rekapPageSize, rekapRowCount)} dari {rekapRowCount} santri</span><div class="flex items-center gap-2"><button type="button" disabled={rekapPage <= 1} onclick={() => rekapPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {rekapPage} / {rekapPageCount}</span><button type="button" disabled={rekapPage >= rekapPageCount} onclick={() => rekapPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
+		<div data-paginasi class="rekap-pagination flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2 text-sm"><span class="text-muted">Menampilkan {rekapRowCount ? (rekapPage - 1) * rekapPageSize + 1 : 0} - {Math.min(rekapPage * rekapPageSize, rekapRowCount)} dari {rekapRowCount} data</span><div class="flex items-center gap-2"><button type="button" disabled={rekapPage <= 1} onclick={() => rekapPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span>Halaman {rekapPage} / {rekapPageCount}</span><button type="button" disabled={rekapPage >= rekapPageCount} onclick={() => rekapPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
 	</div>
 {/if}
@@ -480,4 +724,23 @@
 	@media (max-width: 767px) {
 		.ops-cards { grid-template-columns: 1fr; }
 	}
+	.rekap-mode { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-paper); }
+	.rekap-mode button { padding: 7px 14px; border: 0; border-radius: 8px; background: transparent; color: var(--color-muted); font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+	.rekap-mode button.is-active { background: var(--color-leaf); color: #fff; }
+	.rekap-week-nav { display: flex; flex: 1 1 340px; align-items: center; gap: 6px; min-width: 0; }
+	.rekap-week-nav .rekap-select { flex: 1 1 auto; min-width: 0; }
+	.rekap-nav { flex: 0 0 auto; width: 34px; height: 34px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font-size: 18px; line-height: 1; cursor: pointer; }
+	.rekap-nav:disabled { opacity: .35; cursor: not-allowed; }
+	.rekap-select, .rekap-input { width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font-size: 12px; }
+	.rekap-date .rekap-input { margin-top: 4px; }
+	@media (max-width: 1023px) {
+		.rekap-mode { width: 100%; }
+		.rekap-mode button { flex: 1 1 0; text-align: center; }
+		.rekap-week-nav { flex: 1 1 100%; }
+	}
+	@media (max-width: 767px) {
+		.rekap-mode { flex-direction: column; }
+		.rekap-week-nav { flex-wrap: wrap; }
+	}
+
 </style>

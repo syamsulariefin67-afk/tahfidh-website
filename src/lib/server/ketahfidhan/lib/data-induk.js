@@ -80,7 +80,8 @@ export const PILIHAN_STATUS_SANTRI = ['Aktif', 'Nonaktif', 'Lulus', 'Keluar'];
 export function kelompokKhotimin(kelompok) {
   const program = String(kelompok?.program || '').trim().toLowerCase();
   const jenis = String(kelompok?.jenis || '').trim().toLowerCase();
-  return program === 'khotimin' || program === 'khatimin' || jenis === 'khotimin' || jenis === 'khatimin';
+  const ejaan = ['khotimin', 'khatimin', 'khodimin', 'khadimin'];
+  return ejaan.includes(program) || ejaan.includes(jenis);
 }
 
 /** Program santri wajib sama dengan program kelompok, kecuali kelompok Khotimin. */

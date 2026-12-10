@@ -6,7 +6,7 @@ import { galatTanggalTahunAjaran } from '../lib/tahun.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { kelompokKhotimin } from '../lib/data-induk.js';
-import { getSesiConfig, sesiUntukTanggal } from '../lib/sesi.js';
+import { getSesiConfig, sesiUntukTanggal, NAMA_HARI } from '../lib/sesi.js';
 import { subqueryRollingTerbaru, rollingTerakhirSebelum, rollingTerbaruPada, rollingAcuan } from '../lib/rolling.js';
 import { pesanRentangMurojaah } from '#lib/murojaah.js';
 
@@ -1175,17 +1175,41 @@ function targetZiyadah(program) {
   return 2;
 }
 
-operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
-  const { dari, sampai } = req.query;
-  if (!dari || !sampai) return gagal(res, 400, 'Parameter dari dan sampai wajib diisi.');
-  if (dari > sampai) return gagal(res, 400, 'Tanggal dari tidak boleh melebihi sampai.');
-  const jarakHari = (Date.parse(sampai) - Date.parse(dari)) / 86_400_000;
-  if (!Number.isFinite(jarakHari) || jarakHari < 0) return gagal(res, 400, 'Tanggal tidak valid.');
-  if (jarakHari > 6) return gagal(res, 400, 'Rentang rekap maksimal satu pekan (7 hari).');
+function tambahHari(tanggal, jumlah) {
+  const d = new Date(`${String(tanggal).slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(d.getTime())) return String(tanggal).slice(0, 10);
+  d.setUTCDate(d.getUTCDate() + jumlah);
+  return d.toISOString().slice(0, 10);
+}
 
-  const rows = all([
+/**
+ * Validasi rentang rekap.
+ * - mingguan: wajib Sabtu sampai Kamis, tepat 6 hari.
+ * - bebas: maksimal 366 hari (selisih <= 365).
+ */
+function validasiRentangRekap(mode, dari, sampai) {
+  if (!dari || !sampai) return 'Parameter dari dan sampai wajib diisi.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dari) || !/^\d{4}-\d{2}-\d{2}$/.test(sampai)) return 'Tanggal tidak valid.';
+  if (dari > sampai) return 'Tanggal dari tidak boleh melebihi sampai.';
+  const jarak = Math.round((Date.parse(`${sampai}T00:00:00Z`) - Date.parse(`${dari}T00:00:00Z`)) / 86_400_000);
+  if (!Number.isFinite(jarak) || jarak < 0) return 'Tanggal tidak valid.';
+  if (mode === 'mingguan') {
+    const hariDari = new Date(`${dari}T00:00:00Z`).getUTCDay();
+    const hariSampai = new Date(`${sampai}T00:00:00Z`).getUTCDay();
+    if (hariDari !== 6 || hariSampai !== 4 || jarak !== 5) {
+      return 'Mode mingguan wajib memakai pekan Sabtu sampai Kamis.';
+    }
+  } else if (jarak > 365) {
+    return 'Rentang bebas maksimal 366 hari.';
+  }
+  return null;
+}
+
+function ambilSantriRekap(dari, sampai) {
+  return all([
     "SELECT s.nis, s.nama, s.kelas, s.program,",
-    "       k.nama AS kelompok, k.muhaffidh_id, o.nama AS muhaffidh,",
+    "       k.id AS kelompok_id, k.nama AS kelompok, k.jenis AS jenis_kelompok, k.program AS program_kelompok,",
+    "       k.muhaffidh_id, o.nama AS muhaffidh,",
     "       COALESCE(SUM(sh.ziyadah), 0) AS total_ziyadah,",
     "       COUNT(DISTINCT sh.tanggal) AS hari_setor,",
     "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='H' THEN 1 ELSE 0 END),0)",
@@ -1208,74 +1232,176 @@ operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
     "  LEFT JOIN orang o ON o.id = k.muhaffidh_id",
     "  LEFT JOIN setoran_harian sh ON sh.nis = s.nis AND sh.tanggal BETWEEN ? AND ?",
     " WHERE s.status = 'Aktif' AND s.terhapus = 0",
-    "   AND LOWER(COALESCE(k.program, '')) <> 'khotimin'",
-    "   AND LOWER(COALESCE(k.jenis, '')) <> 'khotimin'",
-    " GROUP BY s.nis, s.nama, s.kelas, s.program, k.nama, k.muhaffidh_id, o.nama",
+    " GROUP BY s.nis, s.nama, s.kelas, s.program, k.id, k.nama, k.jenis, k.program, k.muhaffidh_id, o.nama",
     " ORDER BY s.kelas, s.nama"
   ].join('\n'), [dari, sampai]);
+}
 
+function susunRekap(mode, rows) {
   const banding = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+  const mingguan = mode === 'mingguan';
   const santri = rows.map((row) => {
-    const target = targetZiyadah(row.program);
+    const dinilai = !kelompokKhotimin({ program: row.program_kelompok, jenis: row.jenis_kelompok });
     const total = Number(row.total_ziyadah || 0);
     const totalSesi = Number(row.hadir_h || 0) + Number(row.hadir_a || 0)
       + Number(row.hadir_i || 0) + Number(row.hadir_s || 0);
+    const target = mingguan ? targetZiyadah(row.program) : null;
+    const tercapai = mingguan ? (dinilai ? total >= target : null) : null;
+    const kurang = mingguan && dinilai ? Math.max(0, target - total) : 0;
+    const status = !mingguan
+      ? 'Informasi'
+      : !dinilai ? 'Dikecualikan' : tercapai ? 'Tercapai' : 'Tidak tercapai';
     return {
       ...row,
+      dinilai,
       total_ziyadah: total,
       target_ziyadah: target,
-      tercapai: total >= target,
-      kurang: Math.max(0, target - total),
+      tercapai,
+      kurang,
+      status,
       sesi_tanpa_ziyadah: Number(row.sesi_tanpa_ziyadah || 0),
       total_sesi: totalSesi,
     };
   });
   santri.sort((a, b) => banding.compare(String(a.kelas || ''), String(b.kelas || ''))
     || banding.compare(String(a.nama || ''), String(b.nama || '')));
-  const tidakTercapai = santri.filter((row) => !row.tercapai);
 
-  // Muhaffidh dengan tiga anggota atau lebih yang belum mencapai ketentuan BMTK.
+  const tidakTercapai = mingguan ? santri.filter((row) => row.dinilai && row.tercapai === false) : [];
+
+  // Muhaffidh dengan tiga anggota atau lebih yang belum mencapai ketentuan BMTK,
+  // dihitung per kelompok (muhaffidh x kelompok).
   const petaMuhaffidh = new Map();
-  for (const row of tidakTercapai) {
-    const kunci = row.muhaffidh_id || row.muhaffidh;
-    if (!kunci) continue;
-    let data = petaMuhaffidh.get(kunci);
-    if (!data) {
-      data = {
-        muhaffidh_id: row.muhaffidh_id || null,
-        muhaffidh: row.muhaffidh,
-        kelompok: new Set(),
-        anggota: [],
-      };
-      petaMuhaffidh.set(kunci, data);
+  if (mingguan) {
+    for (const row of tidakTercapai) {
+      if (!row.muhaffidh_id && !row.muhaffidh) continue;
+      const kunci = `${row.muhaffidh_id || row.muhaffidh}::${row.kelompok_id || row.kelompok || ''}`;
+      let data = petaMuhaffidh.get(kunci);
+      if (!data) {
+        data = {
+          muhaffidh_id: row.muhaffidh_id || null,
+          muhaffidh: row.muhaffidh,
+          kelompok_id: row.kelompok_id || null,
+          kelompok: row.kelompok || null,
+          anggota: [],
+        };
+        petaMuhaffidh.set(kunci, data);
+      }
+      data.anggota.push({
+        nis: row.nis,
+        nama: row.nama,
+        kelas: row.kelas,
+        kelompok: row.kelompok || null,
+        ziyadah: row.total_ziyadah,
+        target: row.target_ziyadah,
+        kurang: row.kurang,
+      });
     }
-    if (row.kelompok) data.kelompok.add(row.kelompok);
-    data.anggota.push({ nis: row.nis, nama: row.nama, kelas: row.kelas, kelompok: row.kelompok || null });
   }
   const muhaffidhTidakMemenuhi = [...petaMuhaffidh.values()]
     .filter((item) => item.anggota.length >= 3)
     .map((item) => ({
-      muhaffidh_id: item.muhaffidh_id,
-      muhaffidh: item.muhaffidh,
-      kelompok: [...item.kelompok],
+      ...item,
       jumlah_anggota: item.anggota.length,
       anggota: item.anggota.sort((a, b) => banding.compare(String(a.kelas || ''), String(b.kelas || ''))
         || banding.compare(String(a.nama || ''), String(b.nama || ''))),
     }))
-    .sort((a, b) => banding.compare(String(a.muhaffidh || ''), String(b.muhaffidh || '')));
+    .sort((a, b) => banding.compare(String(a.muhaffidh || ''), String(b.muhaffidh || ''))
+      || banding.compare(String(a.kelompok || ''), String(b.kelompok || '')));
 
-  return sukses(res, {
-    dari, sampai,
+  const alpa = santri
+    .filter((row) => Number(row.hadir_a || 0) > 0)
+    .map((row) => ({
+      nis: row.nis, nama: row.nama, kelas: row.kelas, program: row.program,
+      muhaffidh: row.muhaffidh || null, kelompok: row.kelompok || null,
+      jumlah_alpa: Number(row.hadir_a || 0), total_sesi: row.total_sesi,
+    }))
+    .sort((a, b) => banding.compare(String(a.kelas || ''), String(b.kelas || ''))
+      || banding.compare(String(a.nama || ''), String(b.nama || '')));
+
+  const jumlah = (field) => santri.reduce((total, row) => total + Number(row[field] || 0), 0);
+  const dinilai = santri.filter((row) => row.dinilai);
+  return {
     ringkasan: {
       total_santri: santri.length,
-      tercapai: santri.length - tidakTercapai.length,
-      tidak_tercapai: tidakTercapai.length
+      dinilai: mingguan ? dinilai.length : 0,
+      tercapai: mingguan ? dinilai.filter((row) => row.tercapai).length : 0,
+      tidak_tercapai: tidakTercapai.length,
+      muhaffidh_bermasalah: muhaffidhTidakMemenuhi.length,
+      total_ziyadah: jumlah('total_ziyadah'),
+      total_hadir: jumlah('hadir_h'),
+      total_alpa: jumlah('hadir_a'),
+      total_izin: jumlah('hadir_i'),
+      total_sakit: jumlah('hadir_s'),
+      total_sesi: jumlah('total_sesi'),
+      santri_alpa: alpa.length,
     },
     santri,
     tidak_tercapai: tidakTercapai,
-    muhaffidh_tidak_memenuhi: muhaffidhTidakMemenuhi
-  });
+    muhaffidh_tidak_memenuhi: muhaffidhTidakMemenuhi,
+    alpa,
+  };
+}
+
+operasionalRouter.get('/rekap-bmtk', asyncHandler((req, res) => {
+  const mode = req.query.mode === 'bebas' ? 'bebas' : 'mingguan';
+  const { dari, sampai } = req.query;
+  const galat = validasiRentangRekap(mode, dari, sampai);
+  if (galat) return gagal(res, 400, galat);
+  const rows = ambilSantriRekap(dari, sampai);
+  return sukses(res, { mode, dari, sampai, ...susunRekap(mode, rows) });
 }));
+
+operasionalRouter.get('/rekap-bmtk/alpa-detail', asyncHandler((req, res) => {
+  const { dari, sampai } = req.query;
+  const galat = validasiRentangRekap('bebas', dari, sampai);
+  if (galat) return gagal(res, 400, galat);
+
+  const rows = all([
+    "SELECT sh.nis, s.nama, s.kelas, s.program,",
+    "       k.id AS kelompok_id, k.nama AS kelompok, k.muhaffidh_id, o.nama AS muhaffidh,",
+    "       sh.tanggal, sh.created_at,",
+    "       sh.absen_pagi, sh.hadir_pagi, sh.absen_sore, sh.hadir_sore, sh.absen_malam, sh.hadir_malam",
+    "  FROM setoran_harian sh",
+    "  JOIN santri s ON s.nis = sh.nis",
+    "  LEFT JOIN kelompok k ON k.id = sh.kelompok_id",
+    "  LEFT JOIN orang o ON o.id = k.muhaffidh_id",
+    " WHERE sh.tanggal BETWEEN ? AND ? AND s.status = 'Aktif' AND s.terhapus = 0",
+    " ORDER BY s.kelas, s.nama, sh.tanggal"
+  ].join('\n'), [dari, sampai]);
+
+  const katalog = new Map(getSesiConfig().katalog.map((item) => [item.id, item.nama]));
+  const urutSesi = { pagi: 0, sore: 1, malam: 2 };
+  const kejadian = [];
+  for (const row of rows) {
+    for (const sesi of ['pagi', 'sore', 'malam']) {
+      if (Number(row[`absen_${sesi}`]) !== 1) continue;
+      if (String(row[`hadir_${sesi}`] || '').toUpperCase() !== 'A') continue;
+      const tanggal = String(row.tanggal || '').slice(0, 10);
+      const hari = NAMA_HARI[new Date(`${tanggal}T00:00:00Z`).getUTCDay()] || '';
+      kejadian.push({
+        nis: row.nis,
+        nama: row.nama,
+        kelas: row.kelas,
+        program: row.program,
+        muhaffidh: row.muhaffidh || null,
+        kelompok: row.kelompok || null,
+        tanggal,
+        hari,
+        sesi,
+        sesi_nama: katalog.get(sesi) || (sesi.charAt(0).toUpperCase() + sesi.slice(1)),
+        waktu_input: row.created_at || '',
+      });
+    }
+  }
+  const banding = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+  kejadian.sort((a, b) => banding.compare(String(a.kelas || ''), String(b.kelas || ''))
+    || banding.compare(String(a.nama || ''), String(b.nama || ''))
+    || String(a.tanggal).localeCompare(String(b.tanggal))
+    || (urutSesi[a.sesi] ?? 9) - (urutSesi[b.sesi] ?? 9));
+
+  return sukses(res, { dari, sampai, kejadian });
+}));
+
 
 // ---------- Pantau ----------
 operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
