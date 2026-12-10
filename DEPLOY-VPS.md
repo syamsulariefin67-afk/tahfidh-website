@@ -535,6 +535,8 @@ ls -lh /var/backups/ketahfidhan
 ## 16. Hardening SSH (opsional, lakukan hati-hati)
 
 Buat user sudo baru dan pastikan login SSH key berhasil sebelum menonaktifkan root.
+Jika root belum punya `/root/.ssh/authorized_keys`, pasang SSH key dulu; jangan
+lanjut ke penonaktifan root sebelum key `deploy` terbukti bisa login.
 
 ```bash
 adduser --disabled-password --gecos "" deploy
