@@ -5,6 +5,7 @@
 	import Button from '../ui/Button.svelte';
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
+	import SearchField from '../ui/SearchField.svelte';
 	import { formatTanggal, formatTanggalSingkat, hariIni } from '#lib/tanggal.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { user }: { user: { peran: string[] } } = $props();
@@ -128,7 +129,10 @@
 			</div>
 			<div class="pantau-controls border-b border-line p-3">
 				<label class="text-sm font-medium">Tanggal<DateField bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={load} /></label>
-				<label class="text-sm font-medium">Cari kelompok atau muhaffidh<input aria-label="Cari data pantauan" bind:value={query} oninput={() => page = 1} placeholder="Cari..." class="field mt-1.5" /></label>
+				<div class="pantau-search">
+					<span class="pantau-search-label">Cari kelompok atau muhaffidh</span>
+					<SearchField bind:value={query} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok atau muhaffidh..." oninput={() => page = 1} />
+				</div>
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
 				<table class="pantau-input-table w-full text-left text-sm">
@@ -239,7 +243,10 @@
 			</div>
 			<div class="pantau-controls border-b border-line p-3">
 				<label class="text-sm font-medium">Bulan<DateField type="month" bind:value={month} onchange={loadRolling} /></label>
-				<label class="text-sm font-medium">Cari NIS, nama, kelas, kelompok, atau mursyid<input aria-label="Cari data pantauan" bind:value={query} oninput={() => page = 1} placeholder="Cari..." class="field mt-1.5" /></label>
+				<div class="pantau-search">
+					<span class="pantau-search-label">Cari NIS, nama, kelas, kelompok, atau mursyid</span>
+					<SearchField bind:value={query} ariaLabel="Cari santri belum roling" placeholder="Cari NIS, nama, kelas, kelompok, atau mursyid..." oninput={() => page = 1} />
+				</div>
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
 				<table class="pantau-rolling-table w-full min-w-[680px] text-left text-sm">
@@ -284,6 +291,11 @@
 	.approval-count { flex-shrink:0; border-radius:999px; background:#fdf6e7; padding:4px 9px; font-size:10.5px; font-weight:700; color:#8a5a12; }
 	.approval-count.is-empty { background:#effaf2; color:#0a5c2e; }
 	.pantau-controls { display:grid; grid-template-columns:186px minmax(0,1fr); align-items:end; gap:10px; flex:0 0 auto; }
+	.pantau-search { display:flex; flex-direction:column; gap:6px; min-width:0; }
+	.pantau-search-label { font-size:12px; font-weight:650; color:var(--color-ink); }
+	.pantau-search :global(.search-field) { align-self:flex-start; }
+	.pantau-search :global(.search-field.expanded) { width:100%; }
+	.pantau-search :global(.search-field > input) { flex:1 1 auto; }
 	.pantau-table { flex:1 1 auto; min-height:0; overflow:auto; }
 	.pantau-table table { width:100%; }
 	.pantau-table :is(th, td) { min-width:0 !important; }
@@ -304,25 +316,6 @@
 	}
 	@media (max-width:640px) {
 		.pantau-controls { grid-template-columns:1fr; }
-	}
-
-	/* Kolom pencarian selalu terbuka pada layar sentuh tablet dan HP. */
-	@media (max-width:1023px) {
-		.pantau-controls label:has(> input[placeholder*='cari' i]) {
-			font-size: var(--ds-font-label, 12px) !important;
-		}
-
-		.pantau-controls input[placeholder*='cari' i] {
-			width: 100% !important;
-			min-width: 0 !important;
-			height: var(--ds-control-height, 38px) !important;
-			padding: 8px var(--ds-control-padding-x, 12px) !important;
-			background-image: none !important;
-			color: var(--color-ink) !important;
-			font-size: 16px !important;
-			caret-color: auto;
-			cursor: text;
-		}
 	}
 
 	/* Tabel pantau berubah menjadi kartu ringkas di HP. */
