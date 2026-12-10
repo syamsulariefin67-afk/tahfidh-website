@@ -22,6 +22,7 @@
 	let error = $state('');
 	let notice = $state('');
 	let approvalBusy = $state<string | number>('');
+	let hapusRiwayatBusy = $state(false);
 	let pageSize = $state(BARIS_PER_HALAMAN);
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 	const canApprove = $derived(user.peran.some((role) => ['admin', 'super_admin'].includes(role)));
@@ -31,10 +32,17 @@
 	]);
 	const pendingApprovals = $derived(semuaApprovals.filter((row: any) => row.status === 'diajukan'));
 	const decidedApprovals = $derived(semuaApprovals.filter((row: any) => row.status !== 'diajukan').slice(0, 8));
-	const rows = $derived(tab === 'input'
+	/** Urutkan kelompok secara alami: "Kelompok 2" sebelum "Kelompok 10". */
+	function angkaKelompok(item: any) {
+		const cocok = `${item?.nama ?? ''} ${item?.kode ?? ''} ${item?.nama_kelompok ?? ''} ${item?.kode_kelompok ?? ''}`.match(/\d+/);
+		return cocok ? Number(cocok[0]) : Number.MAX_SAFE_INTEGER;
+	}
+	const rows = $derived([...(tab === 'input'
 		? [...(data.kelompok || []).map((item: any) => ({ ...item, status_input: 'Belum lengkap' })), ...(data.lengkap || []).map((item: any) => ({ ...item, status_input: 'Lengkap' }))]
-		: rollingRows);
-	const filtered = $derived(rows.filter((item: any) => `${item.kode} ${item.nama} ${item.nama_muhaffidh} ${item.nama_mursyid} ${item.nis} ${item.kelas} ${item.status_input}`.toLowerCase().includes(query.trim().toLowerCase())));
+		: rollingRows
+	)].sort((a: any, b: any) => angkaKelompok(a) - angkaKelompok(b)
+		|| String(a.nama || '').localeCompare(String(b.nama || ''), 'id')));
+	const filtered = $derived(rows.filter((item: any) => `${item.kode ?? ''} ${item.nama ?? ''} ${item.nama_kelompok ?? ''} ${item.kode_kelompok ?? ''} ${item.nama_muhaffidh ?? ''} ${item.nama_mursyid ?? ''} ${item.nis ?? ''} ${item.kelas ?? ''} ${item.status_input ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())));
 	const pageRows = $derived(filtered.slice((page - 1) * pageSize, page * pageSize));
 	const pageCount = $derived(Math.max(1, Math.ceil(filtered.length / pageSize)));
 	onMount(() => { void load(); });
@@ -82,6 +90,19 @@
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Permintaan edit belum dapat disetujui.';
 		} finally { approvalBusy = ''; }
+	}
+	async function hapusRiwayat() {
+		if (!decidedApprovals.length || hapusRiwayatBusy) return;
+		const setuju = window.confirm('Hapus seluruh riwayat persetujuan edit setoran dan rolling? Permintaan yang masih menunggu atau sedang dalam masa edit tidak ikut terhapus.');
+		if (!setuju) return;
+		hapusRiwayatBusy = true; error = ''; notice = '';
+		try {
+			const hasil = await api('/operasional/permintaan-edit/riwayat', { method: 'DELETE' });
+			notice = `Riwayat persetujuan edit dihapus (${hasil?.setoran || 0} setoran, ${hasil?.roling || 0} rolling).`;
+			await loadApprovals();
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Riwayat persetujuan edit belum dapat dihapus.';
+		} finally { hapusRiwayatBusy = false; }
 	}
 	async function tolak(row: any) {
 		const catatan = window.prompt(`Alasan menolak edit ${formatTanggal(row.tanggal)}?`, '');
@@ -136,18 +157,19 @@
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
 				<table class="pantau-input-table w-full text-left text-sm">
-					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-3 py-2">Kelompok</th><th class="px-3 py-2">Muhaffidh</th><th class="px-3 py-2">Santri</th><th class="px-3 py-2">Progres</th><th class="px-3 py-2">Status</th></tr></thead>
+					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-3 py-2">Kelompok</th><th class="px-3 py-2">Muhaffidh</th><th class="is-num px-3 py-2">Santri</th><th class="is-num px-3 py-2">Sudah</th><th class="is-num px-3 py-2">Belum</th><th class="px-3 py-2">Status</th></tr></thead>
 					<tbody class="divide-y divide-line">
 						{#each pageRows as row}
 							<tr>
 								<td data-label="Kelompok"><span class="block font-medium text-ink">{row.nama || row.kode}</span></td>
 								<td class="is-left" data-label="Muhaffidh">{row.nama_muhaffidh || '—'}</td>
-								<td data-label="Santri">{row.jumlah}</td>
-								<td data-label="Progres"><span class="block text-emerald-700">{row.terisi} sudah</span><span class="block text-amber-700">{row.belum} belum</span></td>
+								<td class="is-num" data-label="Santri">{row.jumlah}</td>
+								<td class="is-num is-done" data-label="Sudah">{row.terisi}</td>
+								<td class="is-num is-pending" data-label="Belum">{row.belum}</td>
 								<td data-label="Status"><StatusBadge value={row.status_input} /></td>
 							</tr>
 						{:else}
-							<tr><td colspan="5" class="p-8 text-center text-muted">{loading ? 'Memuat pantauan…' : 'Tidak ada kelompok untuk tanggal ini.'}</td></tr>
+							<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat pantauan…' : 'Tidak ada kelompok untuk tanggal ini.'}</td></tr>
 						{/each}
 					</tbody>
 				</table>
@@ -209,7 +231,12 @@
 
 					{#if decidedApprovals.length}
 						<div class="border-t border-line">
-							<p class="px-4 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted">Riwayat terbaru</p>
+							<div class="approval-history-head">
+								<p class="text-xs font-semibold uppercase tracking-wide text-muted">Riwayat terbaru</p>
+								<button type="button" class="approval-clear" onclick={hapusRiwayat} disabled={hapusRiwayatBusy}>
+									{hapusRiwayatBusy ? 'Menghapus…' : 'Hapus riwayat'}
+								</button>
+							</div>
 							<table class="approval-table w-full text-left text-sm">
 								<colgroup><col /><col style="width:130px" /><col style="width:100px" /></colgroup>
 								<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-2">Kelompok / Pemohon</th><th class="px-4 py-2">Tanggal</th><th class="px-4 py-2">Status</th></tr></thead>
@@ -249,11 +276,14 @@
 				</div>
 			</div>
 			<div class="pantau-table" use:paginasiDinamis={{ onSize: (n: number) => { pageSize = n; if (page > pageCount) page = pageCount; }, data: filtered.length }}>
-				<table class="pantau-rolling-table w-full min-w-[680px] text-left text-sm">
+				<table class="pantau-rolling-table w-full min-w-[640px] text-left text-sm">
+					<colgroup>
+						<col /><col /><col /><col /><col /><col />
+					</colgroup>
 					<thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">NIS</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Kelompok</th><th class="px-4 py-3">Mursyid</th><th class="px-4 py-3">Status roling</th></tr></thead>
 					<tbody class="divide-y divide-line">
 						{#each pageRows as row}
-							<tr><td data-label="NIS">{row.nis}</td><td data-label="Nama"><span class="block font-medium text-ink">{row.nama}</span></td><td data-label="Kelas">{row.kelas || '—'}</td><td data-label="Kelompok">{row.kode_kelompok || '—'}</td><td class="is-left" data-label="Mursyid">{row.nama_mursyid || '—'}</td><td data-label="Status roling"><StatusBadge value="Belum roling" /></td></tr>
+							<tr><td data-label="NIS">{row.nis}</td><td data-label="Nama"><span class="block font-medium text-ink">{row.nama}</span></td><td data-label="Kelas">{row.kelas || '—'}</td><td data-label="Kelompok">{row.nama_kelompok || row.kode_kelompok || '—'}</td><td class="is-left" data-label="Mursyid">{row.nama_mursyid || '—'}</td><td data-label="Status roling"><StatusBadge value="Belum roling" /></td></tr>
 						{:else}
 							<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat pantauan…' : 'Semua santri sudah roling pada bulan ini.'}</td></tr>
 						{/each}
@@ -301,7 +331,45 @@
 	.pantau-table :is(th, td) { min-width:0 !important; }
 	.pantau-table :is(th, td):nth-child(2) { width:auto !important; min-width:0 !important; }
 	.pantau-table td.is-left { text-align:left !important; }
-	.approval-scroll { flex:1 1 auto; min-height:0; overflow:auto; }
+	.pantau-rolling-table { table-layout:fixed; }
+	.pantau-rolling-table col:nth-child(1) { width:118px; }
+	.pantau-rolling-table col:nth-child(3) { width:64px; }
+	.pantau-rolling-table col:nth-child(4) { width:118px; }
+	.pantau-rolling-table col:nth-child(5) { width:160px; }
+	.pantau-rolling-table col:nth-child(6) { width:128px; }
+	.pantau-rolling-table :is(th, td) { padding-left:16px !important; padding-right:16px !important; }
+	.pantau-table .pantau-rolling-table tbody tr { height:auto !important; }
+	.pantau-table .pantau-rolling-table tbody td { height:auto !important; white-space:normal !important; }
+	.pantau-rolling-table thead th:nth-child(2),
+	.pantau-rolling-table thead th:nth-child(5) { text-align:left !important; }
+	.pantau-input-table td.is-done { color:#15803d; font-weight:600; }
+	.pantau-input-table td.is-pending { color:#b45309; font-weight:600; }
+	.approval-scroll { flex:1 1 auto; min-height:0; max-height:620px; overflow:auto; }
+	.approval-history-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 16px 4px; }
+	.approval-clear {
+		height:auto !important;
+		min-height:0 !important;
+		padding:3px 9px !important;
+		border:1px solid #f0c9c9 !important;
+		border-radius:6px !important;
+		background:#fff6f6 !important;
+		color:#a12222 !important;
+		font-size:10.5px !important;
+		font-weight:650 !important;
+		line-height:1.4 !important;
+	}
+	.approval-clear:hover:not(:disabled) { border-color:#d98a8a !important; background:#fdecec !important; }
+	.approval-clear:disabled { opacity:.55; }
+	@media (min-width:768px) {
+		.pantau-input-table :is(th, td).is-num { padding-right:16px !important; text-align:right !important; }
+	}
+	@media (min-width:1024px) {
+		.pantau-rolling-table col:nth-child(1) { width:130px; }
+		.pantau-rolling-table col:nth-child(3) { width:76px; }
+		.pantau-rolling-table col:nth-child(4) { width:132px; }
+		.pantau-rolling-table col:nth-child(5) { width:230px; }
+		.pantau-rolling-table col:nth-child(6) { width:134px; }
+	}
 	.approval-table { table-layout:fixed; }
 	.approval-table :is(th, td) { overflow-wrap:anywhere; white-space:normal; }
 	.approval-actions { display:grid; gap:4px; }
@@ -386,14 +454,15 @@
 				'kelompok kelompok'
 				'muhaffidh muhaffidh'
 				'santri status'
-				'progres progres';
+				'sudah belum';
 			gap: 8px 12px;
 		}
 		.pantau-input-table tbody td:nth-child(1) { grid-area: kelompok; }
 		.pantau-input-table tbody td:nth-child(2) { grid-area: muhaffidh; }
 		.pantau-input-table tbody td:nth-child(3) { grid-area: santri; }
-		.pantau-input-table tbody td:nth-child(4) { grid-area: progres; }
-		.pantau-input-table tbody td:nth-child(5) { grid-area: status; align-items: flex-end; text-align: right !important; }
+		.pantau-input-table tbody td:nth-child(4) { grid-area: sudah; }
+		.pantau-input-table tbody td:nth-child(5) { grid-area: belum; }
+		.pantau-input-table tbody td:nth-child(6) { grid-area: status; align-items: flex-end; text-align: right !important; }
 
 		.pantau-rolling-table tbody tr {
 			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

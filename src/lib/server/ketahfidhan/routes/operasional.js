@@ -650,6 +650,24 @@ function daftarPermintaanEdit(tabel, req, res) {
 
 operasionalRouter.get('/permintaan-edit', asyncHandler((req, res) => daftarPermintaanEdit('permintaan_edit_setoran', req, res)));
 
+/** Hapus riwayat persetujuan edit yang sudah diputuskan; yang menunggu tetap disimpan. */
+operasionalRouter.delete('/permintaan-edit/riwayat', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  // Permintaan yang sedang menunggu atau sedang dalam masa edit satu jam tidak ikut dihapus.
+  const batasAktif = new Date(Date.now() - IZIN_EDIT_MENIT * 60_000).toISOString();
+  const syarat = `status <> 'diajukan'
+    AND NOT (status = 'disetujui' AND selesai_at IS NULL AND dibuka_at IS NOT NULL AND dibuka_at >= ?)`;
+  const setoran = run(`DELETE FROM permintaan_edit_setoran WHERE ${syarat}`, [batasAktif]).changes;
+  const roling = run(`DELETE FROM permintaan_edit_roling WHERE ${syarat}`, [batasAktif]).changes;
+  log({
+    tabel: 'permintaan_edit_setoran',
+    ref_id: 'riwayat',
+    aksi: 'hapus_riwayat',
+    detail: { setoran, roling },
+    oleh: req.user.username
+  });
+  return sukses(res, { setoran, roling }, 'Riwayat persetujuan edit dihapus.');
+}));
+
 operasionalRouter.post('/permintaan-edit', peran('muhaffidh'), asyncHandler((req, res) => {
   const b = body(req);
   const tanggal = String(b.tanggal || '').trim();
@@ -1234,7 +1252,7 @@ operasionalRouter.get('/pantau/roling', asyncHandler((req, res) => {
   const bulan = req.query.bulan || new Date().toISOString().slice(0, 7);
   const dari = `${bulan}-01`, sampai = `${bulan}-31`;
   return sukses(res, (all(
-    `SELECT s.nis, s.nama, s.kelas, k.kode AS kode_kelompok, o.nama AS nama_mursyid,
+    `SELECT s.nis, s.nama, s.kelas, k.nama AS nama_kelompok, k.kode AS kode_kelompok, o.nama AS nama_mursyid,
             (SELECT COUNT(*) FROM roling r WHERE r.nis = s.nis AND r.tanggal BETWEEN ? AND ?) AS jumlah_roling
        FROM santri s LEFT JOIN kelompok k ON k.id = s.kelompok_id LEFT JOIN orang o ON o.id = k.mursyid_id
       WHERE s.status = 'Aktif' AND s.terhapus = 0 ORDER BY s.nis`, [dari, sampai]
