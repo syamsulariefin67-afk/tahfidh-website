@@ -18,6 +18,7 @@
 	}: Props = $props();
 
 	let expanded = $state(Boolean(value));
+	let wrapper = $state<HTMLDivElement | null>(null);
 
 	function clearSearch() {
 		if (!value) return;
@@ -42,9 +43,21 @@
 			expanded = false;
 		}
 	}
+
+	/**
+	 * Kembalikan ke ikon saja saat kolom kosong ditinggalkan. Jika masih ada
+	 * teks/filter aktif, kolom tetap terbuka agar pengguna tahu data disaring.
+	 * Fokus yang berpindah ke tombol ikon tidak menutup kolom lebih dulu supaya
+	 * klik pada ikon tetap menjalankan aksi hapus + tutup.
+	 */
+	function blur(event: FocusEvent) {
+		const next = event.relatedTarget as Node | null;
+		if (next && wrapper?.contains(next)) return;
+		if (!value.trim()) expanded = false;
+	}
 </script>
 
-<div class={`search-field ${expanded ? 'expanded' : ''} ${className}`}>
+<div bind:this={wrapper} class={`search-field ${expanded ? 'expanded' : ''} ${className}`}>
 	<button
 		type="button"
 		class="search-field-trigger"
@@ -65,6 +78,7 @@
 			aria-label={ariaLabel}
 			oninput={oninput}
 			onkeydown={keydown}
+			onblur={blur}
 		/>
 	{/if}
 </div>
