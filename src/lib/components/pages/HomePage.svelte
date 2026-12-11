@@ -31,18 +31,22 @@
 		.filter((item) => aktif(item.id) && ringkasanMenu[item.id])
 		.map((item) => ({ name: item.name, description: ringkasanMenu[item.id], href: item.href, icon: item.icon })));
 	const bisaKoreksi = $derived(aktif('koreksi'));
+	// Dua peran mudir belum punya menu sendiri; untuk sementara Beranda tetap
+	// menampilkan ringkasan agar dashboard tidak kosong.
+	const peranMudir = $derived(user.peran.some((role: string) => ['mudir_aam', 'mudir_ketahfidhan'].includes(role)));
+	const tampilRingkasan = (idMenu: string) => peranMudir || aktif(idMenu);
 
 	async function muat() {
 		try {
 			// Hanya ambil data yang menunjang kartu ringkasan yang boleh dilihat peran ini.
-			const perluHitung = aktif('setoran') || aktif('roling');
+			const perluHitung = tampilRingkasan('setoran') || tampilRingkasan('roling');
 			const [diagnosis, years, students, groups, people, periods] = await Promise.all([
 				perluHitung ? api('/master/diagnosa') : Promise.resolve({ tabel: [] }),
-				aktif('tahun') ? api('/master/tahun') : Promise.resolve([]),
-				aktif('santri') ? api('/santri') : Promise.resolve([]),
-				aktif('kelompok') ? api('/master/kelompok') : Promise.resolve([]),
-				aktif('pengguna') ? api('/orang') : Promise.resolve([]),
-				aktif('tahun') ? api('/periode') : Promise.resolve([])
+				tampilRingkasan('tahun') ? api('/master/tahun') : Promise.resolve([]),
+				tampilRingkasan('santri') ? api('/santri') : Promise.resolve([]),
+				tampilRingkasan('kelompok') ? api('/master/kelompok') : Promise.resolve([]),
+				tampilRingkasan('pengguna') ? api('/orang') : Promise.resolve([]),
+				tampilRingkasan('tahun') ? api('/periode') : Promise.resolve([])
 			]);
 			const counts = Object.fromEntries(diagnosis.tabel.map((table: any) => [table.tabel, table.jumlah]));
 			if (canApprove && bisaKoreksi) {
@@ -75,19 +79,19 @@
 	onMount(() => { void muat(); });
 
 	const cards = $derived(summary ? [
-		...(aktif('santri') ? [
+		...(tampilRingkasan('santri') ? [
 			{ label: 'Santri aktif', value: summary.activeStudents, icon: '◎' },
 			{ label: 'Total santri', value: summary.students, icon: '◍' },
 			{ label: 'Belum berkelompok', value: summary.unassigned, icon: '⌂' }
 		] : []),
-		...(aktif('kelompok') ? [{ label: 'Kelompok', value: summary.groups, icon: '▦' }] : []),
-		...(aktif('pengguna') ? [
+		...(tampilRingkasan('kelompok') ? [{ label: 'Kelompok', value: summary.groups, icon: '▦' }] : []),
+		...(tampilRingkasan('pengguna') ? [
 			{ label: 'Asatidz', value: summary.teachers, icon: '✎' },
 			{ label: 'Staf BMTK', value: summary.staff, icon: '☰' }
 		] : []),
-		...(aktif('setoran') ? [{ label: 'Setoran tercatat', value: summary.setoran, icon: '✓' }] : []),
-		...(aktif('roling') ? [{ label: 'Roling', value: summary.roling, icon: '↗' }] : []),
-		...(aktif('tahun') ? [{ label: 'Mid / periode', value: summary.periods, icon: '▤' }] : [])
+		...(tampilRingkasan('setoran') ? [{ label: 'Setoran tercatat', value: summary.setoran, icon: '✓' }] : []),
+		...(tampilRingkasan('roling') ? [{ label: 'Roling', value: summary.roling, icon: '↗' }] : []),
+		...(tampilRingkasan('tahun') ? [{ label: 'Mid / periode', value: summary.periods, icon: '▤' }] : [])
 	] : []);
 </script>
 
@@ -99,7 +103,7 @@
 			<p class="mt-1 max-w-2xl text-sm leading-6 text-muted">Satu sumber data dari setoran harian, roling, UHQ, sampai Raport Ketahfidhan.</p>
 			<div class="mt-3 flex flex-wrap gap-2">{#each user.peran as role}<span class="rounded-full bg-cream px-2.5 py-1 text-[11px] text-muted">{role.replaceAll('_', ' ')}</span>{/each}</div>
 		</div>
-		{#if aktif('tahun')}
+		{#if tampilRingkasan('tahun')}
 			<div class="greeting-year text-right">
 				<p class="text-[11px] uppercase tracking-wide text-muted">Tahun ajaran</p>
 				<p class="mt-1 text-lg font-bold text-ink">{summary?.year?.nama || 'Belum ada'}</p>
@@ -148,17 +152,19 @@
 	</section>
 {/if}
 
-<section class="home-card">
-	<h3>Akses cepat</h3>
-	<div class="shortcuts">
-		{#each visibleShortcuts as item}
-			<a href={item.href} class="shortcut">
-				<span class="shortcut-icon">{item.icon}</span>
-				<span class="shortcut-copy"><strong>{item.name}</strong><small>{item.description}</small></span>
-			</a>
-		{/each}
-	</div>
-</section>
+{#if visibleShortcuts.length}
+	<section class="home-card">
+		<h3>Akses cepat</h3>
+		<div class="shortcuts">
+			{#each visibleShortcuts as item}
+				<a href={item.href} class="shortcut">
+					<span class="shortcut-icon">{item.icon}</span>
+					<span class="shortcut-copy"><strong>{item.name}</strong><small>{item.description}</small></span>
+				</a>
+			{/each}
+		</div>
+	</section>
+{/if}
 
 <section class="home-card">
 	<h3>Tentang aplikasi</h3>
