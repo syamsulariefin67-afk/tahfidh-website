@@ -21,11 +21,11 @@ export async function wajibLogin(req, res, next) {
   } catch (e) { next(e); }
 }
 
-/** Batasi aksi menurut peran. */
+/** Batasi aksi menurut peran. Super Admin selalu lolos. */
 export function peran(...kode) {
   return (req, res, next) => {
     if (!req.user) return gagal(res, 401, 'Belum login.');
-    if (kode.length && !kode.some((k) => req.user.peran.includes(k))) {
+    if (kode.length && !req.user.peran.includes('super_admin') && !kode.some((k) => req.user.peran.includes(k))) {
       return gagal(res, 403, `Aksi ini memerlukan peran: ${kode.join(', ')}.`);
     }
     next();

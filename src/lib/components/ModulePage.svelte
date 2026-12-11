@@ -10,6 +10,7 @@
 	import SoonPage from '#lib/components/pages/SoonPage.svelte';
 	import PantauPage from '#lib/components/pages/PantauPage.svelte';
 	import KoreksiInputPage from '#lib/components/pages/KoreksiInputPage.svelte';
+	import HakAksesPage from '#lib/components/pages/HakAksesPage.svelte';
 	let { module, user } = $props();
 
 	// Menu di luar alur validasi Login → Koreksi Input dinonaktifkan sementara.
@@ -47,6 +48,8 @@
 	<PantauPage {user} />
 {:else if module === 'koreksi'}
 	<KoreksiInputPage {user} />
+{:else if module === 'hak-akses'}
+	<HakAksesPage />
 {:else if module === 'roling'}
 	<RolingPage {user} />
 {:else if module === 'rekap'}

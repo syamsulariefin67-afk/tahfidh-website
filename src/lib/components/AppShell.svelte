@@ -3,8 +3,9 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { MENU_GROUPS, idMenuBawaan } from '#lib/menu-akses.js';
 
-	let { user, children }: { user: { id: number; nama: string; username: string; foto_versi?: string | null; peran: string[] }; children: () => unknown } = $props();
+	let { user, children }: { user: { id: number; nama: string; username: string; foto_versi?: string | null; peran: string[]; menu_akses?: string[] }; children: () => unknown } = $props();
 	let sidebarOpen = $state(false);
 	// Halaman pertama setelah login tampil dengan sidebar tersembunyi.
 	let sidebarCollapsed = $state(true);
@@ -15,71 +16,10 @@
 	let openGroups = $state<string[]>(['Utama']);
 	let previousPath = $state('');
 
-	const groups = [
-		{ title: 'Utama', items: [{ id: 'beranda', name: 'Beranda', href: '/app/beranda', icon: '⌂', roles: [] }] },
-		{
-			title: 'Data Master',
-			items: [
-				{ id: 'pengguna', name: 'Pengguna', href: '/app/pengguna', icon: '◍', roles: [] },
-				{ id: 'santri', name: 'Santri', href: '/app/santri', icon: '◎', roles: ['admin', 'sekretaris', 'operator', 'super_admin'] },
-				{ id: 'kelompok', name: "Kelompok Tasmi'", href: '/app/kelompok', icon: '▦', roles: ['admin', 'super_admin'] }
-			]
-		},
-		{
-			title: 'Kegiatan',
-			items: [
-				{ id: 'setoran', name: 'Setoran Harian', href: '/app/setoran', icon: '✎', roles: ['muhaffidh', 'operator', 'sekretaris', 'admin', 'super_admin'] },
-				{ id: 'roling', name: 'Roling Mursyid', href: '/app/roling', icon: '↗', roles: ['mursyid', 'admin', 'super_admin'] },
-				{ id: 'pantau', name: 'Pantau Input', href: '/app/pantau', icon: '◷', roles: ['admin', 'sekretaris', 'super_admin'] },
-				{ id: 'rekap', name: 'Rekap BMTK', href: '/app/rekap', icon: '◉', roles: [] },
-				{ id: 'alihkan', name: 'Alihkan', href: '/app/alihkan', icon: '⇄', roles: ['admin', 'sekretaris', 'operator', 'super_admin'] }
-			]
-		},
-		{
-			title: 'Pengaturan',
-			items: [
-				{ id: 'pengaturan', name: 'Pengaturan', href: '/app/pengaturan', icon: '⚑', roles: ['admin', 'super_admin'] },
-				{ id: 'akun', name: 'Akun Saya', href: '/app/akun', icon: '☺', roles: [] },
-				{ id: 'tahun', name: 'Periode & Kalender', href: '/app/tahun', icon: '▤', roles: ['admin', 'sekretaris', 'super_admin'] },
-				{ id: 'tutup-mid', name: 'Tutup Mid', href: '/app/tutup-mid', icon: '▣', roles: ['muhaffidh', 'admin', 'super_admin'] },
-				{ id: 'koreksi', name: 'Koreksi Input', href: '/app/koreksi', icon: '⇄', roles: ['admin', 'super_admin', 'sekretaris'] },
-				{ id: 'diagnosa', name: 'Diagnosa', href: '/app/diagnosa', icon: '⌕', roles: ['admin', 'super_admin'] }
-			]
-		},
-		{
-			title: 'UHQ',
-			items: [
-				{ id: 'uhq', name: 'UHQ', href: '/app/uhq', icon: '❖', roles: ['sekretaris', 'operator', 'admin', 'super_admin'] },
-				{ id: 'uhq-nonformal', name: 'UHQ Non-Formal', href: '/app/uhq-nonformal', icon: '❖', roles: ['sekretaris', 'admin', 'super_admin'] },
-				{ id: 'target-uhq', name: 'Target UHQ', href: '/app/target-uhq', icon: '✓', roles: ['sekretaris', 'admin', 'super_admin'] },
-				{ id: 'hasil-uhq', name: 'Hasil UHQ', href: '/app/hasil-uhq', icon: '▣', roles: ['sekretaris', 'admin', 'super_admin'] }
-			]
-		},
-		{
-			title: 'Raport Ketahfidhan',
-			items: [
-				{ id: 'rubrik', name: 'Rubrik Mid', href: '/app/rubrik', icon: '☑', roles: ['muhaffidh', 'admin', 'sekretaris', 'super_admin'] },
-				{ id: 'target', name: 'Target Santri', href: '/app/target', icon: '✓', roles: ['admin', 'sekretaris', 'super_admin'] },
-				{ id: 'hasil', name: 'Hasil Periode', href: '/app/hasil', icon: '▣', roles: ['admin', 'sekretaris', 'super_admin', 'mudir'] },
-				{ id: 'raport', name: 'Raport Ketahfidhan', href: '/app/raport', icon: '▤', roles: ['admin', 'sekretaris', 'super_admin', 'mudir'] },
-				{ id: 'evaluasi', name: 'Evaluasi', href: '/app/evaluasi', icon: '∿', roles: [] }
-			]
-		}
-	];
-
-	const can = (roles: string[]) => !roles.length || roles.some((role) => user.peran.includes(role) || (role === 'mudir' && user.peran.some((item) => item.startsWith('mudir'))));
-	// Menu yang belum aktif tetap disimpan kodenya. Hanya super admin yang
-	// dapat melihat pratinjaunya; pengguna lain tidak melihat menu ini sama sekali.
-	const segeraIds = new Set([
-		'tutup-mid', 'diagnosa', 'uhq', 'uhq-nonformal', 'target-uhq', 'hasil-uhq',
-		'rubrik', 'target', 'hasil', 'raport', 'evaluasi'
-	]);
-	const isSuperAdmin = $derived(user.peran.includes('super_admin'));
-	const visibleGroups = $derived(groups
-		.map((group) => ({
-			...group,
-			items: group.items.filter((item) => can(item.roles) && (isSuperAdmin || !segeraIds.has(item.id)))
-		}))
+	// Daftar menu bawaan bila halaman tidak mengirim menu_akses (mis. pratinjau).
+	const menuAkses = $derived(new Set(user.menu_akses ?? idMenuBawaan(user.peran)));
+	const visibleGroups = $derived(MENU_GROUPS
+		.map((group) => ({ ...group, items: group.items.filter((item) => menuAkses.has(item.id)) }))
 		.filter((group) => group.items.length));
 	const initials = $derived((user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
 	const fotoUrl = $derived(user.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(user.foto_versi)}` : '');
@@ -89,7 +29,7 @@
 		const pathname = page.url.pathname;
 		if (pathname === previousPath) return;
 		previousPath = pathname;
-		const activeGroup = groups.find((group) => group.items.some((item) => item.href === pathname))?.title;
+		const activeGroup = MENU_GROUPS.find((group) => group.items.some((item) => item.href === pathname))?.title;
 		if (activeGroup && !openGroups.includes(activeGroup)) openGroups = [...openGroups, activeGroup];
 	});
 
@@ -201,7 +141,7 @@
 						{#if openGroups.includes(group.title)}
 							<div>
 								{#each group.items as item}
-									<a href={item.href} aria-current={page.url.pathname === item.href ? 'page' : undefined} onclick={() => (sidebarOpen = false)} class={`nav-item ${page.url.pathname === item.href ? 'aktif' : ''} ${segeraIds.has(item.id) ? 'segera' : ''}`}>
+									<a href={item.href} aria-current={page.url.pathname === item.href ? 'page' : undefined} onclick={() => (sidebarOpen = false)} class={`nav-item ${page.url.pathname === item.href ? 'aktif' : ''} ${item.segera ? 'segera' : ''}`}>
 										<span class="nav-icon">{item.icon}</span>
 										<span class="nav-label">{item.name}</span>
 									</a>
@@ -353,6 +293,15 @@
 	@media (max-width:1023px) {
 		.halaman[data-halaman='pengaturan'] { display:block; overflow:auto; scrollbar-gutter:stable; }
 		.halaman[data-halaman='pengaturan'] > :global(.pengaturan-layout) { display:block; }
+	}
+	/* Hak Akses: kartu matriks mengisi tepat satu layar; area matriks menggulir sendiri. */
+	.halaman[data-halaman='hak-akses'] { display:flex; flex-direction:column; min-height:0; overflow:hidden; scrollbar-gutter:auto; }
+	.halaman[data-halaman='hak-akses'] > :global(:not(.hak-layout)) { flex:0 0 auto; }
+	.halaman[data-halaman='hak-akses'] > :global(.hak-layout) { flex:1 1 auto; min-height:0; }
+	@media (max-width:1023px) {
+		.halaman[data-halaman='hak-akses'] { display:block; overflow:auto; scrollbar-gutter:stable; }
+		.halaman[data-halaman='hak-akses'] > :global(.hak-layout) { display:block; }
+		.halaman[data-halaman='hak-akses'] :global(.hak-card) { min-height:420px; }
 	}
 	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
 	:global(html[data-tema='gelap']) .shell::before {

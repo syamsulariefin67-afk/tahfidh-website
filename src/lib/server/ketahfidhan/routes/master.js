@@ -10,6 +10,8 @@ import { siapkanPeriodeTahun } from './periode.js';
 import { galatTanggalTahunAjaran, tahunAktif, tahunDipakai, pastikanTahun } from '../lib/tahun.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { MENU_KONFIGURASI, PERAN_MATRIKS } from '#lib/menu-akses.js';
+import { nilaiAksesMenu } from '../lib/akses-menu.js';
 
 export const masterRouter = Router();
 
@@ -680,6 +682,32 @@ masterRouter.put('/pengaturan/:kunci', peran('admin', 'super_admin'), asyncHandl
   setPengaturan(req.params.kunci, body(req));
   log({ tabel: 'pengaturan', ref_id: req.params.kunci, aksi: 'ubah', oleh: req.user.username });
   return sukses(res, getPengaturan(req.params.kunci), 'Pengaturan disimpan.');
+}));
+
+// ---------------- Hak akses menu ----------------
+// Konfigurasi disimpan pada pengaturan "akses_menu" sebagai peta menuId → peran[].
+masterRouter.get('/akses-menu', peran('super_admin'), asyncHandler((req, res) => {
+  return sukses(res, nilaiAksesMenu());
+}));
+masterRouter.put('/akses-menu', peran('super_admin'), asyncHandler((req, res) => {
+  const masukan = body(req)?.akses ?? body(req);
+  if (!masukan || typeof masukan !== 'object' || Array.isArray(masukan)) {
+    return gagal(res, 400, 'Format hak akses menu tidak valid.');
+  }
+  const dikenal = new Set(MENU_KONFIGURASI.map((menu) => menu.id));
+  const hasil = {};
+  for (const [id, daftar] of Object.entries(masukan)) {
+    if (!dikenal.has(id)) return gagal(res, 400, `Menu tidak dikenal: ${id}.`);
+    if (!Array.isArray(daftar)) return gagal(res, 400, `Daftar peran menu ${id} tidak valid.`);
+    if (daftar.some((kode) => !PERAN_MATRIKS.includes(kode))) {
+      return gagal(res, 400, `Ada peran yang tidak dikenal pada menu ${id}.`);
+    }
+    // Normalisasi: urutan tetap, tanpa duplikat.
+    hasil[id] = PERAN_MATRIKS.filter((kode) => daftar.includes(kode));
+  }
+  setPengaturan('akses_menu', hasil);
+  log({ tabel: 'pengaturan', ref_id: 'akses_menu', aksi: 'ubah', oleh: req.user.username });
+  return sukses(res, nilaiAksesMenu(), 'Hak akses menu disimpan.');
 }));
 
 /** Kosongkan seluruh data dari dalam aplikasi (dipakai tombol "Kosongkan"). */
