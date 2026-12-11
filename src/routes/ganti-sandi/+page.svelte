@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { perbaruiSandiDiingat } from '#lib/ingat-akun.js';
 	import type { PageProps } from './$types';
 	// Pakai gaya kartu yang sama dengan halaman login.
 	import '../login/login.css';
@@ -29,6 +30,7 @@
 		loading = true;
 		try {
 			await api('/auth/ganti-sandi', { method: 'POST', body: { sandi_lama: current, sandi_baru: next } });
+			perbaruiSandiDiingat(data.username, next);
 			await goto('/app/beranda');
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Sandi belum dapat disimpan.';

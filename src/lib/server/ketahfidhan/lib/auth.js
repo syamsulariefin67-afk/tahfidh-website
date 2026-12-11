@@ -1,6 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { all, get, run, now } from '../db/index.js';
-import { MASA_SESSI_MS, MASA_SESSI_INGAT_MS } from './konstanta.js';
+import { MASA_SESSI_MS } from './konstanta.js';
 
 const SANDI_AWAL = 'password123';
 const MIN_PANJANG = 8;
@@ -36,10 +36,9 @@ export function sandiAwalHash() {
 
 export { SANDI_AWAL };
 
-export function buatSessi(akunId, ingatSaya = false, peranAktif = null) {
+export function buatSessi(akunId, peranAktif = null) {
   const token = randomBytes(32).toString('hex');
-  const masa = ingatSaya ? MASA_SESSI_INGAT_MS : MASA_SESSI_MS;
-  const expires = new Date(Date.now() + masa).toISOString();
+  const expires = new Date(Date.now() + MASA_SESSI_MS).toISOString();
   run('INSERT INTO sessi (token, akun_id, peran_aktif, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [token, akunId, peranAktif, expires, now()]);
   return { token, expires };
 }

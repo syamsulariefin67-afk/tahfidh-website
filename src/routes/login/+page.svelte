@@ -2,21 +2,36 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { bacaAkunDiingat, hapusAkunDiingat, simpanAkunDiingat } from '#lib/ingat-akun.js';
 	import './login.css';
 	let username = $state('');
 	let password = $state('');
-	let ingat = $state(true);
+	let ingat = $state(false);
 	let lihat = $state(false);
 	let info = $state('');
 	let err = $state('');
 	let loading = $state(false);
 	let temaLogo = $state<'terang' | 'gelap'>('terang');
 
+	// "Ingat saya" menyimpan akun di perangkat ini agar kolom username dan
+	// sandi terisi otomatis. Login tetap hanya terjadi saat tombol Masuk ditekan.
+	function ubahIngat(event: Event) {
+		// Saat pilihan dilepas, akun yang tersimpan langsung dilupakan.
+		ingat = (event.currentTarget as HTMLInputElement).checked;
+		if (!ingat) hapusAkunDiingat();
+	}
+
 	onMount(() => {
 		try {
 			temaLogo = localStorage.getItem('ktf-tema') === 'gelap' ? 'gelap' : 'terang';
 		} catch {
 			temaLogo = 'terang';
+		}
+		const tersimpan = bacaAkunDiingat();
+		if (tersimpan) {
+			username = tersimpan.username;
+			password = tersimpan.password;
+			ingat = true;
 		}
 	});
 
@@ -28,8 +43,10 @@
 		try {
 			const data = await api('/auth/login', {
 				method: 'POST',
-				body: { username: username.trim(), password, ingat_saya: ingat }
+				body: { username: username.trim(), password }
 			});
+			if (ingat) simpanAkunDiingat(username, password);
+			else hapusAkunDiingat();
 			await goto(data.user.must_change_password ? '/ganti-sandi' : '/app/beranda');
 		} catch (error) {
 			err = error instanceof Error ? error.message : 'Tidak dapat masuk.';
@@ -112,8 +129,8 @@
 				</div>
 
 				<div class="login-options">
-					<label class="remember-option">
-						<input type="checkbox" bind:checked={ingat} /><span>Ingat saya</span>
+					<label class="remember-option" title="Username dan sandi disimpan di perangkat ini agar terisi otomatis">
+						<input type="checkbox" checked={ingat} onchange={ubahIngat} /><span>Ingat saya</span>
 					</label>
 					<button
 						type="button"

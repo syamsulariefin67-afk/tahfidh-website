@@ -14,18 +14,17 @@ export const authRouter = Router();
 const COOKIE = COOKIE_SESSI;
 const BATAS_GAGAL = BATAS_GAGAL_LOGIN;
 
-function setCookie(res, token, expires, ingatSaya = false) {
+function setCookie(res, token) {
   res.cookie(COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    ...(ingatSaya ? { expires: new Date(expires) } : {}),
     path: '/',
   });
 }
 
 authRouter.post('/login', asyncHandler((req, res) => {
-  const { username, password, ingat_saya } = body(req);
+  const { username, password } = body(req);
   const kunci = String(username || '').trim();
   let akun = get(
     `SELECT a.*, o.nama, o.email, o.status AS orang_status FROM akun a
@@ -53,8 +52,8 @@ authRouter.post('/login', asyncHandler((req, res) => {
   run('UPDATE akun SET failed_attempts = 0, last_login = ?, updated_at = ? WHERE id = ?', [now(), now(), akun.id]);
   const daftarPeran = semuaPeran(akun.id);
   const peranAwal = daftarPeran[0] || null;
-  const { token, expires } = buatSessi(akun.id, !!ingat_saya, peranAwal);
-  setCookie(res, token, expires, !!ingat_saya);
+  const { token } = buatSessi(akun.id, peranAwal);
+  setCookie(res, token);
   return sukses(res, {
     user: {
       id: akun.id, orang_id: akun.orang_id, username: akun.username,
