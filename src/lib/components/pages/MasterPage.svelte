@@ -33,6 +33,9 @@
 	let students = $state<any[]>([]);
 	let groupDialog = $state<any>(null);
 	let regionName = $state('');
+	let regionEdit = $state('');
+	let regionEditNama = $state('');
+	let sesiBerubah = $state(false);
 	let transfers = $state<any[]>([]);
 	let selectedMentor = $state('');
 	let groupSearch = $state('');
@@ -68,6 +71,11 @@
 	];
 	const peranAkun = $derived((profile.peran || []).map((kode: string) => roleOptions.find((role) => role.value === kode)?.label || kode).join(', '));
 	const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+	const hariSingkat = ['Ahd', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+	const sesiPilihan = [['pagi', 'Pagi', '☀'], ['sore', 'Sore', '◒'], ['malam', 'Malam', '☾']];
+	const bolehKelolaWilayah = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
+	const totalSesiAktif = $derived.by(() => Object.values(sesiConfig?.per_hari || {}).reduce((total: number, daftar: any) => total + (Array.isArray(daftar) ? daftar.length : 0), 0));
+	const hariTerpakai = $derived.by(() => Object.values(sesiConfig?.per_hari || {}).filter((daftar: any) => Array.isArray(daftar) && daftar.length).length);
 	const titles: Record<string, string> = { asatidz: 'Asatidz', staf: 'Staf BMTK', santri: 'Santri', kelompok: "Kelompok Tasmi'", alihkan: 'Alihkan Kelompok', pengaturan: 'Pengaturan', akun: 'Akun Saya' };
 	const activeTitle = $derived(['asatidz', 'staf'].includes(module) ? (peopleGroup === 'staf' ? 'Staf BMTK' : 'Asatidz') : titles[module]);
 	const filteredRows = $derived(rows.filter((row) => {
@@ -296,10 +304,48 @@
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Perubahan kelompok belum dapat disimpan.'; }
 	}
 
+	async function muatWilayah() {
+		regions = await api('/master/wilayah');
+	}
+
 	async function wilayah(hapus = false, nama = regionName) {
-		if (!nama.trim()) return;
-		try { await api(hapus ? '/master/wilayah/hapus' : '/master/wilayah', { method: 'POST', body: { nama } }); regionName = ''; await muat(); }
-		catch (error) { errorMessage = error instanceof Error ? error.message : 'Wilayah belum dapat diubah.'; }
+		const bersih = nama.trim();
+		if (!bersih) return;
+		if (hapus && !window.confirm(`Hapus wilayah "${bersih}"? Wilayah yang masih dipakai kelompok tidak dapat dihapus.`)) return;
+		try {
+			await api(hapus ? '/master/wilayah/hapus' : '/master/wilayah', { method: 'POST', body: { nama: bersih } });
+			errorMessage = '';
+			notice = hapus ? `Wilayah "${bersih}" dihapus.` : `Wilayah "${bersih}" ditambahkan.`;
+			regionName = '';
+			await muatWilayah();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Wilayah belum dapat diubah.'; }
+	}
+
+	function mulaiEditWilayah(nama: string) {
+		regionEdit = nama;
+		regionEditNama = nama;
+		errorMessage = '';
+	}
+
+	function batalEditWilayah() {
+		regionEdit = '';
+		regionEditNama = '';
+	}
+
+	async function simpanEditWilayah(event: SubmitEvent) {
+		event.preventDefault();
+		const lama = regionEdit;
+		const baru = regionEditNama.trim();
+		if (!lama) return;
+		if (!baru) { errorMessage = 'Nama wilayah wajib diisi.'; return; }
+		if (baru === lama) { batalEditWilayah(); return; }
+		try {
+			await api('/master/wilayah/ubah', { method: 'POST', body: { lama, baru } });
+			errorMessage = '';
+			notice = `Wilayah "${lama}" diubah menjadi "${baru}".`;
+			batalEditWilayah();
+			await muatWilayah();
+		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Nama wilayah belum dapat diubah.'; }
 	}
 
 	async function hapusData(mode: 'semua' | 'tampil') {
@@ -345,12 +391,38 @@
 		const daftar = new Set(sesiConfig.per_hari?.[hari] || []);
 		if (aktif) daftar.add(id); else daftar.delete(id);
 		sesiConfig = { ...sesiConfig, per_hari: { ...sesiConfig.per_hari, [hari]: [...daftar] } };
+		sesiBerubah = true;
+	}
+
+	function semuaHariAktif(id: string) {
+		return dayNames.every((_, hari) => (sesiConfig.per_hari?.[hari] || []).includes(id));
+	}
+
+	/** Klik nama sesi: pilih seluruh hari bila belum semua, atau kosongkan semuanya. */
+	function aturSesiSemua(id: string) {
+		const aktif = !semuaHariAktif(id);
+		const perHari: Record<number, string[]> = { ...(sesiConfig.per_hari || {}) };
+		for (let hari = 0; hari < dayNames.length; hari += 1) {
+			const daftar = new Set(perHari[hari] || []);
+			if (aktif) daftar.add(id); else daftar.delete(id);
+			perHari[hari] = [...daftar];
+		}
+		sesiConfig = { ...sesiConfig, per_hari: perHari };
+		sesiBerubah = true;
+	}
+
+	function aturSemuaSesi(aktif: boolean) {
+		const perHari: Record<number, string[]> = {};
+		for (let hari = 0; hari < dayNames.length; hari += 1) perHari[hari] = aktif ? sesiPilihan.map(([id]) => id) : [];
+		sesiConfig = { ...sesiConfig, per_hari: perHari };
+		sesiBerubah = true;
 	}
 
 	async function simpanSesiTasmi() {
 		try {
 			const configSimpan = { ...sesiConfig, katalog: (sesiConfig.katalog || []).map((item: any) => ({ ...item, aktif: 1 })) };
 			sesiConfig = await api('/master/pengaturan/sesi_tasmi', { method: 'PUT', body: configSimpan });
+			sesiBerubah = false;
 			notice = "Pengaturan sesi tasmi' tersimpan.";
 			errorMessage = '';
 		} catch (error) { errorMessage = error instanceof Error ? error.message : "Pengaturan sesi tasmi' belum dapat disimpan."; }
@@ -681,75 +753,115 @@
 {/if}
 
 {#if module === 'pengaturan'}
-	{#if sesiConfig}
-		<section class="mb-5 overflow-hidden rounded-2xl border border-line bg-white">
-			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-				<div class="flex items-center gap-3">
-					<span class="grid h-10 w-10 place-items-center rounded-xl bg-[#e5f5e9] text-lg text-leaf">◷</span>
-					<div><h3 class="font-semibold text-ink">Jadwal Sesi Tasmi'</h3><p class="mt-1 text-xs text-muted">Pilih sesi aktif untuk setiap hari. Kalender akan mengikuti jadwal mingguan ini.</p></div>
+	<div class="pengaturan-layout">
+		{#if sesiConfig}
+			<section class="pengaturan-card jadwal-card">
+				<header class="pengaturan-head">
+					<div class="pengaturan-judul">
+						<span class="pengaturan-ikon" aria-hidden="true">◷</span>
+						<div>
+							<h3>Jadwal Sesi Tasmi'</h3>
+							<p>Klik kotak untuk mengaktifkan sesi. Klik nama sesi untuk memilih seluruh hari.</p>
+						</div>
+					</div>
+					<div class="pengaturan-head-aksi">
+						{#if sesiBerubah}<span class="jadwal-dirty">Belum disimpan</span>{/if}
+						<button type="button" class="pengaturan-teks" onclick={() => aturSemuaSesi(false)}>Kosongkan</button>
+						<button type="button" class="pengaturan-teks" onclick={() => aturSemuaSesi(true)}>Aktifkan semua</button>
+						<Button type="button" onclick={simpanSesiTasmi}>Simpan jadwal</Button>
+					</div>
+				</header>
+				<div class="jadwal-wrap">
+					<div class="jadwal-matriks" role="group" aria-label="Jadwal sesi tasmi' mingguan">
+						<div class="jadwal-baris jadwal-kepala">
+							<span>Sesi</span>
+							{#each dayNames as dayName, hari}<span title={dayName}>{hariSingkat[hari]}</span>{/each}
+						</div>
+						{#each sesiPilihan as [id, label, ikon]}
+							<div class="jadwal-baris">
+								<button type="button" class="sesi-nama" class:semua={semuaHariAktif(id)} onclick={() => aturSesiSemua(id)} title={`Pilih atau kosongkan sesi ${label} untuk semua hari`}>
+									<span class="sesi-ikon" aria-hidden="true">{ikon}</span>{label}
+								</button>
+								{#each dayNames as dayName, hari}
+									{@const aktif = (sesiConfig.per_hari?.[hari] || []).includes(id)}
+									<label class="sesi-kotak" title={`${dayName} · ${label}`}>
+										<input type="checkbox" checked={aktif} aria-label={`${dayName} sesi ${label}`} onchange={(event) => ubahSesiHari(hari, id, event.currentTarget.checked)} />
+										<span class="sesi-tanda" aria-hidden="true">✓</span>
+									</label>
+								{/each}
+							</div>
+						{/each}
+					</div>
 				</div>
-				<Button type="button" onclick={simpanSesiTasmi}>Simpan jadwal</Button>
-			</div>
-			<div class="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-				{#each dayNames as dayName, day}
-					{@const sesiTerpilih = sesiConfig.per_hari?.[day] || []}
-					<article class="rounded-xl border border-line bg-white p-3.5 transition hover:border-leaf/40 hover:shadow-sm">
-						<div class="mb-3 flex items-center justify-between gap-2">
-							<div><h4 class="text-sm font-semibold text-ink">{dayName}</h4><p class="mt-0.5 text-[10px] text-muted">{sesiTerpilih.length ? `${sesiTerpilih.length} sesi aktif` : 'Tidak ada sesi'}</p></div>
-							<span class={`grid h-8 w-8 place-items-center rounded-lg text-xs ${sesiTerpilih.length ? 'bg-[#e5f5e9] text-leaf' : 'bg-cream text-muted'}`}>{sesiTerpilih.length || '—'}</span>
-						</div>
-						<div class="space-y-1.5">
-							{#each [['pagi','Pagi','☀'],['sore','Sore','◒'],['malam','Malam','☾']] as [id,label,icon]}
-								<label class={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-xs transition ${sesiTerpilih.includes(id) ? 'border-[#cce8d8] bg-[#f2faf5] text-ink' : 'border-transparent bg-cream/70 text-muted hover:border-line'}`}>
-									<span class={`grid h-6 w-6 place-items-center rounded-md ${sesiTerpilih.includes(id) ? 'bg-white text-leaf' : 'bg-white/70 text-muted'}`}>{icon}</span>
-									<span class="flex-1 font-medium">{label}</span>
-									<input aria-label={`${dayName} sesi ${label}`} type="checkbox" checked={sesiTerpilih.includes(id)} onchange={(event) => ubahSesiHari(day, id, event.currentTarget.checked)} class="h-3.5 w-3.5 accent-leaf" />
-								</label>
-							{/each}
-						</div>
-					</article>
-				{/each}
+				<footer class="jadwal-ringkas">
+					<span><strong>{totalSesiAktif}</strong> sesi aktif per minggu</span>
+					<span>{hariTerpakai} dari 7 hari terpakai</span>
+				</footer>
+			</section>
+		{/if}
+
+		<section class="pengaturan-card wilayah-card">
+			<header class="pengaturan-head">
+				<div class="pengaturan-judul">
+					<span class="pengaturan-ikon" aria-hidden="true">⌖</span>
+					<div><h3>Wilayah kelompok</h3><p>Pilihan wilayah yang dipakai saat membuat kelompok tasmi'.</p></div>
+				</div>
+				<div class="pengaturan-head-aksi">
+					<span class="pengaturan-chip">{regions.length} wilayah</span>
+				</div>
+			</header>
+			<div class="wilayah-isi">
+				<div class="wilayah-daftar" aria-label="Daftar wilayah">
+					{#each regions as region (region.nama)}
+						{#if regionEdit === region.nama}
+							<form class="wilayah-item wilayah-edit" onsubmit={simpanEditWilayah}>
+								<input bind:value={regionEditNama} aria-label={`Nama baru untuk ${region.nama}`} maxlength="120" required />
+								<button type="submit" class="wilayah-ikon" title="Simpan nama" aria-label="Simpan nama wilayah">✓</button>
+								<button type="button" class="wilayah-ikon" title="Batal" aria-label="Batal ubah nama" onclick={batalEditWilayah}>×</button>
+							</form>
+						{:else}
+							<div class="wilayah-item">
+								<span class="wilayah-nama">{region.nama}</span>
+								<span class="wilayah-jumlah">{region.jumlah} kelompok</span>
+								{#if bolehKelolaWilayah}
+									<div class="wilayah-aksi-grup">
+										<button type="button" class="wilayah-ikon" title="Ubah nama" aria-label={`Ubah nama ${region.nama}`} onclick={() => mulaiEditWilayah(region.nama)}>
+											<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+										</button>
+										<button type="button" class="wilayah-ikon bahaya" disabled={region.jumlah > 0} title={region.jumlah > 0 ? `Tidak bisa dihapus: masih dipakai ${region.jumlah} kelompok` : 'Hapus wilayah'} aria-label={`Hapus ${region.nama}`} onclick={() => wilayah(true, region.nama)}>
+											<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="m19 6-1 14H6L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>
+										</button>
+									</div>
+								{/if}
+							</div>
+						{/if}
+					{:else}
+						<p class="wilayah-kosong">Belum ada wilayah. Tambahkan lewat panel di samping.</p>
+					{/each}
+				</div>
+				{#if bolehKelolaWilayah}
+					<form class="wilayah-tambah" onsubmit={(event) => { event.preventDefault(); void wilayah(); }}>
+						<label for="wilayah-baru">Tambah wilayah</label>
+						<input id="wilayah-baru" bind:value={regionName} placeholder="mis. Gedung A" maxlength="120" required />
+						<Button type="submit" class="w-full">Tambah wilayah</Button>
+						<p class="wilayah-catatan">Nama harus unik. Wilayah yang masih dipakai kelompok tidak dapat dihapus.</p>
+					</form>
+				{/if}
 			</div>
 		</section>
-	{/if}
-	<section class="mb-5 overflow-hidden rounded-2xl border border-line bg-white">
-		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-			<div class="flex items-center gap-3">
-				<span class="grid h-10 w-10 place-items-center rounded-xl bg-[#e5f5e9] text-lg text-leaf">⌖</span>
-				<div><h3 class="font-semibold text-ink">Wilayah kelompok</h3><p class="mt-1 text-xs text-muted">Kelola pilihan wilayah yang dipakai saat membuat kelompok tasmi'.</p></div>
-			</div>
+
+		{#if pengaturanLanjutanEnabled}
+		<div class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.8fr)]">
+			<form onsubmit={simpanPengaturan} class="rounded-2xl border border-line bg-white p-5">
+				<h3 class="font-semibold text-ink">Konfigurasi sistem</h3>
+				<label class="mt-4 block text-sm font-medium">Kunci pengaturan<select bind:value={selectedSetting} onchange={() => settingText = JSON.stringify(settings[selectedSetting], null, 2)} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5">{#each Object.keys(settings).filter((key) => key !== 'sesi_tasmi') as key}<option value={key}>{key}</option>{/each}</select></label>
+				<textarea bind:value={settingText} rows="16" spellcheck="false" class="mt-4 w-full rounded-xl border border-line bg-sand/50 p-4 font-mono text-xs outline-none focus:border-leaf"></textarea>
+				<Button type="submit" class="mt-3">Simpan JSON</Button>
+			</form>
+			<section class="rounded-2xl border border-line bg-white p-5"><h3 class="font-semibold text-ink">Penanda tangan mudir</h3><div class="mt-4 space-y-3">{#each people as person}<div class="flex items-center justify-between rounded-xl bg-cream p-3"><div><p class="text-sm font-medium">{person.nama}</p><p class="text-xs text-muted">{person.peran?.join(', ')}</p></div><span class="text-xs text-muted">{person.tanda_tangan ? 'Tanda tangan tersedia' : 'Belum tersedia'}</span></div>{:else}<p class="text-sm text-muted">Belum ada pemegang peran mudir.</p>{/each}</div></section>
 		</div>
-		<div class="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-			<div class="overflow-hidden rounded-xl border border-line">
-				{#each regions as region}
-					<div class="flex items-center justify-between gap-3 border-b border-line px-3 py-2.5 text-sm last:border-b-0"><span><strong class="text-ink">{region.nama}</strong><span class="ml-2 text-xs text-muted">{region.jumlah} kelompok</span></span>{#if !region.jumlah && user.peran.some((role: string) => ['admin','super_admin'].includes(role))}<button type="button" onclick={() => wilayah(true, region.nama)} class="rounded-lg border border-line px-2 py-1 text-xs">Hapus</button>{/if}</div>
-				{:else}
-					<p class="px-3 py-4 text-sm text-muted">Belum ada wilayah.</p>
-				{/each}
-			</div>
-			{#if user.peran.some((role: string) => ['admin','super_admin'].includes(role))}
-				<form onsubmit={(event) => { event.preventDefault(); void wilayah(); }} class="rounded-xl border border-line bg-cream/40 p-3">
-					<label class="block text-sm font-medium">Nama wilayah baru<input bind:value={regionName} placeholder="mis. Gedung A" required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm" /></label>
-					<Button type="submit" class="mt-3 w-full">Tambah wilayah</Button>
-				</form>
-			{/if}
-		</div>
-	</section>
-	<section class="mb-5 flex items-start gap-3 rounded-xl border border-line bg-white/75 p-4">
-		<span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-cream text-muted">⚙</span>
-		<div><h3 class="text-sm font-semibold text-ink">Pengaturan lanjutan</h3><p class="mt-1 text-xs leading-5 text-muted">Konfigurasi sistem dan penanda tangan Mudir dinonaktifkan sementara, sampai validasi alur utama selesai.</p></div>
-	</section>
-	{#if pengaturanLanjutanEnabled}
-	<div class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.8fr)]">
-		<form onsubmit={simpanPengaturan} class="rounded-2xl border border-line bg-white p-5">
-			<h3 class="font-semibold text-ink">Konfigurasi sistem</h3>
-			<label class="mt-4 block text-sm font-medium">Kunci pengaturan<select bind:value={selectedSetting} onchange={() => settingText = JSON.stringify(settings[selectedSetting], null, 2)} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5">{#each Object.keys(settings).filter((key) => key !== 'sesi_tasmi') as key}<option value={key}>{key}</option>{/each}</select></label>
-			<textarea bind:value={settingText} rows="16" spellcheck="false" class="mt-4 w-full rounded-xl border border-line bg-sand/50 p-4 font-mono text-xs outline-none focus:border-leaf"></textarea>
-			<Button type="submit" class="mt-3">Simpan JSON</Button>
-		</form>
-		<section class="rounded-2xl border border-line bg-white p-5"><h3 class="font-semibold text-ink">Penanda tangan mudir</h3><div class="mt-4 space-y-3">{#each people as person}<div class="flex items-center justify-between rounded-xl bg-cream p-3"><div><p class="text-sm font-medium">{person.nama}</p><p class="text-xs text-muted">{person.peran?.join(', ')}</p></div><span class="text-xs text-muted">{person.tanda_tangan ? 'Tanda tangan tersedia' : 'Belum tersedia'}</span></div>{:else}<p class="text-sm text-muted">Belum ada pemegang peran mudir.</p>{/each}</div></section>
+		{/if}
 	</div>
-	{/if}
 {/if}
 
 {#if module === 'akun'}
@@ -1029,6 +1141,262 @@
 	.akun-aksi { display: flex; justify-content: flex-end; margin-top: 14px; }
 	.akun-aksi :global(button) { min-height: var(--ds-button-height-md, 40px); }
 	.akun-tombol-penuh { width: 100%; justify-content: center; }
+
+	/* Halaman Pengaturan. */
+	.pengaturan-layout { display: flex; flex-direction: column; gap: var(--ds-section-gap, 16px); min-height: 0; }
+	.pengaturan-card {
+		min-width: 0;
+		overflow: hidden;
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-card, 0);
+		background: var(--color-paper);
+	}
+	.pengaturan-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px 14px;
+		padding: 12px 16px;
+		border-bottom: 1px solid var(--color-line);
+	}
+	.pengaturan-judul { display: flex; align-items: center; gap: 12px; min-width: 0; }
+	.pengaturan-judul > div { min-width: 0; }
+	.pengaturan-ikon {
+		display: grid;
+		place-items: center;
+		width: 38px;
+		height: 38px;
+		flex-shrink: 0;
+		border-radius: var(--ds-radius-control, 0);
+		background: #e5f5e9;
+		color: var(--color-leaf);
+		font-size: 18px;
+	}
+	.pengaturan-judul h3 { margin: 0; color: var(--color-ink); font-size: var(--ds-font-h3, 16px); font-weight: 600; line-height: 1.25; }
+	.pengaturan-judul p { margin: 2px 0 0; color: var(--color-muted); font-size: 12px; line-height: 1.4; }
+	.pengaturan-head-aksi { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; }
+	.pengaturan-teks {
+		height: auto !important;
+		min-height: 0 !important;
+		padding: 4px 2px !important;
+		border: 0 !important;
+		background: transparent !important;
+		color: var(--color-muted) !important;
+		font-size: 12px !important;
+		font-weight: 600;
+	}
+	.pengaturan-teks:hover { color: var(--color-leaf) !important; text-decoration: underline; }
+	.pengaturan-chip {
+		display: inline-flex;
+		align-items: center;
+		padding: 3px 10px;
+		border-radius: var(--ds-radius-badge, 999px);
+		background: var(--color-cream);
+		color: var(--color-muted);
+		font-size: 11px;
+		font-weight: 600;
+	}
+	.jadwal-dirty {
+		padding: 3px 10px;
+		border-radius: var(--ds-radius-badge, 999px);
+		background: #fff4d6;
+		color: #8a6100;
+		font-size: 11px;
+		font-weight: 600;
+	}
+
+	.jadwal-card { flex: 0 0 auto; }
+	.jadwal-wrap { padding: 8px 16px 10px; overflow-x: auto; }
+	.jadwal-matriks {
+		display: grid;
+		grid-template-columns: 112px repeat(7, minmax(40px, 1fr));
+		gap: 4px;
+		min-width: 540px;
+		align-items: center;
+	}
+	.jadwal-baris { display: contents; }
+	.jadwal-kepala > span {
+		padding: 2px 0 2px;
+		color: var(--color-muted);
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		text-align: center;
+	}
+	.jadwal-kepala > span:first-child { padding-left: 4px; text-align: left; }
+	.sesi-nama {
+		display: inline-flex !important;
+		align-items: center;
+		gap: 8px;
+		justify-content: flex-start;
+		height: 34px !important;
+		min-height: 34px !important;
+		padding: 0 8px !important;
+		border: 1px solid transparent !important;
+		border-radius: var(--ds-radius-control, 0) !important;
+		background: transparent !important;
+		color: var(--color-ink) !important;
+		font-size: 12px !important;
+		font-weight: 600;
+		text-align: left;
+		cursor: pointer;
+	}
+	.sesi-nama:hover { border-color: var(--color-line) !important; background: var(--color-cream) !important; }
+	.sesi-nama.semua { color: var(--color-leaf) !important; }
+	.sesi-ikon {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		background: var(--color-cream);
+		color: var(--color-muted);
+		font-size: 11px;
+	}
+	.sesi-nama.semua .sesi-ikon { background: #e5f5e9; color: var(--color-leaf); }
+	.sesi-kotak {
+		position: relative;
+		display: grid;
+		place-items: center;
+		width: 100%;
+		height: 34px;
+		border: 1px solid var(--color-line);
+		border-radius: 4px;
+		background: var(--color-paper);
+		cursor: pointer;
+		transition: background 0.12s ease, border-color 0.12s ease;
+	}
+	.sesi-kotak:hover { border-color: var(--color-leaf); background: #f2fbf5; }
+	.sesi-kotak input {
+		position: absolute;
+		inset: 0;
+		width: 100% !important;
+		height: 100% !important;
+		margin: 0;
+		opacity: 0;
+		cursor: pointer;
+	}
+	.sesi-kotak .sesi-tanda { color: transparent; font-size: 15px; font-weight: 700; line-height: 1; }
+	.sesi-kotak:has(input:checked) { border-color: var(--color-leaf); background: var(--color-leaf); }
+	.sesi-kotak:has(input:checked):hover { background: #008a2e; }
+	.sesi-kotak:has(input:checked) .sesi-tanda { color: #ffffff; }
+	.sesi-kotak:focus-within { box-shadow: var(--ds-focus-ring); }
+	.jadwal-ringkas {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 4px 16px;
+		padding: 7px 16px;
+		border-top: 1px solid var(--color-line);
+		background: var(--color-cream);
+		color: var(--color-muted);
+		font-size: 11.5px;
+	}
+	.jadwal-ringkas strong { color: var(--color-ink); font-size: 13px; }
+
+	.wilayah-card { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+	.wilayah-isi {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 290px;
+		gap: 14px;
+		flex: 1 1 auto;
+		min-height: 0;
+		padding: 14px 16px;
+	}
+	.wilayah-daftar { min-height: 0; overflow: auto; border: 1px solid var(--color-line); }
+	.wilayah-item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 44px;
+		padding: 6px 10px 6px 12px;
+		border-bottom: 1px solid var(--color-line);
+		background: var(--color-paper);
+	}
+	.wilayah-item:last-child { border-bottom: 0; }
+	.wilayah-daftar > .wilayah-item:hover { background: var(--color-cream); }
+	.wilayah-nama { flex: 1 1 auto; min-width: 0; color: var(--color-ink); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+	.wilayah-jumlah {
+		flex-shrink: 0;
+		padding: 2px 9px;
+		border-radius: var(--ds-radius-badge, 999px);
+		background: var(--color-cream);
+		color: var(--color-muted);
+		font-size: 11px;
+		font-weight: 600;
+	}
+	.wilayah-aksi-grup { display: flex; gap: 4px; flex-shrink: 0; }
+	.wilayah-ikon {
+		display: inline-grid !important;
+		place-items: center;
+		width: 30px !important;
+		min-width: 30px !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 !important;
+		border: 1px solid var(--color-line) !important;
+		border-radius: var(--ds-radius-control, 0) !important;
+		background: var(--color-paper) !important;
+		color: var(--color-muted) !important;
+		font-size: 13px !important;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.wilayah-ikon:hover:not(:disabled) { border-color: var(--color-leaf) !important; background: #f2fbf5 !important; color: var(--color-leaf) !important; }
+	.wilayah-ikon.bahaya:hover:not(:disabled) { border-color: #d98a8a !important; background: #fff6f6 !important; color: #b4233b !important; }
+	.wilayah-ikon:disabled { opacity: 0.4; cursor: not-allowed; }
+	.wilayah-edit { background: var(--color-cream); }
+	.wilayah-edit input {
+		flex: 1 1 auto;
+		min-width: 0;
+		min-height: 32px;
+		padding: 0 10px;
+		border: 1px solid var(--color-leaf);
+		border-radius: 0;
+		background: var(--color-paper);
+		color: var(--color-ink);
+		font-size: 13px;
+	}
+	.wilayah-edit input:focus { outline: none; box-shadow: var(--ds-focus-ring); }
+	.wilayah-tambah {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		align-self: start;
+		padding: 12px;
+		border: 1px solid var(--color-line);
+		background: var(--color-cream);
+	}
+	.wilayah-tambah input {
+		min-height: 36px;
+		padding: 0 10px;
+		border: 1px solid var(--color-line);
+		border-radius: 0;
+		background: var(--color-paper);
+		color: var(--color-ink);
+		font-size: 13px;
+	}
+	.wilayah-tambah input:focus { outline: none; border-color: var(--color-leaf); box-shadow: var(--ds-focus-ring); }
+	.wilayah-catatan { margin: 0; color: var(--color-muted); font-size: 11px; line-height: 1.45; }
+	.wilayah-kosong { margin: 0; padding: 26px 12px; color: var(--color-muted); font-size: 13px; text-align: center; }
+	@media (max-width: 900px) {
+		.wilayah-isi { grid-template-columns: 1fr; }
+		.wilayah-daftar { max-height: 300px; }
+	}
+	@media (max-width: 640px) {
+		.jadwal-wrap { padding: 8px 10px; }
+		.jadwal-matriks { min-width: 0; grid-template-columns: 72px repeat(7, minmax(30px, 1fr)); gap: 3px; }
+		.jadwal-kepala > span { font-size: 9.5px; letter-spacing: 0.02em; }
+		.sesi-nama { gap: 5px; padding: 0 4px !important; font-size: 11px !important; }
+		.sesi-ikon { width: 18px; height: 18px; font-size: 9px; }
+		.sesi-kotak { height: 30px; }
+		.sesi-kotak .sesi-tanda { font-size: 13px; }
+		.jadwal-ringkas { padding: 6px 10px; }
+		.pengaturan-head { padding: 12px; }
+		.wilayah-isi { padding: 12px; }
+	}
 
 	/* Foto profil opsional di halaman Akun Saya. */
 	.foto-avatar {

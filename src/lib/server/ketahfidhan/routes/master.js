@@ -222,13 +222,31 @@ masterRouter.get('/wilayah', asyncHandler((req, res) => {
 masterRouter.post('/wilayah', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const nama = String(body(req).nama || '').trim();
   if (!nama) return gagal(res, 400, 'Nama wilayah wajib diisi.');
-  run('INSERT OR IGNORE INTO wilayah (nama, created_at) VALUES (?, ?)', [nama, now()]);
+  if (get('SELECT nama FROM wilayah WHERE nama = ?', [nama])) return gagal(res, 400, 'Nama wilayah sudah ada.');
+  run('INSERT INTO wilayah (nama, created_at) VALUES (?, ?)', [nama, now()]);
+  log({ tabel: 'wilayah', ref_id: nama, aksi: 'tambah', oleh: req.user.username });
   return sukses(res, null, 'Wilayah ditambahkan.');
+}));
+masterRouter.post('/wilayah/ubah', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const lama = String(body(req).lama || '').trim();
+  const baru = String(body(req).baru || '').trim();
+  if (!lama || !baru) return gagal(res, 400, 'Nama wilayah lama dan baru wajib diisi.');
+  if (!get('SELECT nama FROM wilayah WHERE nama = ?', [lama])) return gagal(res, 404, 'Wilayah tidak ditemukan.');
+  if (lama === baru) return sukses(res, null, 'Nama wilayah tidak berubah.');
+  if (get('SELECT nama FROM wilayah WHERE nama = ?', [baru])) return gagal(res, 400, 'Nama wilayah sudah dipakai.');
+  transaksi(() => {
+    // Nama wilayah menjadi acuan kelompok, jadi ubah keduanya bersama.
+    run('UPDATE wilayah SET nama = ? WHERE nama = ?', [baru, lama]);
+    run('UPDATE kelompok SET wilayah = ? WHERE wilayah = ?', [baru, lama]);
+    log({ tabel: 'wilayah', ref_id: baru, aksi: 'ubah', detail: { lama, baru }, oleh: req.user.username });
+  });
+  return sukses(res, null, 'Nama wilayah diperbarui.');
 }));
 masterRouter.post('/wilayah/hapus', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const nama = body(req).nama;
   if (get('SELECT id FROM kelompok WHERE wilayah=? AND terhapus=0', [nama])) return gagal(res, 400, 'Wilayah masih dipakai kelompok.');
   run('DELETE FROM wilayah WHERE nama=?', [nama]);
+  log({ tabel: 'wilayah', ref_id: nama, aksi: 'hapus', oleh: req.user.username });
   return sukses(res, null, 'Wilayah dihapus.');
 }));
 

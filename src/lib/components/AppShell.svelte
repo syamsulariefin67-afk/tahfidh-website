@@ -346,6 +346,14 @@
 		.halaman[data-halaman='rekap'] { display:block; overflow:auto; scrollbar-gutter:stable; }
 		.halaman[data-halaman='rekap'] > :global(.rekap-layout) { display:block; }
 	}
+	/* Pengaturan: halaman mengisi tepat satu layar; daftar wilayah menggulir di dalam kartunya. */
+	.halaman[data-halaman='pengaturan'] { display:flex; flex-direction:column; min-height:0; overflow:hidden; scrollbar-gutter:auto; }
+	.halaman[data-halaman='pengaturan'] > :global(:not(.pengaturan-layout)) { flex:0 0 auto; }
+	.halaman[data-halaman='pengaturan'] > :global(.pengaturan-layout) { flex:1 1 auto; min-height:0; }
+	@media (max-width:1023px) {
+		.halaman[data-halaman='pengaturan'] { display:block; overflow:auto; scrollbar-gutter:stable; }
+		.halaman[data-halaman='pengaturan'] > :global(.pengaturan-layout) { display:block; }
+	}
 	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
 	:global(html[data-tema='gelap']) .shell::before {
 		background:linear-gradient(112deg, #163553 0%, #164451 47%, #17513f 100%);
