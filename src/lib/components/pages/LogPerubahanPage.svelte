@@ -437,14 +437,14 @@
 				Menampilkan {baris.length ? ((halaman - 1) * ukuran + 1).toLocaleString('id-ID') : 0}–{((halaman - 1) * ukuran + baris.length).toLocaleString('id-ID')} dari {total.toLocaleString('id-ID')}
 			</div>
 			<div class="log-kaki-aksi">
-				<label class="log-ukuran">
-					Baris
-					<select bind:value={ukuran} onchange={() => muat(1)}>
+				<div class="log-ukuran">
+					<span class="log-ukuran-label">Baris</span>
+					<select aria-label="Baris per halaman" bind:value={ukuran} onchange={() => muat(1)}>
 						<option value={25}>25</option>
 						<option value={50}>50</option>
 						<option value={100}>100</option>
 					</select>
-				</label>
+				</div>
 				<Button variant="secondary" size="sm" type="button" onclick={() => muat(halaman - 1)} disabled={memuat || halaman <= 1}>
 					Sebelumnya
 				</Button>
@@ -649,14 +649,22 @@
 		background: var(--color-cream);
 		align-items: end;
 	}
-	.log-filter-cari input {
-		width: 100%;
-		min-height: var(--ds-control-height, 38px);
-		border: 1px solid var(--color-line);
-		border-radius: var(--ds-radius-control, 0);
-		background: var(--color-paper);
-		padding: 0 12px;
-		color: var(--color-ink);
+	/* Kolom pencarian tetap tampil penuh; aturan global hanya menyisakan ikon. */
+	.log-filter-cari input,
+	.log-filter-cari input:focus,
+	.log-filter-cari input:not(:placeholder-shown) {
+		width: 100% !important;
+		min-width: 0 !important;
+		height: var(--ds-control-height, 40px) !important;
+		min-height: var(--ds-control-height, 40px) !important;
+		padding: 0 12px !important;
+		border: 1px solid var(--color-line) !important;
+		border-radius: var(--ds-radius-control, 0) !important;
+		background: var(--color-paper) !important;
+		background-image: none !important;
+		color: var(--color-ink) !important;
+		caret-color: var(--color-leaf);
+		cursor: text;
 	}
 	.log-filter-item {
 		display: flex;
@@ -784,18 +792,26 @@
 	.log-ukuran {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		color: var(--color-muted);
 		font-size: 11px;
 		font-weight: 600;
+		line-height: 1;
 	}
-	.log-ukuran select {
-		min-height: 30px;
+	.log-ukuran-label { white-space: nowrap; }
+	.log-kaki-aksi .log-ukuran select {
+		/* Aturan global memakai variabel ini; nilainya diturunkan khusus di footer. */
+		--ds-control-height: 34px;
+		--ds-font-body: 12px;
+		--ds-control-padding-x: 6px;
+		width: auto !important;
+		min-width: 62px;
+		margin-top: 0 !important;
 		border: 1px solid var(--color-line);
 		border-radius: var(--ds-radius-control, 0);
 		background: var(--color-paper);
-		padding: 0 6px;
 		color: var(--color-ink);
+		font-weight: 600 !important;
 	}
 
 	@media (max-width: 1200px) {
