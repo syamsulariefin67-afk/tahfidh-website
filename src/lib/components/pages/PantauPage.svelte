@@ -322,18 +322,21 @@
 		top: 0;
 		z-index: 1;
 		background: var(--color-cream);
+		/* Judul kolom pendek tetap satu baris agar tidak pecah seperti "SAN/TRI". */
+		white-space: nowrap !important;
 	}
 	.pantau-col-angka {
-		width: 54px;
+		width: 80px;
 	}
+	/* Cukup lebar agar badge status punya jarak kiri-kanan yang sama. */
 	.pantau-col-status {
-		width: 120px;
+		width: 132px;
 	}
 	.pantau-col-kelas {
-		width: 64px;
+		width: 80px;
 	}
 	.pantau-col-kelompok {
-		width: 124px;
+		width: 128px;
 	}
 	.pantau-nama {
 		display: block;
