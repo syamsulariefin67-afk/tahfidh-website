@@ -65,6 +65,7 @@
 		{ value: 'admin', label: 'Admin' }, { value: 'sekretaris', label: 'Sekretaris' },
 		{ value: 'operator', label: 'Operator' }, { value: 'super_admin', label: 'Super Admin' }
 	];
+	const peranAkun = $derived((profile.peran || []).map((kode: string) => roleOptions.find((role) => role.value === kode)?.label || kode).join(', '));
 	const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 	const titles: Record<string, string> = { asatidz: 'Asatidz', staf: 'Staf BMTK', santri: 'Santri', kelompok: "Kelompok Tasmi'", alihkan: 'Alihkan Kelompok', pengaturan: 'Pengaturan', akun: 'Akun Saya' };
 	const activeTitle = $derived(['asatidz', 'staf'].includes(module) ? (peopleGroup === 'staf' ? 'Staf BMTK' : 'Asatidz') : titles[module]);
@@ -751,9 +752,15 @@
 {/if}
 
 {#if module === 'akun'}
-	<div class="grid gap-5 xl:grid-cols-2">
-		<form onsubmit={simpanProfil} class="rounded-2xl border border-line bg-white p-5">
-			<h3 class="text-lg font-semibold text-ink">Profil akun</h3><p class="mt-1 text-sm text-muted">ID, nama, dan peran mengikuti Data Induk.</p>
+	<div class="grid items-start gap-5 xl:grid-cols-5">
+		<form onsubmit={simpanProfil} class="akun-card xl:col-span-3">
+			<header class="akun-head">
+				<div>
+					<h3>Profil akun</h3>
+					<p>ID, nama, dan peran mengikuti Data Induk.</p>
+				</div>
+				<StatusBadge value={profile.status || 'Aktif'} />
+			</header>
 			<div class="foto-profil">
 				<span class="foto-avatar" class:ada={Boolean(fotoAkunUrl)}>
 					{#if fotoAkunUrl}<img src={fotoAkunUrl} alt="Foto profil {profile.nama || user.nama}" />{:else}{inisialAkun}{/if}
@@ -761,23 +768,51 @@
 				<div class="foto-copy">
 					<strong>Foto profil <span class="opsional">opsional</span></strong>
 					<p>JPG, PNG, atau WebP. Foto otomatis diperkecil dan mengisi lingkaran avatar.</p>
-					<div class="foto-aksi">
-						<label class="foto-pilih" class:nonaktif={fotoBusy}>
-							{fotoBusy ? 'Memproses…' : fotoAkunUrl ? 'Ganti foto' : 'Unggah foto'}
-							<input type="file" accept="image/jpeg,image/png,image/webp" onchange={unggahFoto} disabled={fotoBusy} hidden />
-						</label>
-						{#if fotoAkunUrl}
-							<button type="button" class="foto-hapus" onclick={hapusFoto} disabled={fotoBusy}>Hapus foto</button>
-						{/if}
-					</div>
 					{#if fotoError}<small class="foto-galat" role="alert">{fotoError}</small>{/if}
 				</div>
+				<div class="foto-aksi">
+					<label class="foto-pilih" class:nonaktif={fotoBusy}>
+						{fotoBusy ? 'Memproses…' : fotoAkunUrl ? 'Ganti foto' : 'Unggah foto'}
+						<input type="file" accept="image/jpeg,image/png,image/webp" onchange={unggahFoto} disabled={fotoBusy} hidden />
+					</label>
+					{#if fotoAkunUrl}
+						<button type="button" class="foto-hapus" onclick={hapusFoto} disabled={fotoBusy}>Hapus foto</button>
+					{/if}
+				</div>
 			</div>
-			<div class="mt-5 grid gap-3 sm:grid-cols-2"><label class="text-sm font-medium">ID<input disabled value={profile.id || ''} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Peran<input disabled value={(profile.peran || []).join(', ')} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Status<input disabled value={`${profile.status || ''}${profile.sandiAwal ? ' - sandi awal' : ''}`} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Nama<input disabled value={profile.nama || ''} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Username<input disabled value={profile.akun?.username || user.username} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Email<input type="email" bind:value={profile.email} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">No. telepon<input bind:value={profile.telepon} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div>
-			<Button type="submit" class="mt-4">Simpan kontak</Button>
+
+			<section class="akun-section">
+				<h4 class="akun-subhead">Data akun</h4>
+				<dl class="akun-data">
+					<div><dt>ID / NIA</dt><dd>{profile.id || '—'}</dd></div>
+					<div><dt>Nama</dt><dd>{profile.nama || '—'}</dd></div>
+					<div><dt>Peran</dt><dd>{peranAkun || '—'}</dd></div>
+					<div><dt>Username</dt><dd>{profile.akun?.username || user.username}</dd></div>
+					<div><dt>Status</dt><dd>{profile.status || '—'}{#if profile.sandiAwal}<span class="akun-note">masih sandi awal</span>{/if}</dd></div>
+				</dl>
+			</section>
+
+			<section class="akun-section">
+				<h4 class="akun-subhead">Kontak</h4>
+				<div class="akun-grid-2">
+					<label class="text-sm font-medium">Email<input type="email" bind:value={profile.email} placeholder="nama@contoh.com" class="akun-input" /></label>
+					<label class="text-sm font-medium">No. telepon<input bind:value={profile.telepon} placeholder="08xx…" class="akun-input" /></label>
+				</div>
+				<div class="akun-aksi"><Button type="submit">Simpan kontak</Button></div>
+			</section>
 		</form>
-		<form onsubmit={gantiSandi} class="rounded-2xl border border-line bg-white p-5">
-			<h3 class="text-lg font-semibold text-ink">Ganti sandi</h3><label class="mt-5 block text-sm font-medium">Sandi lama<input type="password" bind:value={passwordForm.current} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="mt-3 block text-sm font-medium">Sandi baru<input type="password" minlength="8" bind:value={passwordForm.next} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="mt-3 block text-sm font-medium">Ulangi sandi baru<input type="password" minlength="8" bind:value={passwordForm.repeat} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><Button type="submit" class="mt-4">Perbarui sandi</Button>
+
+		<form onsubmit={gantiSandi} class="akun-card akun-sandi xl:col-span-2">
+			<header class="akun-head">
+				<div>
+					<h3>Ganti sandi</h3>
+					<p>Gunakan minimal 8 karakter yang tidak mudah ditebak.</p>
+				</div>
+			</header>
+			<label class="akun-field">Sandi lama<input type="password" bind:value={passwordForm.current} required class="akun-input" /></label>
+			<label class="akun-field">Sandi baru<input type="password" minlength="8" bind:value={passwordForm.next} required class="akun-input" /></label>
+			<label class="akun-field">Ulangi sandi baru<input type="password" minlength="8" bind:value={passwordForm.repeat} required class="akun-input" /></label>
+			<div class="akun-aksi"><Button type="submit" class="akun-tombol-penuh">Perbarui sandi</Button></div>
 		</form>
 	</div>
 {/if}
@@ -939,11 +974,70 @@
 		cursor: not-allowed;
 	}
 
+	/* Halaman Akun Saya. */
+	.akun-card {
+		min-width: 0;
+		padding: var(--ds-space-5, 20px);
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-card, 0);
+		background: var(--color-paper);
+	}
+	.akun-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+	.akun-head > div { min-width: 0; }
+	.akun-head h3 { margin: 0; color: var(--color-ink); font-size: var(--ds-font-h3, 16px); font-weight: 600; line-height: var(--ds-line-height-tight, 1.25); }
+	.akun-head p { margin: 4px 0 0; color: var(--color-muted); font-size: var(--ds-font-body, 13px); line-height: var(--ds-line-height-body, 1.5); }
+	.akun-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--color-line); }
+	.akun-subhead {
+		margin: 0 0 12px;
+		color: var(--color-muted);
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+	}
+	.akun-data { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px 16px; margin: 0; }
+	.akun-data div { min-width: 0; }
+	.akun-data dt { color: var(--color-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+	.akun-data dd { margin: 3px 0 0; color: var(--color-ink); font-size: var(--ds-font-body, 13px); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+	.akun-note {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 1px 8px;
+		border-radius: var(--ds-radius-badge, 999px);
+		background: var(--color-cream);
+		color: var(--color-muted);
+		font-size: 11px;
+		font-weight: 600;
+	}
+	.akun-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+	.akun-grid-2 label,
+	.akun-field { display: block; min-width: 0; color: var(--color-ink); font-size: var(--ds-font-label, 12px); font-weight: 600; }
+	.akun-field + .akun-field { margin-top: 14px; }
+	.akun-head + .akun-field { margin-top: 18px; }
+	.akun-input {
+		display: block;
+		width: 100%;
+		min-height: var(--ds-control-height, 40px);
+		margin-top: 6px;
+		padding: 0 var(--ds-control-padding-x, 12px);
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-control, 0);
+		background: var(--color-paper);
+		color: var(--color-ink);
+		font-size: var(--ds-font-body, 13px);
+		font-weight: 400;
+	}
+	.akun-input:focus { outline: none; border-color: var(--color-leaf); box-shadow: var(--ds-focus-ring); }
+	.akun-aksi { display: flex; justify-content: flex-end; margin-top: 14px; }
+	.akun-aksi :global(button) { min-height: var(--ds-button-height-md, 40px); }
+	.akun-tombol-penuh { width: 100%; justify-content: center; }
+
 	/* Foto profil opsional di halaman Akun Saya. */
 	.foto-profil {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 16px;
+		gap: 14px;
 		margin-top: 18px;
 		padding: 14px;
 		border: 1px solid var(--color-line);
@@ -965,11 +1059,11 @@
 	}
 	.foto-avatar.ada { border-color: var(--color-leaf); }
 	.foto-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-	.foto-copy { min-width: 0; }
-	.foto-copy strong { display: block; color: var(--color-ink); font-size: 13px; font-weight: 600; }
+	.foto-copy { flex: 1 1 200px; min-width: 0; }
+	.foto-copy strong { display: block; color: var(--color-ink); font-size: var(--ds-font-h5, 13px); font-weight: 600; }
 	.foto-copy .opsional {
 		margin-left: 6px;
-		padding: 1px 7px;
+		padding: 1px 8px;
 		border-radius: var(--ds-radius-badge, 999px);
 		background: var(--color-paper);
 		color: var(--color-muted);
@@ -977,7 +1071,7 @@
 		font-weight: 600;
 	}
 	.foto-copy p { margin: 2px 0 0; color: var(--color-muted); font-size: 12px; line-height: 1.4; }
-	.foto-aksi { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+	.foto-aksi { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 	.foto-pilih,
 	.foto-hapus {
 		display: inline-flex;
@@ -994,14 +1088,19 @@
 		cursor: pointer;
 	}
 	.foto-pilih { border-color: var(--color-leaf); color: var(--color-leaf); }
+	.foto-pilih:hover { background: #f2fbf5; }
 	.foto-pilih.nonaktif { opacity: 0.6; cursor: progress; }
 	.foto-hapus { border-color: #f0c9c9; background: #fff6f6; color: #a12222; }
 	.foto-hapus:hover:not(:disabled) { border-color: #d98a8a; background: #fdecec; }
 	.foto-hapus:disabled { opacity: 0.55; }
 	.foto-galat { display: block; margin-top: 6px; color: #b4233b; font-size: 12px; }
-	@media (max-width: 520px) {
+	@media (max-width: 640px) {
 		.foto-profil { align-items: flex-start; }
 		.foto-avatar { width: 60px; height: 60px; font-size: 18px; }
+		.foto-copy { flex-basis: calc(100% - 74px); }
+		.foto-aksi { width: 100%; margin-left: 0; }
+		.foto-aksi > * { flex: 1 1 auto; }
+		.akun-grid-2 { grid-template-columns: 1fr; }
 	}
 
 	/* Tampilan kartu Data Master untuk tablet dan HP. Tabel tetap dipakai di desktop. */
