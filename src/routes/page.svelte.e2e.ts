@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 test('pengunjung diarahkan ke halaman login', async ({ page }) => {
 	await page.goto('/');
 	await expect(page).toHaveURL(/\/login$/);
-	await expect(page.getByRole('heading', { name: 'Masuk ke sistem' })).toBeVisible();
-	await expect(page.getByLabel('Username')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Selamat datang' })).toBeVisible();
+	await expect(page.getByLabel('Akun pengguna')).toBeVisible();
 	await expect(page.locator('#login-password')).toBeVisible();
 });
 
@@ -20,6 +20,6 @@ for (const route of menuRoutes) {
 	test(`${route} meminta sesi login`, async ({ page }) => {
 		await page.goto(route);
 		await expect(page).toHaveURL(/\/login$/);
-		await expect(page.getByRole('heading', { name: 'Masuk ke sistem' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Selamat datang' })).toBeVisible();
 	});
 }

@@ -120,18 +120,23 @@
 			{#if err}<div class="login-message error" role="alert">{err}</div>{/if}
 			{#if info}<div class="login-message info" role="status">{info}</div>{/if}
 
-			<form onsubmit={masuk}>
-				<label class="sr-only" for="login-username">Username</label>
+			<form onsubmit={masuk} autocomplete="off">
+				<!-- Istilah "akun" dipakai sengaja (bukan "username") agar Chrome
+				     tidak menampilkan popover autofill alamat/email bawaan browser. -->
+				<label class="sr-only" for="login-akun">Akun pengguna</label>
 				<div class="login-field-wrap" bind:this={wadahUsername} onfocusout={tutupSaranAkun}>
 					<div class="login-field">
 						<svg viewBox="0 0 24 24" aria-hidden="true">
 							<path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" />
 						</svg>
 						<input
-							id="login-username"
+							id="login-akun"
+							name="akun"
 							bind:value={username}
-							placeholder="Username"
-							autocomplete="username"
+							placeholder="Akun"
+							autocomplete="off"
+							autocapitalize="none"
+							spellcheck="false"
 							required
 							aria-expanded={popoverAkun}
 							aria-controls="saran-akun"
