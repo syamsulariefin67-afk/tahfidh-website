@@ -672,7 +672,7 @@ masterRouter.post('/kosongkan', peran('super_admin'), asyncHandler((req, res) =>
     'penutupan_kelompok', 'penilaian_mid', 'target_santri', 'roling', 'setoran_harian',
     'permintaan_edit_setoran', 'permintaan_edit_roling',
     'alihan_kelompok', 'penempatan', 'kalender_efektif', 'periode', 'santri', 'kelompok',
-    'akun', 'orang_peran', 'orang', 'pengaturan', 'tahun_ajaran', 'wilayah',
+    'akun', 'orang_peran', 'foto_profil', 'orang', 'pengaturan', 'tahun_ajaran', 'wilayah',
   ];
   transaksi(() => {
     for (const t of urutan) run(`DELETE FROM ${t}`);

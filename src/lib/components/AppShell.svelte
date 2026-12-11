@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
 
-	let { user, children }: { user: { id: number; nama: string; username: string; peran: string[] }; children: () => unknown } = $props();
+	let { user, children }: { user: { id: number; nama: string; username: string; foto_versi?: string | null; peran: string[] }; children: () => unknown } = $props();
 	let sidebarOpen = $state(false);
 	// Halaman pertama setelah login tampil dengan sidebar tersembunyi.
 	let sidebarCollapsed = $state(true);
@@ -82,6 +82,7 @@
 		}))
 		.filter((group) => group.items.length));
 	const initials = $derived((user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
+	const fotoUrl = $derived(user.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(user.foto_versi)}` : '');
 	const sidebarExpanded = $derived(drawerLayout ? sidebarOpen : !sidebarCollapsed);
 
 	$effect(() => {
@@ -172,13 +173,13 @@
 		</div>
 		<div class="account-area">
 			<button type="button" class="account-trigger" aria-label="Menu akun" aria-expanded={accountOpen} onclick={() => (accountOpen = !accountOpen)}>
-				<span class="avatar">{initials}</span>
+				<span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span>
 				<span class="account-copy"><strong>{user.nama || user.username}</strong><small>{user.username}</small></span>
 				<span class="account-chevron" aria-hidden="true">{accountOpen ? '▴' : '▾'}</span>
 			</button>
 			{#if accountOpen}
 				<div class="account-menu" role="menu" aria-label="Menu akun">
-					<div class="account-menu-heading"><span class="avatar">{initials}</span><span><strong>{user.nama || user.username}</strong><small>{user.username}</small></span></div>
+					<div class="account-menu-heading"><span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span><span><strong>{user.nama || user.username}</strong><small>{user.username}</small></span></div>
 					<div class="menu-divider"></div>
 					<button type="button" role="menuitem" onclick={toggleTheme}>{tema === 'gelap' ? '☀' : '☾'} <span>{tema === 'gelap' ? 'Tema terang' : 'Tema gelap'}</span></button>
 					<a role="menuitem" href="/app/akun" onclick={() => (accountOpen = false)}>☺ <span>Akun Saya</span></a>
@@ -270,6 +271,9 @@
 	.account-trigger:hover,.account-trigger[aria-expanded='true'] { border-color:#bfe3cb; background:#effaf2; }
 	.avatar { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:50%; background:var(--color-leaf); color:#fff; font-size:11px; font-weight:750; }
 	.account-trigger .avatar { border:2px solid #ffffff; background:var(--color-leaf); color:#ffffff; box-shadow:0 2px 7px rgb(0 102 41 / .22); }
+	/* Foto profil mengisi lingkaran avatar dengan outline hijau. */
+	.avatar.foto { padding:0; overflow:hidden; border:2px solid var(--color-leaf); background:var(--color-cream); }
+	.avatar.foto img { display:block; width:100%; height:100%; object-fit:cover; border-radius:50%; }
 	.account-copy strong,.account-copy small { display:block; max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 	.account-trigger .account-copy strong { color:#123c29; font-size:11px; font-weight: 600; }
 	.account-trigger .account-copy small { margin-top:1px; color:#648072; font-size:9.5px; }

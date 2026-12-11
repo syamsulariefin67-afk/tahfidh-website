@@ -34,6 +34,13 @@ function denganPeran(baris) {
   return bentukOrang(baris, peranOrang, akun);
 }
 
+/** Profil akun sendiri, ditambah penanda versi foto untuk URL avatar. */
+function profilSaya(orangId) {
+  const baris = denganPeran(get('SELECT * FROM orang WHERE id = ?', [orangId]));
+  baris.foto_versi = get('SELECT updated_at FROM foto_profil WHERE orang_id = ?', [orangId])?.updated_at || null;
+  return baris;
+}
+
 /** Muat seluruh orang sekaligus dengan 3 query, bukan 2 query per orang. */
 function semuaOrang() {
   const baris = all('SELECT * FROM orang ORDER BY id');
@@ -115,14 +122,65 @@ orangRouter.get('/penanda-tangan', asyncHandler((req, res) => {
 }));
 
 orangRouter.get('/akun-saya/profil', asyncHandler((req, res) => {
-  return sukses(res, denganPeran(get('SELECT * FROM orang WHERE id = ?', [req.user.orang_id])));
+  return sukses(res, profilSaya(req.user.orang_id));
 }));
 
 orangRouter.put('/akun-saya/profil', asyncHandler((req, res) => {
   const b = body(req);
   if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) return gagal(res, 400, 'Format email tidak valid.');
   run('UPDATE orang SET email=?, telepon=?, updated_at=? WHERE id=?', [b.email || null, b.telepon || null, now(), req.user.orang_id]);
-  return sukses(res, denganPeran(get('SELECT * FROM orang WHERE id = ?', [req.user.orang_id])), 'Profil tersimpan.');
+  return sukses(res, profilSaya(req.user.orang_id), 'Profil tersimpan.');
+}));
+
+/** Foto profil opsional: dikompres di browser, disimpan terpisah dari tabel orang. */
+const POLA_FOTO = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
+const FOTO_MAKS_BYTE = 200 * 1024;
+
+function gambarValid(jenis, isi) {
+  if (jenis === 'image/jpeg') return isi[0] === 0xff && isi[1] === 0xd8 && isi[2] === 0xff;
+  if (jenis === 'image/png') {
+    return isi.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  if (jenis === 'image/webp') {
+    return isi.subarray(0, 4).toString('latin1') === 'RIFF' && isi.subarray(8, 12).toString('latin1') === 'WEBP';
+  }
+  return false;
+}
+
+/** Foto profil akun yang sedang login, dikirim sebagai biner dengan cache panjang. */
+orangRouter.get('/akun-saya/foto', asyncHandler((req, res) => {
+  const baris = get('SELECT foto FROM foto_profil WHERE orang_id = ?', [req.user.orang_id]);
+  if (!baris?.foto) return gagal(res, 404, 'Foto profil belum diunggah.');
+  const cocok = POLA_FOTO.exec(baris.foto);
+  if (!cocok) return gagal(res, 404, 'Foto profil tidak dapat dibaca.');
+  const isi = Buffer.from(cocok[2], 'base64');
+  res.setHeader('Content-Type', cocok[1]);
+  res.setHeader('Content-Length', String(isi.length));
+  // URL memakai penanda versi (?v=updated_at), jadi aman di-cache lama.
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  return res.send(isi);
+}));
+
+orangRouter.put('/akun-saya/foto', asyncHandler((req, res) => {
+  const cocok = POLA_FOTO.exec(String(body(req).foto || ''));
+  if (!cocok) return gagal(res, 400, 'Foto harus berupa gambar JPG, PNG, atau WebP.');
+  const isi = Buffer.from(cocok[2], 'base64');
+  if (isi.length < 64) return gagal(res, 400, 'Berkas foto tidak valid.');
+  if (isi.length > FOTO_MAKS_BYTE) return gagal(res, 400, 'Ukuran foto maksimal 200 KB setelah diperkecil.');
+  if (!gambarValid(cocok[1], isi)) return gagal(res, 400, 'Isi berkas tidak cocok dengan format gambar.');
+  const waktu = now();
+  run(`INSERT INTO foto_profil (orang_id, foto, updated_at) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE foto=VALUES(foto), updated_at=VALUES(updated_at)`,
+    [req.user.orang_id, cocok[0], waktu]);
+  log({ tabel: 'foto_profil', ref_id: req.user.orang_id, aksi: 'unggah', oleh: req.user.username });
+  return sukses(res, { versi: waktu }, 'Foto profil tersimpan.');
+}));
+
+orangRouter.delete('/akun-saya/foto', asyncHandler((req, res) => {
+  run('DELETE FROM foto_profil WHERE orang_id = ?', [req.user.orang_id]);
+  log({ tabel: 'foto_profil', ref_id: req.user.orang_id, aksi: 'hapus', oleh: req.user.username });
+  return sukses(res, { versi: null }, 'Foto profil dihapus.');
 }));
 
 orangRouter.get('/:id', asyncHandler((req, res) => {
@@ -174,6 +232,7 @@ orangRouter.post('/hapus', peran('admin', 'super_admin'), asyncHandler((req, res
       }
       run('DELETE FROM akun WHERE orang_id = ?', [id]);
       run('DELETE FROM orang_peran WHERE orang_id = ?', [id]);
+      run('DELETE FROM foto_profil WHERE orang_id = ?', [id]);
       run('DELETE FROM orang WHERE id = ?', [id]);
       dihapus++;
     }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
 	import { api, unduhCsv } from '#lib/api.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import ImportData from './ImportData.svelte';
@@ -52,6 +53,10 @@
 	let passwordForm = $state({ current: '', next: '', repeat: '' });
 	let delegationForm = $state<any>({ kelompok_id: '', target_kelompok_id: '', mulai: '', selesai: '', sesi: 'pagi,sore', alasan: '' });
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
+	let fotoBusy = $state(false);
+	let fotoError = $state('');
+	const fotoAkunUrl = $derived(profile.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(profile.foto_versi)}` : '');
+	const inisialAkun = $derived((profile.nama || user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((bagian: string) => bagian[0]).join('').toUpperCase());
 	const pengaturanLanjutanEnabled = false;
 
 	const roleOptions = [
@@ -360,6 +365,75 @@
 		event.preventDefault();
 		try { profile = await api('/orang/akun-saya/profil', { method: 'PUT', body: { email: profile.email, telepon: profile.telepon } }); notice = 'Kontak akun tersimpan.'; }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Profil belum dapat disimpan.'; }
+	}
+
+	/** Potong tengah menjadi persegi lalu perkecil ke 256 px agar unggahan ringan. */
+	async function siapkanFoto(file: File) {
+		const bitmap = await createImageBitmap(file).catch(() => {
+			throw new Error('Gambar tidak dapat dibaca. Coba file JPG, PNG, atau WebP lain.');
+		});
+		try {
+			const sisi = Math.min(bitmap.width, bitmap.height);
+			const kiri = (bitmap.width - sisi) / 2;
+			const atas = (bitmap.height - sisi) / 2;
+			const kanvas = document.createElement('canvas');
+			kanvas.width = 256;
+			kanvas.height = 256;
+			const konteks = kanvas.getContext('2d');
+			if (!konteks) throw new Error('Browser tidak mendukung pengolahan gambar.');
+			konteks.fillStyle = '#ffffff';
+			konteks.fillRect(0, 0, 256, 256);
+			konteks.drawImage(bitmap, kiri, atas, sisi, sisi, 0, 0, 256, 256);
+			return kanvas.toDataURL('image/jpeg', 0.85);
+		} finally {
+			bitmap.close();
+		}
+	}
+
+	async function unggahFoto(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		fotoError = '';
+		if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+			fotoError = 'Pilih gambar JPG, PNG, atau WebP.';
+			return;
+		}
+		if (file.size > 10 * 1024 * 1024) {
+			fotoError = 'Ukuran berkas maksimal 10 MB.';
+			return;
+		}
+		fotoBusy = true;
+		errorMessage = '';
+		try {
+			const foto = await siapkanFoto(file);
+			const hasil = await api('/orang/akun-saya/foto', { method: 'PUT', body: { foto } });
+			profile = { ...profile, foto_versi: hasil?.versi || new Date().toISOString() };
+			await invalidateAll();
+			notice = 'Foto profil tersimpan.';
+		} catch (error) {
+			fotoError = error instanceof Error ? error.message : 'Foto profil belum dapat disimpan.';
+		} finally {
+			fotoBusy = false;
+		}
+	}
+
+	async function hapusFoto() {
+		if (!window.confirm('Hapus foto profil? Avatar akan kembali memakai inisial nama.')) return;
+		fotoBusy = true;
+		fotoError = '';
+		errorMessage = '';
+		try {
+			await api('/orang/akun-saya/foto', { method: 'DELETE' });
+			profile = { ...profile, foto_versi: null };
+			await invalidateAll();
+			notice = 'Foto profil dihapus.';
+		} catch (error) {
+			fotoError = error instanceof Error ? error.message : 'Foto profil belum dapat dihapus.';
+		} finally {
+			fotoBusy = false;
+		}
 	}
 
 	async function gantiSandi(event: SubmitEvent) {
@@ -680,6 +754,25 @@
 	<div class="grid gap-5 xl:grid-cols-2">
 		<form onsubmit={simpanProfil} class="rounded-2xl border border-line bg-white p-5">
 			<h3 class="text-lg font-semibold text-ink">Profil akun</h3><p class="mt-1 text-sm text-muted">ID, nama, dan peran mengikuti Data Induk.</p>
+			<div class="foto-profil">
+				<span class="foto-avatar" class:ada={Boolean(fotoAkunUrl)}>
+					{#if fotoAkunUrl}<img src={fotoAkunUrl} alt="Foto profil {profile.nama || user.nama}" />{:else}{inisialAkun}{/if}
+				</span>
+				<div class="foto-copy">
+					<strong>Foto profil <span class="opsional">opsional</span></strong>
+					<p>JPG, PNG, atau WebP. Foto otomatis diperkecil dan mengisi lingkaran avatar.</p>
+					<div class="foto-aksi">
+						<label class="foto-pilih" class:nonaktif={fotoBusy}>
+							{fotoBusy ? 'Memproses…' : fotoAkunUrl ? 'Ganti foto' : 'Unggah foto'}
+							<input type="file" accept="image/jpeg,image/png,image/webp" onchange={unggahFoto} disabled={fotoBusy} hidden />
+						</label>
+						{#if fotoAkunUrl}
+							<button type="button" class="foto-hapus" onclick={hapusFoto} disabled={fotoBusy}>Hapus foto</button>
+						{/if}
+					</div>
+					{#if fotoError}<small class="foto-galat" role="alert">{fotoError}</small>{/if}
+				</div>
+			</div>
 			<div class="mt-5 grid gap-3 sm:grid-cols-2"><label class="text-sm font-medium">ID<input disabled value={profile.id || ''} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Peran<input disabled value={(profile.peran || []).join(', ')} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Status<input disabled value={`${profile.status || ''}${profile.sandiAwal ? ' - sandi awal' : ''}`} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Nama<input disabled value={profile.nama || ''} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Username<input disabled value={profile.akun?.username || user.username} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Email<input type="email" bind:value={profile.email} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">No. telepon<input bind:value={profile.telepon} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label></div>
 			<Button type="submit" class="mt-4">Simpan kontak</Button>
 		</form>
@@ -844,6 +937,71 @@
 	.tombol-hapus:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+
+	/* Foto profil opsional di halaman Akun Saya. */
+	.foto-profil {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		margin-top: 18px;
+		padding: 14px;
+		border: 1px solid var(--color-line);
+		background: var(--color-cream);
+	}
+	.foto-avatar {
+		display: grid;
+		place-items: center;
+		width: 72px;
+		height: 72px;
+		flex-shrink: 0;
+		overflow: hidden;
+		border: 2px solid var(--color-line);
+		border-radius: 50%;
+		background: var(--color-paper);
+		color: var(--color-leaf);
+		font-size: 22px;
+		font-weight: 700;
+	}
+	.foto-avatar.ada { border-color: var(--color-leaf); }
+	.foto-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+	.foto-copy { min-width: 0; }
+	.foto-copy strong { display: block; color: var(--color-ink); font-size: 13px; font-weight: 600; }
+	.foto-copy .opsional {
+		margin-left: 6px;
+		padding: 1px 7px;
+		border-radius: var(--ds-radius-badge, 999px);
+		background: var(--color-paper);
+		color: var(--color-muted);
+		font-size: 11px;
+		font-weight: 600;
+	}
+	.foto-copy p { margin: 2px 0 0; color: var(--color-muted); font-size: 12px; line-height: 1.4; }
+	.foto-aksi { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+	.foto-pilih,
+	.foto-hapus {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: var(--ds-control-height-sm, 34px);
+		padding: 0 12px;
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-control, 0);
+		background: var(--color-paper);
+		color: var(--color-ink);
+		font-size: 12px;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.foto-pilih { border-color: var(--color-leaf); color: var(--color-leaf); }
+	.foto-pilih.nonaktif { opacity: 0.6; cursor: progress; }
+	.foto-hapus { border-color: #f0c9c9; background: #fff6f6; color: #a12222; }
+	.foto-hapus:hover:not(:disabled) { border-color: #d98a8a; background: #fdecec; }
+	.foto-hapus:disabled { opacity: 0.55; }
+	.foto-galat { display: block; margin-top: 6px; color: #b4233b; font-size: 12px; }
+	@media (max-width: 520px) {
+		.foto-profil { align-items: flex-start; }
+		.foto-avatar { width: 60px; height: 60px; font-size: 18px; }
 	}
 
 	/* Tampilan kartu Data Master untuk tablet dan HP. Tabel tetap dipakai di desktop. */

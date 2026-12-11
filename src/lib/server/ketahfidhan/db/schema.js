@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS orang_peran (
   FOREIGN KEY (peran_kode) REFERENCES peran(kode) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Foto profil disimpan terpisah agar daftar orang tidak ikut menarik gambar.
+CREATE TABLE IF NOT EXISTS foto_profil (
+  orang_id   VARCHAR(16) PRIMARY KEY,
+  foto       LONGTEXT NOT NULL,
+  updated_at VARCHAR(40) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS akun (
   id                  INT AUTO_INCREMENT PRIMARY KEY,
   orang_id            VARCHAR(16) NOT NULL UNIQUE,
