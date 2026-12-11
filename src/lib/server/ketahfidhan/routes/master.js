@@ -27,7 +27,7 @@ function cariOrang(nama, peranKode) {
   if (!kunci) return { err: 'Nama kosong.' };
   const semua = (all('SELECT id, nama, status FROM orang')).filter((o) => namaKunci(o.nama) === kunci);
   if (!semua.length) return { err: `"${nama}" tidak terdaftar di Asatidz.` };
-  // Nama boleh kembar â€” peran yang membedakan.
+  // Nama boleh kembar — peran yang membedakan.
   let cocok = semua;
   if (peranKode) {
     cocok = [];
@@ -557,7 +557,7 @@ masterRouter.post('/kelompok/import', peran('admin', 'super_admin'), asyncHandle
     if (item.jenis === 'Khotimin') { item.kelas = ''; item.program = 'Khotimin'; }
     else {
       item.kelas = normTingkat(item.kelas);
-      if (!item.kelas) item.errors.push(`Tingkat "${r.kelas}" tidak dikenal. Pilihan: 1â€“6, Takmili.`);
+      if (!item.kelas) item.errors.push(`Tingkat "${r.kelas}" tidak dikenal. Pilihan: 1–6, Takmili.`);
       item.program = normProgram(item.program);
       if (!item.program) item.errors.push(`Program "${r.program}" tidak dikenal. Pilihan: Biasa, Takhassus, MAK.`);
     }
