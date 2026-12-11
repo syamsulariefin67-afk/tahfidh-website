@@ -12,13 +12,49 @@
 	let err = $state('');
 	let loading = $state(false);
 	let temaLogo = $state<'terang' | 'gelap'>('terang');
+	let saranAkun = $state<{ username: string; password: string } | null>(null);
+	let popoverAkun = $state(false);
+	let wadahUsername: HTMLDivElement;
+	let itemAkun: HTMLButtonElement;
+	let inputSandi: HTMLInputElement;
 
 	// "Ingat saya" menyimpan akun di perangkat ini agar kolom username dan
 	// sandi terisi otomatis. Login tetap hanya terjadi saat tombol Masuk ditekan.
 	function ubahIngat(event: Event) {
 		// Saat pilihan dilepas, akun yang tersimpan langsung dilupakan.
 		ingat = (event.currentTarget as HTMLInputElement).checked;
-		if (!ingat) hapusAkunDiingat();
+		if (!ingat) {
+			hapusAkunDiingat();
+			saranAkun = null;
+			popoverAkun = false;
+		}
+	}
+
+	function bukaSaranAkun() {
+		popoverAkun = Boolean(saranAkun);
+	}
+
+	function tutupSaranAkun(event: FocusEvent) {
+		if (!wadahUsername?.contains(event.relatedTarget as Node | null)) popoverAkun = false;
+	}
+
+	function tombolUsername(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			popoverAkun = false;
+			return;
+		}
+		if (event.key === 'ArrowDown' && popoverAkun) {
+			event.preventDefault();
+			itemAkun?.focus();
+		}
+	}
+
+	function pakaiAkunTersimpan() {
+		if (!saranAkun) return;
+		username = saranAkun.username;
+		password = saranAkun.password;
+		popoverAkun = false;
+		inputSandi?.focus();
 	}
 
 	onMount(() => {
@@ -32,7 +68,13 @@
 			username = tersimpan.username;
 			password = tersimpan.password;
 			ingat = true;
+			saranAkun = tersimpan;
 		}
+		const tutupDiLuar = (event: MouseEvent) => {
+			if (!wadahUsername?.contains(event.target as Node)) popoverAkun = false;
+		};
+		document.addEventListener('click', tutupDiLuar);
+		return () => document.removeEventListener('click', tutupDiLuar);
 	});
 
 	async function masuk(event: SubmitEvent) {
@@ -45,8 +87,13 @@
 				method: 'POST',
 				body: { username: username.trim(), password }
 			});
-			if (ingat) simpanAkunDiingat(username, password);
-			else hapusAkunDiingat();
+			if (ingat) {
+				simpanAkunDiingat(username, password);
+				saranAkun = { username: username.trim(), password };
+			} else {
+				hapusAkunDiingat();
+				saranAkun = null;
+			}
 			await goto(data.user.must_change_password ? '/ganti-sandi' : '/app/beranda');
 		} catch (error) {
 			err = error instanceof Error ? error.message : 'Tidak dapat masuk.';
@@ -75,17 +122,35 @@
 
 			<form onsubmit={masuk}>
 				<label class="sr-only" for="login-username">Username</label>
-				<div class="login-field">
-					<svg viewBox="0 0 24 24" aria-hidden="true">
-						<path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" />
-					</svg>
-					<input
-						id="login-username"
-						bind:value={username}
-						placeholder="Username"
-						autocomplete="username"
-						required
-					/>
+				<div class="login-field-wrap" bind:this={wadahUsername} onfocusout={tutupSaranAkun}>
+					<div class="login-field">
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" />
+						</svg>
+						<input
+							id="login-username"
+							bind:value={username}
+							placeholder="Username"
+							autocomplete="username"
+							required
+							aria-expanded={popoverAkun}
+							aria-controls="saran-akun"
+							onfocus={bukaSaranAkun}
+							onclick={bukaSaranAkun}
+							oninput={() => (popoverAkun = false)}
+							onkeydown={tombolUsername}
+						/>
+					</div>
+					{#if popoverAkun && saranAkun}
+						<div class="akun-popover" id="saran-akun" role="listbox" aria-label="Akun tersimpan">
+							<p class="akun-popover-label">Akun tersimpan</p>
+							<button type="button" class="akun-item" role="option" aria-selected="false" bind:this={itemAkun} onclick={pakaiAkunTersimpan}>
+								<span class="akun-avatar" aria-hidden="true">{saranAkun.username.slice(0, 1).toUpperCase()}</span>
+								<span class="akun-copy"><strong>{saranAkun.username}</strong><small>•••••••• · sandi tersimpan</small></span>
+								<span class="akun-pakai">Gunakan</span>
+							</button>
+						</div>
+					{/if}
 				</div>
 
 				<label class="sr-only" for="login-password">Kata sandi</label>
@@ -99,6 +164,7 @@
 						id="login-password"
 						type={lihat ? 'text' : 'password'}
 						bind:value={password}
+						bind:this={inputSandi}
 						placeholder="Kata sandi"
 						autocomplete="current-password"
 						required
@@ -164,3 +230,89 @@
 		</footer>
 	</section>
 </main>
+
+<style>
+	.login-field-wrap { position: relative; }
+	.akun-popover {
+		position: absolute;
+		z-index: 5;
+		top: calc(100% - 6px);
+		right: 0;
+		left: 0;
+		padding: 7px;
+		border: 1px solid rgb(255 255 255 / .55);
+		border-radius: 0;
+		background: rgb(255 255 255 / .97);
+		box-shadow: 0 18px 40px rgb(6 45 34 / .24);
+		backdrop-filter: blur(16px) saturate(120%);
+		-webkit-backdrop-filter: blur(16px) saturate(120%);
+		animation: akun-muncul .12s ease-out;
+	}
+	@keyframes akun-muncul {
+		from { opacity: 0; transform: translateY(-4px); }
+		to { opacity: 1; transform: none; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.akun-popover { animation: none; }
+	}
+	.akun-popover-label {
+		margin: 2px 7px 6px;
+		color: #6b7d73;
+		font-size: 9px;
+		font-weight: 700;
+		letter-spacing: .13em;
+		text-transform: uppercase;
+	}
+	.akun-item {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 10px;
+		padding: 9px 8px;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		text-align: left;
+		cursor: pointer;
+	}
+	.akun-item:hover,
+	.akun-item:focus-visible { background: #eef6f1; outline: none; }
+	.akun-avatar {
+		display: grid;
+		width: 30px;
+		height: 30px;
+		place-items: center;
+		flex: 0 0 auto;
+		border-radius: 50%;
+		background: #e5f5e9;
+		color: #007a29;
+		font-size: 12px;
+		font-weight: 700;
+	}
+	.akun-copy { min-width: 0; flex: 1; }
+	.akun-copy strong {
+		display: block;
+		overflow: hidden;
+		color: #1c2a23;
+		font-size: 12.5px;
+		font-weight: 650;
+		line-height: 1.3;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.akun-copy small {
+		display: block;
+		margin-top: 1px;
+		color: #7b8a81;
+		font-size: 10.5px;
+		letter-spacing: .03em;
+	}
+	.akun-pakai {
+		flex: 0 0 auto;
+		color: #009933;
+		font-size: 9.5px;
+		font-weight: 700;
+		letter-spacing: .04em;
+		text-transform: uppercase;
+	}
+</style>
