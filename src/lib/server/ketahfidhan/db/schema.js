@@ -477,6 +477,9 @@ CREATE TABLE IF NOT EXISTS log_perubahan (
   detail      LONGTEXT,
   alasan      TEXT,
   oleh        VARCHAR(255),
-  created_at  VARCHAR(40) NOT NULL
+  created_at  VARCHAR(40) NOT NULL,
+  KEY idx_log_created (created_at),
+  KEY idx_log_tabel (tabel),
+  KEY idx_log_oleh (oleh)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `;

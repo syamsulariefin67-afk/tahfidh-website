@@ -55,6 +55,7 @@ export const MENU_GROUPS = [
 		items: [
 			{ id: 'pengaturan', name: 'Pengaturan', href: '/app/pengaturan', icon: '⚑', peran: ['admin', 'sekretaris'] },
 			{ id: 'hak-akses', name: 'Hak Akses', href: '/app/hak-akses', icon: '⚿', peran: [], terkunci: 'super_admin' },
+			{ id: 'log-perubahan', name: 'Log Perubahan', href: '/app/log-perubahan', icon: '≡', peran: [], terkunci: 'super_admin' },
 			{ id: 'akun', name: 'Akun Saya', href: '/app/akun', icon: '☺', peran: [], terkunci: 'semua' },
 			{ id: 'tahun', name: 'Periode & Kalender', href: '/app/tahun', icon: '▤', peran: ['admin', 'sekretaris'] },
 			{ id: 'tutup-mid', name: 'Tutup Mid', href: '/app/tutup-mid', icon: '▣', peran: ['muhaffidh', 'admin'], segera: true },

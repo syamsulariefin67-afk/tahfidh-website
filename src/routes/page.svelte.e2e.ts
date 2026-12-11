@@ -13,7 +13,8 @@ const menuRoutes = [
 	'/app/setoran', '/app/roling', '/app/pantau', '/app/rekap', '/app/alihkan',
 	'/app/pengaturan', '/app/akun', '/app/tahun', '/app/tutup-mid', '/app/koreksi',
 	'/app/diagnosa', '/app/uhq', '/app/uhq-nonformal', '/app/target-uhq',
-	'/app/hasil-uhq', '/app/rubrik', '/app/target', '/app/hasil', '/app/raport', '/app/evaluasi'
+	'/app/hasil-uhq', '/app/rubrik', '/app/target', '/app/hasil', '/app/raport', '/app/evaluasi',
+	'/app/log-perubahan'
 ];
 
 for (const route of menuRoutes) {

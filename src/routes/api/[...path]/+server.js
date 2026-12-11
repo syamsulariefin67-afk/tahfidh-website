@@ -3,6 +3,7 @@ import { migrasi } from '#lib/server/ketahfidhan/db/index.js';
 import { dalamAntrean } from '#lib/server/ketahfidhan/db/queue.js';
 import { authRouter } from '#lib/server/ketahfidhan/routes/auth.js';
 import { hasilRouter } from '#lib/server/ketahfidhan/routes/hasil.js';
+import { logRouter } from '#lib/server/ketahfidhan/routes/log.js';
 import { masterRouter } from '#lib/server/ketahfidhan/routes/master.js';
 import { operasionalRouter } from '#lib/server/ketahfidhan/routes/operasional.js';
 import { orangRouter } from '#lib/server/ketahfidhan/routes/orang.js';
@@ -17,6 +18,7 @@ const grup = [
 	['/orang', orangRouter],
 	['/santri', santriRouter],
 	['/master', masterRouter],
+	['/log', logRouter],
 	['/periode', periodeRouter],
 	['/operasional', operasionalRouter],
 	['/hasil', hasilRouter],

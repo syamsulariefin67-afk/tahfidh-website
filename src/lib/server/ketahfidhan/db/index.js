@@ -106,6 +106,14 @@ function pastikanIndeks(tabel, nama, kolom) {
 	if (!ada) run(`ALTER TABLE \`${tabel}\` ADD UNIQUE KEY \`${nama}\` (${kolom.map((koluna) => `\`${koluna}\``).join(', ')})`);
 }
 
+function pastikanIndeksBiasa(tabel, nama, kolom) {
+	const ada = get(
+		`SELECT 1 AS ada FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
+		[tabel, nama]
+	);
+	if (!ada) run(`ALTER TABLE \`${tabel}\` ADD KEY \`${nama}\` (${kolom.map((koluna) => `\`${koluna}\``).join(', ')})`);
+}
+
 export function migrasi() {
 	if (initialized) return;
 	const conn = pastikanKoneksi();
@@ -170,6 +178,9 @@ export function migrasi() {
 			run('ALTER TABLE uhq_absen_sesi DROP INDEX uq_absen');
 		}
 		pastikanIndeks('uhq_absen_sesi', 'uq_absen_hari', ['uhq_kelompok_id', 'tanggal', 'sesi']);
+		pastikanIndeksBiasa('log_perubahan', 'idx_log_created', ['created_at']);
+		pastikanIndeksBiasa('log_perubahan', 'idx_log_tabel', ['tabel']);
+		pastikanIndeksBiasa('log_perubahan', 'idx_log_oleh', ['oleh']);
 
 		if (!get("SELECT nilai FROM pengaturan WHERE kunci = 'sesi_tasmi'")) {
 			setPengaturan('sesi_tasmi', SESI_DEFAULT);

@@ -360,7 +360,18 @@ orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, re
           const username = buatAkun(item.id, item.nama, { dipakai: dipakaiUsername, hash: hashAwal });
           dibuat.push({ id: item.id, nama: item.nama, username, sandi: 'password123' });
         }
-        log({ tabel: 'orang', ref_id: item.id, aksi: 'impor', oleh: req.user.username });
+      }
+      if (valid.length) {
+        log({
+          tabel: 'orang',
+          aksi: 'impor',
+          detail: {
+            jumlah: valid.length,
+            baru: valid.filter((x) => x.action === 'new').length,
+            diperbarui: valid.filter((x) => x.action === 'upd').length
+          },
+          oleh: req.user.username
+        });
       }
     });
   }

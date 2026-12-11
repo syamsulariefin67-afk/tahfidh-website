@@ -590,7 +590,18 @@ masterRouter.post('/kelompok/import', peran('admin', 'super_admin'), asyncHandle
              it.program, it.wilayah || null, ta.id, it.muhaffidh_id, it.mursyid_id, now(), now()]);
           nomor++;
         }
-        log({ tabel: 'kelompok', aksi: 'impor', oleh: req.user.username });
+      }
+      if (valid.length) {
+        log({
+          tabel: 'kelompok',
+          aksi: 'impor',
+          detail: {
+            jumlah: valid.length,
+            baru: valid.filter((x) => x.action === 'new').length,
+            diperbarui: valid.filter((x) => x.action === 'upd').length
+          },
+          oleh: req.user.username
+        });
       }
     });
   }
@@ -652,7 +663,14 @@ masterRouter.post('/penempatan/import', peran('admin', 'sekretaris', 'operator',
         run('UPDATE santri SET kelompok_id=?, mursyid_id=?, updated_at=? WHERE nis=?', [it.kelompok_id, it.mursyid_id, now(), it.nis]);
         run(`INSERT INTO penempatan (nis,tahun_id,kelompok_id,mursyid_id,mulai,alasan,oleh,created_at) VALUES (?,?,?,?,?,?,?,?)`,
           [it.nis, ta.id, it.kelompok_id, it.mursyid_id, now().slice(0, 10), 'Impor penempatan', req.user.nama, now()]);
-        log({ tabel: 'penempatan', ref_id: it.nis, aksi: 'impor_penempatan', oleh: req.user.username });
+      }
+      if (valid.length) {
+        log({
+          tabel: 'penempatan',
+          aksi: 'impor_penempatan',
+          detail: { jumlah: valid.length },
+          oleh: req.user.username
+        });
       }
     });
   }

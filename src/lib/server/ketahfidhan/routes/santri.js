@@ -350,7 +350,19 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
           catatPenempatan(item.nis, tahun.id, item.kelompok_id, null,
             item.action === 'new' ? 'Santri baru' : 'Sinkronisasi impor', req.user.nama);
         }
-        log({ tabel: 'santri', ref_id: item.nis, aksi: 'impor', detail: { mode, kelompok: item.kelompok_nama || null }, oleh: req.user.username });
+      }
+      if (valid.length) {
+        log({
+          tabel: 'santri',
+          aksi: 'impor',
+          detail: {
+            mode,
+            jumlah: valid.length,
+            baru: valid.filter((x) => x.action === 'new').length,
+            diperbarui: valid.filter((x) => x.action === 'upd').length
+          },
+          oleh: req.user.username
+        });
       }
     });
   }
