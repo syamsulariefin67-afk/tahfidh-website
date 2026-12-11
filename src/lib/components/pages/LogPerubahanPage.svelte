@@ -488,6 +488,7 @@
 		font-weight: 600;
 	}
 	.log-pesan {
+		flex: 0 0 auto;
 		margin: 0;
 		padding: 9px 12px;
 		border: 1px solid #bfe3cb;
@@ -503,6 +504,7 @@
 	}
 
 	.log-bersih {
+		flex: 0 0 auto;
 		border: 1px solid #f0d9a8;
 		background: #fffaf0;
 		padding: 14px 16px;

@@ -345,6 +345,15 @@
 		.halaman[data-halaman='hak-akses'] > :global(.hak-layout) { display:block; }
 		.halaman[data-halaman='hak-akses'] :global(.hak-card) { min-height:420px; }
 	}
+	/* Log Perubahan: halaman tidak ikut menggulir; daftar log menggulir di dalam tabel. */
+	.halaman[data-halaman='log-perubahan'] { display:flex; flex-direction:column; min-height:0; overflow:hidden; scrollbar-gutter:auto; }
+	.halaman[data-halaman='log-perubahan'] > :global(:not(.log-layout)) { flex:0 0 auto; }
+	.halaman[data-halaman='log-perubahan'] > :global(.log-layout) { flex:1 1 auto; min-height:0; }
+	@media (max-width:1023px) {
+		.halaman[data-halaman='log-perubahan'] { display:block; overflow:auto; scrollbar-gutter:stable; }
+		.halaman[data-halaman='log-perubahan'] > :global(.log-layout) { display:block; }
+		.halaman[data-halaman='log-perubahan'] :global(.log-card) { min-height:420px; }
+	}
 	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
 	:global(html[data-tema='gelap']) .shell::before {
 		background:linear-gradient(112deg, #163553 0%, #164451 47%, #17513f 100%);
