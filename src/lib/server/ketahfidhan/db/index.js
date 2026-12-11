@@ -112,6 +112,9 @@ export function migrasi() {
 	try {
 		queryDengan(conn, SCHEMA_SQL);
 
+		// Konsep Koreksi Posisi sudah dihapus; tabel lama dibersihkan bila masih ada.
+		run('DROP TABLE IF EXISTS koreksi_posisi');
+
 		const adaSesiMalam = pastikanKolom('kalender_efektif', 'sesi_malam', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('akun', 'sistem', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('akun', 'sandi_terlihat', 'VARCHAR(255) NULL');
@@ -135,7 +138,6 @@ export function migrasi() {
 		if (get("SELECT 1 AS ada FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'roling' AND column_name = 'bentuk'")) {
 			run('ALTER TABLE roling DROP COLUMN bentuk');
 		}
-		pastikanKolom('koreksi_posisi', 'periode_id', 'VARCHAR(32) NULL');
 		// Lengkapi periode_id data lama berdasarkan rentang tanggal Mid yang memuatnya.
 		run(`UPDATE setoran_harian sh SET sh.periode_id = (
 			SELECT p.id FROM periode p WHERE p.jenis='mid' AND p.tanggal_mulai<>''
@@ -147,11 +149,6 @@ export function migrasi() {
 				AND p.tanggal_mulai<=r.tanggal AND (p.tanggal_selesai='' OR p.tanggal_selesai>=r.tanggal)
 			ORDER BY p.urutan DESC LIMIT 1)
 			WHERE r.periode_id IS NULL`);
-		run(`UPDATE koreksi_posisi k SET k.periode_id = (
-			SELECT p.id FROM periode p WHERE p.jenis='mid' AND p.tanggal_mulai<>''
-				AND p.tanggal_mulai<=LEFT(k.created_at,10) AND (p.tanggal_selesai='' OR p.tanggal_selesai>=LEFT(k.created_at,10))
-			ORDER BY p.urutan DESC LIMIT 1)
-			WHERE k.periode_id IS NULL`);
 		pastikanKolom('uhq_setoran', 'tanggal', "VARCHAR(10) NOT NULL DEFAULT ''");
 		pastikanKolom('uhq_absen_sesi', 'tanggal', "VARCHAR(10) NOT NULL DEFAULT ''");
 		run("UPDATE uhq_setoran SET tanggal=LEFT(created_at,10) WHERE tanggal=''");

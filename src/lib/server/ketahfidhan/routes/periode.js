@@ -284,8 +284,6 @@ function tutupPeriode(req, res) {
     // Pastikan seluruh kegiatan dalam rentang Mid ini terhubung ke Mid tersebut.
     run('UPDATE setoran_harian SET periode_id=? WHERE periode_id IS NULL AND tanggal BETWEEN ? AND ?', [p.id, p.tanggal_mulai, selesai]);
     run('UPDATE roling SET periode_id=? WHERE periode_id IS NULL AND tanggal BETWEEN ? AND ?', [p.id, p.tanggal_mulai, selesai]);
-    run(`UPDATE koreksi_posisi SET periode_id=? WHERE periode_id IS NULL
-         AND LEFT(created_at,10) BETWEEN ? AND ?`, [p.id, p.tanggal_mulai, selesai]);
     run(`UPDATE periode SET tanggal_selesai=?, status='terkunci', sesi_acuan=?, dikunci_oleh=?, dikunci_pada=?, catatan=?, updated_at=? WHERE id=?`,
       [selesai, efektif, req.user.nama, now().slice(0, 10), alasan, now(), p.id]);
     selaraskanSemester(p.tahun_id);

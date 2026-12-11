@@ -916,6 +916,32 @@
 	}
 }
 
+/* Koreksi Input: dua kartu mengisi tepat satu layar; halaman tidak menggulir. */
+.halaman[data-halaman='koreksi'] {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	scrollbar-gutter: auto;
+}
+.halaman[data-halaman='koreksi'] > :not(.koreksi-layout) {
+	flex: 0 0 auto;
+}
+.halaman[data-halaman='koreksi'] > .koreksi-layout {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+@media (max-width: 1023px) {
+	.halaman[data-halaman='koreksi'] {
+		display: block;
+		overflow: auto;
+		scrollbar-gutter: stable;
+	}
+	.halaman[data-halaman='koreksi'] > .koreksi-layout {
+		display: block;
+	}
+}
+
 /* Status badges are soft pills with a clear border in every table. */
 .halaman .badge,
 .halaman span[class*='rounded-full'] {

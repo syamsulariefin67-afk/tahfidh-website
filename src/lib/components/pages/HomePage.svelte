@@ -97,12 +97,12 @@
 					<p class="approval-lead">Tidak ada permintaan edit yang menunggu.</p>
 				{/if}
 			</div>
-			<a href="/app/pantau" class="approval-manage">Kelola di Pantau Input →</a>
+			<a href="/app/koreksi" class="approval-manage">Kelola di Koreksi Input →</a>
 		</div>
 		{#if pendingApprovals.length}
 			<div class="approval-messages">
 				{#each pendingApprovals as row}
-					<a href="/app/pantau" class="approval-message">
+					<a href="/app/koreksi" class="approval-message">
 						<span class="approval-dot" aria-hidden="true">!</span>
 						<span class="approval-message-copy">
 							<strong>{row.nama_kelompok || row.kode_kelompok || '—'} · {formatTanggal(row.tanggal)}</strong>

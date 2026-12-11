@@ -326,20 +326,6 @@ CREATE TABLE IF NOT EXISTS penutupan_kelompok (
   FOREIGN KEY (periode_id) REFERENCES periode(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS koreksi_posisi (
-  id            INT AUTO_INCREMENT PRIMARY KEY,
-  periode_id    VARCHAR(32) NULL,
-  nis           VARCHAR(32) NOT NULL,
-  posisi_lama   INT NOT NULL,
-  posisi_baru   INT NOT NULL,
-  alasan        TEXT NOT NULL,
-  diajukan_oleh VARCHAR(255) NOT NULL,
-  disetujui_oleh VARCHAR(255),
-  status        VARCHAR(16) NOT NULL DEFAULT 'diajukan',
-  created_at    VARCHAR(40) NOT NULL,
-  FOREIGN KEY (nis) REFERENCES santri(nis)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE IF NOT EXISTS hasil_periode (
   id                INT AUTO_INCREMENT PRIMARY KEY,
   nis               VARCHAR(32) NOT NULL,

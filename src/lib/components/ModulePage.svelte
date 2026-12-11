@@ -9,9 +9,10 @@
 	import AcademicPage from '#lib/components/pages/AcademicPage.svelte';
 	import SoonPage from '#lib/components/pages/SoonPage.svelte';
 	import PantauPage from '#lib/components/pages/PantauPage.svelte';
+	import KoreksiInputPage from '#lib/components/pages/KoreksiInputPage.svelte';
 	let { module, user } = $props();
 
-	// Menu di luar alur validasi Login → Koreksi Posisi dinonaktifkan sementara.
+	// Menu di luar alur validasi Login → Koreksi Input dinonaktifkan sementara.
 	// Halaman dan API tetap tersimpan; hanya tampilan menu yang dialihkan ke coming soon.
 	const segeraHadir: Record<string, string> = {
 		'tutup-mid': 'Tutup Mid',
@@ -44,9 +45,11 @@
 	<SetoranPage {user} />
 {:else if module === 'pantau'}
 	<PantauPage {user} />
+{:else if module === 'koreksi'}
+	<KoreksiInputPage {user} />
 {:else if module === 'roling'}
 	<RolingPage {user} />
-{:else if ['rekap', 'koreksi'].includes(module)}
+{:else if module === 'rekap'}
 	<OperationsPage {module} {user} />
 {:else if module === 'tahun'}
 	<AcademicPage {module} {user} />

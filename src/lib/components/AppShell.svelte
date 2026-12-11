@@ -42,7 +42,7 @@
 				{ id: 'akun', name: 'Akun Saya', href: '/app/akun', icon: '☺', roles: [] },
 				{ id: 'tahun', name: 'Periode & Kalender', href: '/app/tahun', icon: '▤', roles: ['admin', 'sekretaris', 'super_admin'] },
 				{ id: 'tutup-mid', name: 'Tutup Mid', href: '/app/tutup-mid', icon: '▣', roles: ['muhaffidh', 'admin', 'super_admin'] },
-				{ id: 'koreksi', name: 'Koreksi Posisi', href: '/app/koreksi', icon: '⇄', roles: [] },
+				{ id: 'koreksi', name: 'Koreksi Input', href: '/app/koreksi', icon: '⇄', roles: ['admin', 'super_admin', 'sekretaris'] },
 				{ id: 'diagnosa', name: 'Diagnosa', href: '/app/diagnosa', icon: '⌕', roles: ['admin', 'super_admin'] }
 			]
 		},

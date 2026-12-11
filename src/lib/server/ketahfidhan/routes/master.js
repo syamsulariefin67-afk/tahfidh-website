@@ -668,7 +668,7 @@ masterRouter.put('/pengaturan/:kunci', peran('admin', 'super_admin'), asyncHandl
 masterRouter.post('/kosongkan', peran('super_admin'), asyncHandler((req, res) => {
   const urutan = [
     'sessi', 'sesi', 'log_perubahan', 'uhq_hasil', 'uhq_setoran', 'uhq_absen_sesi', 'uhq_evaluasi',
-    'uhq_peserta', 'uhq_kelompok', 'uhq', 'hasil_periode', 'raport_terbit', 'koreksi_posisi',
+    'uhq_peserta', 'uhq_kelompok', 'uhq', 'hasil_periode', 'raport_terbit',
     'penutupan_kelompok', 'penilaian_mid', 'target_santri', 'roling', 'setoran_harian',
     'permintaan_edit_setoran', 'permintaan_edit_roling',
     'alihan_kelompok', 'penempatan', 'kalender_efektif', 'periode', 'santri', 'kelompok',
@@ -691,49 +691,33 @@ masterRouter.post('/kosongkan', peran('super_admin'), asyncHandler((req, res) =>
 
 /**
  * Bangun ulang posisi hafalan dari mutasi yang tercatat:
- * posisi awal + seluruh ziyadah setoran, lalu koreksi posisi yang disetujui
- * diterapkan sebagai posisi absolut pada urutan waktunya.
+ * posisi awal + seluruh ziyadah setoran.
  */
 function bandingkanPosisiRiwayat() {
   const santri = all("SELECT nis, nama, posisi_awal_k, posisi_kini_k FROM santri WHERE status='Aktif' AND terhapus=0");
   const setoran = all('SELECT nis, tanggal, SUM(ziyadah) AS ziyadah FROM setoran_harian GROUP BY nis, tanggal');
-  const koreksi = all("SELECT nis, posisi_baru, created_at FROM koreksi_posisi WHERE status='disetujui' ORDER BY created_at, id");
 
   const peta = new Map(santri.map((s) => [s.nis, {
     nis: s.nis, nama: s.nama,
     awal: Number(s.posisi_awal_k || 0),
     kini: Number(s.posisi_kini_k || 0),
-    ziyadah: 0, jumlahKoreksi: 0, peristiwa: [],
+    ziyadah: 0,
   }]));
 
   for (const baris of setoran) {
     const item = peta.get(baris.nis);
     if (!item) continue;
-    const nilai = Number(baris.ziyadah || 0);
-    item.ziyadah += nilai;
-    item.peristiwa.push({ urut: `${baris.tanggal}T00:00:00.000Z|0`, jenis: 'ziyadah', nilai });
-  }
-  for (const baris of koreksi) {
-    const item = peta.get(baris.nis);
-    if (!item) continue;
-    const waktu = String(baris.created_at || '');
-    const urut = `${waktu.includes('T') ? waktu : `${waktu}T12:00:00.000Z`}|1`;
-    item.jumlahKoreksi += 1;
-    item.peristiwa.push({ urut, jenis: 'koreksi', nilai: Number(baris.posisi_baru || 0) });
+    item.ziyadah += Number(baris.ziyadah || 0);
   }
 
   const selisih = [];
   for (const item of peta.values()) {
-    item.peristiwa.sort((a, b) => a.urut.localeCompare(b.urut));
-    let posisi = item.awal;
-    for (const peristiwa of item.peristiwa) {
-      posisi = peristiwa.jenis === 'koreksi' ? peristiwa.nilai : Math.max(0, posisi + peristiwa.nilai);
-    }
-    const beda = item.kini - posisi;
+    const harapan = Math.max(0, item.awal + item.ziyadah);
+    const beda = item.kini - harapan;
     if (beda !== 0) {
       selisih.push({
         nis: item.nis, nama: item.nama, awal: item.awal, ziyadah: item.ziyadah,
-        koreksi: item.jumlahKoreksi, harapan: posisi, kini: item.kini, selisih: beda,
+        harapan, kini: item.kini, selisih: beda,
       });
     }
   }
@@ -742,7 +726,6 @@ function bandingkanPosisiRiwayat() {
     total: santri.length,
     sesuai: santri.length - selisih.length,
     selisih: selisih.length,
-    koreksi_disetujui: koreksi.length,
     baris: selisih.slice(0, 100),
   };
 }

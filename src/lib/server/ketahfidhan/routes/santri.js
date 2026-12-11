@@ -171,7 +171,7 @@ santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin'
 
 /** Tabel yang bergantung pada santri; harus dibersihkan sebelum baris santri dihapus. */
 const DEPENDEN_SANTRI = [
-  'uhq_peserta', 'hasil_periode', 'koreksi_posisi', 'penilaian_mid',
+  'uhq_peserta', 'hasil_periode', 'penilaian_mid',
   'target_santri', 'roling', 'setoran_harian', 'penempatan',
 ];
 

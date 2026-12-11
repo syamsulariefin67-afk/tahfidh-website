@@ -18,7 +18,7 @@ const urutanTabel = [
 	'tahun_ajaran', 'wilayah', 'kelompok', 'santri', 'penempatan',
 	'alihan_kelompok', 'pengaturan', 'periode', 'kalender_efektif', 'sesi',
 	'setoran_harian', 'roling', 'target_santri', 'penilaian_mid',
-	'penutupan_kelompok', 'koreksi_posisi', 'hasil_periode', 'raport_terbit',
+	'penutupan_kelompok', 'hasil_periode', 'raport_terbit',
 	'uhq', 'uhq_kelompok', 'uhq_peserta', 'uhq_setoran', 'uhq_absen_sesi',
 	'uhq_evaluasi', 'uhq_hasil', 'log_perubahan'
 ];

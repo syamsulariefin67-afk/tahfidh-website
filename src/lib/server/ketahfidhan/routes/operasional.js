@@ -613,7 +613,8 @@ operasionalRouter.get('/setoran/riwayat', asyncHandler((req, res) => {
 }));
 
 // ---------- Permintaan edit setoran masa lalu ----------
-const PERAN_PUTUS_EDIT = ['admin', 'super_admin'];
+/** Peran yang boleh melihat seluruh permintaan, bukan hanya miliknya sendiri. */
+const PERAN_LIHAT_SEMUA_EDIT = ['admin', 'super_admin', 'sekretaris'];
 
 /** Jangan bocorkan token sesi login ke klien. */
 function tanpaTokenSesi(rows) {
@@ -624,7 +625,7 @@ function tanpaTokenSesi(rows) {
 }
 
 function daftarPermintaanEdit(tabel, req, res) {
-  const admin = req.user.peran.some((p) => PERAN_PUTUS_EDIT.includes(p));
+  const lihatSemua = req.user.peran.some((p) => PERAN_LIHAT_SEMUA_EDIT.includes(p));
   const { tanggal, kelompok_id, status } = req.query;
   let sql = `SELECT p.*, k.nama AS nama_kelompok, k.kode AS kode_kelompok, o.nama AS nama_muhaffidh
              FROM \`${tabel}\` p
@@ -632,7 +633,7 @@ function daftarPermintaanEdit(tabel, req, res) {
              LEFT JOIN orang o ON o.id = k.muhaffidh_id
              WHERE 1=1`;
   const params = [];
-  if (!admin) { sql += ' AND p.diajukan_username = ?'; params.push(req.user.username); }
+  if (!lihatSemua) { sql += ' AND p.diajukan_username = ?'; params.push(req.user.username); }
   if (tanggal) { sql += ' AND p.tanggal = ?'; params.push(tanggal); }
   if (kelompok_id) { sql += ' AND p.kelompok_id = ?'; params.push(kelompok_id); }
   if (status) { sql += ' AND p.status = ?'; params.push(status); }
@@ -640,7 +641,7 @@ function daftarPermintaanEdit(tabel, req, res) {
   const rows = all(sql, params);
   // Akses satu jam yang sudah lewat ditutup lebih dulu, termasuk untuk admin.
   for (const row of rows) tutupIzinKedaluwarsa(tabel, row);
-  if (admin) return sukses(res, tanpaTokenSesi(rows));
+  if (lihatSemua) return sukses(res, tanpaTokenSesi(rows));
 
   // Penandaan "sekali tampil" hanya dilakukan saat halaman terkait meminta
   // daftar notifikasi, agar permintaan tidak habis dibaca halaman lain.
@@ -1060,7 +1061,7 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [b.tanggal, periodeId, b.nis, mursyidId, sesi || null, posisiDari, posisiSampai,
      hasil, lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas, b.catatan || null, now()])).lastInsertRowid;
-  // Posisi kini mengikuti roling terakhir (koreksi posisi masih terpisah).
+  // Posisi kini mengikuti roling terakhir.
   run('UPDATE santri SET updated_at = ? WHERE nis = ?', [now(), b.nis]);
   if (!adalahAwal) tandaiIzinRolingDipakai(b.tanggal, santri.kelompok_id, req.user);
   log({ tabel: 'roling', ref_id: String(id), aksi: adalahAwal ? 'tambah_awal' : 'tambah', oleh: req.user.username });
@@ -1156,42 +1157,6 @@ operasionalRouter.post('/penutupan/buka', peran('admin', 'super_admin'), asyncHa
     [req.user.nama, now(), alasan, kelompok_id, periode_id]);
   log({ tabel: 'penutupan_kelompok', ref_id: `${kelompok_id}/${periode_id}`, aksi: 'buka', alasan, oleh: req.user.username });
   return sukses(res, null, 'Penutupan dibuka.');
-}));
-
-// ---------- Koreksi posisi (empat mata) ----------
-operasionalRouter.get('/koreksi', asyncHandler((req, res) => {
-  return sukses(res, all(`SELECT k.*, s.nama AS nama_santri FROM koreksi_posisi k JOIN santri s ON s.nis = k.nis ORDER BY k.id DESC`));
-}));
-
-operasionalRouter.post('/koreksi', peran('admin', 'mursyid', 'muhaffidh', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
-  const { nis, posisi_baru, alasan } = body(req);
-  if (!nis || !posisi_baru || !alasan?.trim()) return gagal(res, 400, 'nis, posisi_baru, dan alasan wajib diisi.');
-  const hariIni = hariIniJakarta();
-  const pesanMid = pesanMidBelumDibuka(hariIni);
-  if (pesanMid) return gagal(res, 409, pesanMid);
-  const s = get('SELECT nis FROM santri WHERE nis = ?', [nis]);
-  if (!s) return gagal(res, 404, 'Santri tidak ditemukan.');
-  const posisiLama = get('SELECT posisi_sampai FROM roling WHERE nis = ? ORDER BY tanggal DESC, id DESC LIMIT 1', [nis])?.posisi_sampai || 0;
-  const periodeId = midTerbukaUntukTanggal(hariIni)?.id || null;
-  const id = (run(`INSERT INTO koreksi_posisi (periode_id, nis, posisi_lama, posisi_baru, alasan, diajukan_oleh, status, created_at)
-                  VALUES (?, ?, ?, ?, ?, ?, 'diajukan', ?)`, [periodeId, nis, posisiLama, Number(posisi_baru), alasan, req.user.nama, now()])).lastInsertRowid;
-  return sukses(res, { id: Number(id) }, 'Koreksi diajukan; menunggu persetujuan orang lain.');
-}));
-
-operasionalRouter.post('/koreksi/:id/setujui', peran('admin', 'mursyid', 'muhaffidh', 'sekretaris', 'super_admin'), asyncHandler((req, res) => {
-  const k = get('SELECT * FROM koreksi_posisi WHERE id = ?', [req.params.id]);
-  if (!k) return gagal(res, 404, 'Koreksi tidak ditemukan.');
-  const pesanMid = pesanMidBelumDibuka(hariIniJakarta());
-  if (pesanMid) return gagal(res, 409, pesanMid);
-  if (k.status !== 'diajukan') return gagal(res, 400, 'Koreksi sudah diproses.');
-  if (k.diajukan_oleh === req.user.nama) return gagal(res, 403, 'Persetujuan harus oleh orang lain (empat mata).');
-  transaksi(() => {
-    run('UPDATE koreksi_posisi SET status = ?, disetujui_oleh = ? WHERE id = ?', ['disetujui', req.user.nama, k.id]);
-    // Hanya mengubah posisi; Kuantitas tidak diubah.
-    run('UPDATE santri SET posisi_kini_k = ?, updated_at = ? WHERE nis = ?', [Number(k.posisi_baru), now(), k.nis]);
-    log({ tabel: 'koreksi_posisi', ref_id: String(k.id), aksi: 'setujui', oleh: req.user.username });
-  });
-  return sukses(res, null, 'Koreksi disetujui.');
 }));
 
 // ---------- Rekap BMTK ----------
