@@ -38,7 +38,7 @@
 	}
 </script>
 
-<svelte:head><title>Ganti sandi · Sistem Ketahfidhan</title></svelte:head>
+<svelte:head><title>Ganti sandi · BMTK Tahfidh Al-Amien</title></svelte:head>
 <main class="login-page">
 	<div class="login-content">
 		<div class="login-card">

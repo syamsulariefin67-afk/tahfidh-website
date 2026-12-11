@@ -22,7 +22,7 @@
 	<link rel="icon" href="/favicon-16x16.png" sizes="16x16" type="image/png" />
 	<link rel="icon" href="/favicon.png" sizes="192x192" type="image/png" />
 	<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-	<title>Sistem Ketahfidhan · Ma'had Tahfidh Al-Qur'an</title>
+	<title>BMTK Tahfidh Al-Amien</title>
 	<meta name="description" content="Sistem pengelolaan kegiatan Ketahfidhan Ma'had Tahfidh Al-Qur'an." />
 </svelte:head>
 

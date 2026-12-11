@@ -1,5 +1,5 @@
 <svelte:head>
-	<title>Sistem Ketahfidhan</title>
+	<title>BMTK Tahfidh Al-Amien</title>
 </svelte:head>
 
 <main class="grid min-h-screen place-items-center p-6 text-muted">

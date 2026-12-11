@@ -103,7 +103,7 @@
 	}
 </script>
 
-<svelte:head><title>Masuk · Tahfidh App</title></svelte:head>
+<svelte:head><title>Masuk · BMTK Tahfidh Al-Amien</title></svelte:head>
 
 <main class="login-page">
 	<section class="login-content" aria-labelledby="login-title">
