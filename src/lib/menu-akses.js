@@ -33,25 +33,25 @@ export const MENU_GROUPS = [
 	{
 		title: 'Data Master',
 		items: [
-			{ id: 'pengguna', name: 'Pengguna', href: '/app/pengguna', icon: '◍', alias: ['/app/asatidz', '/app/staf', '/app/data-induk'], peran: PERAN_MATRIKS },
-			{ id: 'santri', name: 'Santri', href: '/app/santri', icon: '◎', peran: ['admin', 'sekretaris', 'operator'] },
-			{ id: 'kelompok', name: "Kelompok Tasmi'", href: '/app/kelompok', icon: '▦', peran: ['admin'] }
+			{ id: 'pengguna', name: 'Pengguna', href: '/app/pengguna', icon: '◍', alias: ['/app/asatidz', '/app/staf', '/app/data-induk'], peran: ['admin', 'sekretaris'] },
+			{ id: 'santri', name: 'Santri', href: '/app/santri', icon: '◎', peran: ['admin', 'sekretaris'] },
+			{ id: 'kelompok', name: "Kelompok Tasmi'", href: '/app/kelompok', icon: '▦', peran: ['admin', 'sekretaris'] }
 		]
 	},
 	{
 		title: 'Kegiatan',
 		items: [
-			{ id: 'setoran', name: 'Setoran Harian', href: '/app/setoran', icon: '✎', peran: ['muhaffidh', 'operator', 'sekretaris', 'admin'] },
-			{ id: 'roling', name: 'Roling Mursyid', href: '/app/roling', icon: '↗', peran: ['mursyid', 'admin'] },
-			{ id: 'pantau', name: 'Pantau Input', href: '/app/pantau', icon: '◷', peran: ['admin', 'sekretaris'] },
-			{ id: 'rekap', name: 'Rekap BMTK', href: '/app/rekap', icon: '◉', peran: PERAN_MATRIKS },
+			{ id: 'setoran', name: 'Setoran Harian', href: '/app/setoran', icon: '✎', peran: ['admin', 'sekretaris', 'muhaffidh'] },
+			{ id: 'roling', name: 'Roling Mursyid', href: '/app/roling', icon: '↗', peran: ['admin', 'mursyid'] },
+			{ id: 'pantau', name: 'Pantau Input', href: '/app/pantau', icon: '◷', peran: ['admin', 'sekretaris', 'operator'] },
+			{ id: 'rekap', name: 'Rekap BMTK', href: '/app/rekap', icon: '◉', peran: ['admin', 'sekretaris', 'operator'] },
 			{ id: 'alihkan', name: 'Alihkan', href: '/app/alihkan', icon: '⇄', peran: ['admin', 'sekretaris', 'operator'] }
 		]
 	},
 	{
 		title: 'Pengaturan',
 		items: [
-			{ id: 'pengaturan', name: 'Pengaturan', href: '/app/pengaturan', icon: '⚑', peran: ['admin'] },
+			{ id: 'pengaturan', name: 'Pengaturan', href: '/app/pengaturan', icon: '⚑', peran: ['admin', 'sekretaris'] },
 			{ id: 'hak-akses', name: 'Hak Akses', href: '/app/hak-akses', icon: '⚿', peran: [], terkunci: 'super_admin' },
 			{ id: 'akun', name: 'Akun Saya', href: '/app/akun', icon: '☺', peran: [], terkunci: 'semua' },
 			{ id: 'tahun', name: 'Periode & Kalender', href: '/app/tahun', icon: '▤', peran: ['admin', 'sekretaris'] },
