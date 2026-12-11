@@ -4,6 +4,7 @@ import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { getSesiConfig, sesiUntukTanggal, idSesiAktif, NAMA_HARI } from '../lib/sesi.js';
 import { galatTanggalTahunAjaran, tahunAktif } from '../lib/tahun.js';
+import { butuhMenu } from '../lib/akses-menu.js';
 
 export const periodeRouter = Router();
 const bisaTulis = (u) => u.peran.some((p) => ['admin', 'sekretaris', 'super_admin'].includes(p));
@@ -327,7 +328,7 @@ periodeRouter.post('/:id/setujui', peran('admin', 'super_admin'), asyncHandler((
 // ---------------- Kalender ----------------
 const KOLOM_SESI = { pagi: 'sesi_pagi', sore: 'sesi_sore', malam: 'sesi_malam' };
 
-periodeRouter.get('/kalender/konfigurasi', asyncHandler((req, res) => {
+periodeRouter.get('/kalender/konfigurasi', butuhMenu('pengaturan'), asyncHandler((req, res) => {
   return sukses(res, getSesiConfig());
 }));
 

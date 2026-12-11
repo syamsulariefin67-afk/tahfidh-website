@@ -2,31 +2,50 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
 	import { formatTanggal, formatTanggalSingkat } from '#lib/tanggal.js';
+	import { MENU_ITEMS, idMenuBawaan } from '#lib/menu-akses.js';
 	let { user } = $props();
 	let summary = $state<any>(null);
 	let pendingApprovals = $state<any[]>([]);
 	let errorMessage = $state('');
 	let loading = $state(true);
 	const canApprove = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
-	const isSuperAdmin = $derived(user.peran.includes('super_admin'));
-	const shortcuts = [
-		{ name: 'Pengguna', description: 'Asatidz, Staf, Santri, dan Kelompok', href: '/app/pengguna', icon: '◍' },
-		{ name: 'Kalender Pendidikan', description: 'Tahun ajaran, Mid, dan hari efektif', href: '/app/tahun', icon: '▤' },
-		{ name: 'Setoran Harian', description: 'Kehadiran, ziyadah, dan murajaah', href: '/app/setoran', icon: '✎' },
-		{ name: 'Roling', description: 'Posisi hafalan dan kualitas', href: '/app/roling', icon: '↗' },
-		{ name: 'UHQ', description: "Ujian Hifdz Al-Qur'an", href: '/app/uhq', icon: '❖', soon: true },
-		{ name: 'Hasil & Raport', description: 'Nilai Proses, narasi, dan cetak', href: '/app/hasil', icon: '▣', soon: true }
-	];
-	const visibleShortcuts = $derived(shortcuts.filter((item) => !item.soon || isSuperAdmin));
+	const menuAkses = $derived(new Set(user.menu_akses ?? idMenuBawaan(user.peran)));
+	// Hanya menu aktif (bukan "segera hadir") yang boleh tampil sebagai pintasan.
+	const menuAktif = $derived(MENU_ITEMS.filter((item) => menuAkses.has(item.id) && !item.segera).map((item) => item.id));
+	const aktif = (idMenu: string) => menuAktif.includes(idMenu);
+	// Ringkasan singkat per menu; menu tanpa ringkasan tidak dimasukkan ke Akses cepat.
+	const ringkasanMenu: Record<string, string> = {
+		pengguna: 'Asatidz, Staf, Santri, dan Kelompok',
+		santri: 'Data induk dan status santri',
+		kelompok: "Kelompok Tasmi' dan muhaffidh",
+		setoran: 'Kehadiran, ziyadah, dan murajaah',
+		roling: 'Posisi hafalan dan kualitas',
+		pantau: 'Pantau kelengkapan input setoran',
+		rekap: 'Rekap BMTK',
+		alihkan: 'Alihkan kelompok',
+		pengaturan: 'Sesi, wilayah, dan pengaturan aplikasi',
+		tahun: 'Tahun ajaran, Mid, dan hari efektif',
+		koreksi: 'Setujui koreksi input setoran'
+	};
+	const visibleShortcuts = $derived(MENU_ITEMS
+		.filter((item) => aktif(item.id) && ringkasanMenu[item.id])
+		.map((item) => ({ name: item.name, description: ringkasanMenu[item.id], href: item.href, icon: item.icon })));
+	const bisaKoreksi = $derived(aktif('koreksi'));
 
 	async function muat() {
 		try {
-			const [diagnosis, years, students, groups, people, periods, uhq] = await Promise.all([
-				api('/master/diagnosa'), api('/master/tahun'), api('/santri'), api('/master/kelompok'),
-				api('/orang'), api('/periode'), api('/uhq').catch(() => [])
+			// Hanya ambil data yang menunjang kartu ringkasan yang boleh dilihat peran ini.
+			const perluHitung = aktif('setoran') || aktif('roling');
+			const [diagnosis, years, students, groups, people, periods] = await Promise.all([
+				perluHitung ? api('/master/diagnosa') : Promise.resolve({ tabel: [] }),
+				aktif('tahun') ? api('/master/tahun') : Promise.resolve([]),
+				aktif('santri') ? api('/santri') : Promise.resolve([]),
+				aktif('kelompok') ? api('/master/kelompok') : Promise.resolve([]),
+				aktif('pengguna') ? api('/orang') : Promise.resolve([]),
+				aktif('tahun') ? api('/periode') : Promise.resolve([])
 			]);
 			const counts = Object.fromEntries(diagnosis.tabel.map((table: any) => [table.tabel, table.jumlah]));
-			if (canApprove) {
+			if (canApprove && bisaKoreksi) {
 				const [setoran, rolling] = await Promise.all([
 					api('/operasional/permintaan-edit').catch(() => []),
 					api('/operasional/permintaan-edit-roling').catch(() => [])
@@ -46,7 +65,6 @@
 				setoran: counts.setoran_harian || 0,
 				roling: counts.roling || 0,
 				periods: periods.length,
-				uhq: uhq.length,
 				year: years.find((year: any) => year.status === 'Aktif') || years[0] || null
 			};
 		} catch (error) {
@@ -57,16 +75,19 @@
 	onMount(() => { void muat(); });
 
 	const cards = $derived(summary ? [
-		{ label: 'Santri aktif', value: summary.activeStudents, icon: '◎' },
-		{ label: 'Total santri', value: summary.students, icon: '◍' },
-		{ label: 'Kelompok', value: summary.groups, icon: '▦' },
-		{ label: 'Belum berkelompok', value: summary.unassigned, icon: '⌂' },
-		{ label: 'Asatidz', value: summary.teachers, icon: '✎' },
-		{ label: 'Staf BMTK', value: summary.staff, icon: '☰' },
-		{ label: 'Setoran tercatat', value: summary.setoran, icon: '✓' },
-		{ label: 'Roling', value: summary.roling, icon: '↗' },
-		{ label: 'Mid / periode', value: summary.periods, icon: '▤' },
-		{ label: 'UHQ', value: summary.uhq, icon: '❖' }
+		...(aktif('santri') ? [
+			{ label: 'Santri aktif', value: summary.activeStudents, icon: '◎' },
+			{ label: 'Total santri', value: summary.students, icon: '◍' },
+			{ label: 'Belum berkelompok', value: summary.unassigned, icon: '⌂' }
+		] : []),
+		...(aktif('kelompok') ? [{ label: 'Kelompok', value: summary.groups, icon: '▦' }] : []),
+		...(aktif('pengguna') ? [
+			{ label: 'Asatidz', value: summary.teachers, icon: '✎' },
+			{ label: 'Staf BMTK', value: summary.staff, icon: '☰' }
+		] : []),
+		...(aktif('setoran') ? [{ label: 'Setoran tercatat', value: summary.setoran, icon: '✓' }] : []),
+		...(aktif('roling') ? [{ label: 'Roling', value: summary.roling, icon: '↗' }] : []),
+		...(aktif('tahun') ? [{ label: 'Mid / periode', value: summary.periods, icon: '▤' }] : [])
 	] : []);
 </script>
 
@@ -78,15 +99,17 @@
 			<p class="mt-1 max-w-2xl text-sm leading-6 text-muted">Satu sumber data dari setoran harian, roling, UHQ, sampai Raport Ketahfidhan.</p>
 			<div class="mt-3 flex flex-wrap gap-2">{#each user.peran as role}<span class="rounded-full bg-cream px-2.5 py-1 text-[11px] text-muted">{role.replaceAll('_', ' ')}</span>{/each}</div>
 		</div>
-		<div class="greeting-year text-right">
-			<p class="text-[11px] uppercase tracking-wide text-muted">Tahun ajaran</p>
-			<p class="mt-1 text-lg font-bold text-ink">{summary?.year?.nama || 'Belum ada'}</p>
-			<p class="mt-1 text-xs font-semibold text-leaf">{summary?.year?.status || '—'}</p>
-		</div>
+		{#if aktif('tahun')}
+			<div class="greeting-year text-right">
+				<p class="text-[11px] uppercase tracking-wide text-muted">Tahun ajaran</p>
+				<p class="mt-1 text-lg font-bold text-ink">{summary?.year?.nama || 'Belum ada'}</p>
+				<p class="mt-1 text-xs font-semibold text-leaf">{summary?.year?.status || '—'}</p>
+			</div>
+		{/if}
 	</div>
 </section>
 
-{#if canApprove}
+{#if canApprove && bisaKoreksi}
 	<section class="home-card approval-card" class:has-pending={pendingApprovals.length > 0}>
 		<div class="approval-head">
 			<div>
@@ -117,11 +140,13 @@
 {/if}
 
 {#if errorMessage}<p role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{errorMessage}</p>{/if}
-<section class="stats">
-	{#each cards as item}
-		<div class="stat"><div><p>{item.label}</p><strong>{loading ? '—' : item.value}</strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
-	{/each}
-</section>
+{#if cards.length}
+	<section class="stats">
+		{#each cards as item}
+			<div class="stat"><div><p>{item.label}</p><strong>{loading ? '—' : item.value}</strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
+		{/each}
+	</section>
+{/if}
 
 <section class="home-card">
 	<h3>Akses cepat</h3>

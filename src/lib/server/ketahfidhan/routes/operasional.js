@@ -1397,13 +1397,19 @@ operasionalRouter.get('/rekap-bmtk/alpa-detail', asyncHandler((req, res) => {
 // ---------- Pantau ----------
 operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
   const tanggal = req.query.tanggal || hariIniJakarta();
+  const jadwal = jadwalRolling(tanggal);
   const belum = (all(
     `SELECT k.id, k.kode, k.nama, k.muhaffidh_id, o.nama AS nama_muhaffidh,
             (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id = k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah,
             (SELECT COUNT(*) FROM setoran_harian sh WHERE sh.kelompok_id = k.id AND sh.tanggal = ?) AS terisi
        FROM kelompok k LEFT JOIN orang o ON o.id = k.muhaffidh_id WHERE k.aktif = 1 AND k.terhapus = 0 ORDER BY k.kode`, [tanggal]
   )).map((k) => ({ ...k, belum: Math.max(0, k.jumlah - k.terisi) }));
-  return sukses(res, { tanggal, kelompok: belum.filter((k) => k.belum > 0), lengkap: belum.filter((k) => k.belum === 0) });
+  return sukses(res, {
+    tanggal,
+    kalender: { efektif: jadwal.efektif, sesi: jadwal.sesi, keterangan: jadwal.keterangan },
+    kelompok: belum.filter((k) => k.belum > 0),
+    lengkap: belum.filter((k) => k.belum === 0),
+  });
 }));
 
 operasionalRouter.get('/pantau/roling', asyncHandler((req, res) => {

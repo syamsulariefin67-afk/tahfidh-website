@@ -143,8 +143,11 @@ santriRouter.post('/', peran('admin', 'sekretaris', 'operator', 'super_admin'), 
   const { errors, kelas } = validasi(b);
   const relasi = validasiRelasi(b);
   if (errors.length || relasi.length) return gagal(res, 400, [...errors, ...relasi].join(' '));
-  simpan(b, kelas);
-  log({ tabel: 'santri', ref_id: b.nis, aksi: 'tambah', oleh: req.user.username });
+  transaksi(() => {
+    simpan(b, kelas);
+    if (b.kelompok_id) catatPenempatan(b.nis, b.tahun_id, b.kelompok_id, b.mursyid_id, 'Tambah santri', req.user.nama);
+    log({ tabel: 'santri', ref_id: b.nis, aksi: 'tambah', oleh: req.user.username });
+  });
   return sukses(res, get('SELECT * FROM santri WHERE nis = ?', [b.nis]), 'Santri ditambahkan.');
 }));
 

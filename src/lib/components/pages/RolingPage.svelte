@@ -199,19 +199,13 @@
 		return { juz: Math.min(29, Math.floor((rest - 1) / 20) + 1), halaman: ((rest - 1) % 20) + 1 };
 	}
 
-	/** Pilih juz/halaman awal yang menghasilkan jarak 5/10/15/20 halaman. */
+	/** Pilih juz/halaman awal yang menghasilkan jarak 5/10/15/20 halaman dari acuan. */
 	function targetAwal(acuan: number) {
-		for (const langkah of [5, 10, 15, 20]) {
-			const posisi = acuan + langkah;
-			if (posisi > 600) continue;
-			const bagian = halamanDariPosisi(posisi);
-			if ([5, 10, 15, 20].includes(bagian.halaman)) return bagian;
-		}
-		const cadangan = halamanDariPosisi(Math.min(acuan + 5, 600));
-		const opsi = [5, 10, 15, 20];
-		const halaman = opsi.reduce((dekat, nilai) =>
-			Math.abs(nilai - cadangan.halaman) < Math.abs(dekat - cadangan.halaman) ? nilai : dekat, 5);
-		return { juz: cadangan.juz, halaman };
+		// Pilih jarak terkecil yang masih di dalam 600 halaman, lalu konversi
+		// posisi itu ke juz/halaman. Jangan mengunci pilihan pada halaman 5/10/15/20
+		// karena halaman juz tujuan bisa bernilai lain (mis. 7).
+		const langkah = [5, 10, 15, 20].find((n) => acuan + n <= 600) ?? 20;
+		return halamanDariPosisi(Math.min(acuan + langkah, 600));
 	}
 
 	function openDetail(student: any) {
@@ -634,7 +628,7 @@
 				</label>
 				<label class="text-sm">Halaman
 					<select bind:value={detail.halaman} required class="field">
-						{#each [5, 10, 15, 20] as halaman}
+						{#each Array.from({ length: 20 }, (_, i) => i + 1) as halaman}
 							<option value={String(halaman)}>{halaman}</option>
 						{/each}
 					</select>

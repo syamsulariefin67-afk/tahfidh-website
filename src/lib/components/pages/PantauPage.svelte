@@ -109,6 +109,11 @@
 			<label class="pantau-date">Tanggal<DateField bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={muatInput} /></label>
 			<SearchField bind:value={cariInput} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok / muhaffidh..." oninput={() => (halamanInput = 1)} />
 		</div>
+		{#if data.kalender && !data.kalender.efektif}
+			<p class="pantau-libur" role="status">
+				Tidak ada sesi Tasmi' pada tanggal ini{data.kalender.keterangan ? ` (${data.kalender.keterangan})` : ''}. Setoran tidak diharapkan pada hari libur.
+			</p>
+		{/if}
 		<div
 			class="pantau-table"
 			use:paginasiTinggi={{
@@ -292,6 +297,14 @@
 	}
 	.pantau-controls > label {
 		flex: 0 0 168px;
+	}
+	.pantau-libur {
+		padding: 9px var(--ds-space-4);
+		border-bottom: 1px solid var(--color-line);
+		background: #fff7e6;
+		color: #8a5a12;
+		font-size: var(--ds-font-caption);
+		font-weight: 600;
 	}
 	.pantau-controls :global(.search-field) {
 		margin-left: auto;

@@ -19,7 +19,7 @@
 	// Daftar menu bawaan bila halaman tidak mengirim menu_akses (mis. pratinjau).
 	const menuAkses = $derived(new Set(user.menu_akses ?? idMenuBawaan(user.peran)));
 	const visibleGroups = $derived(MENU_GROUPS
-		.map((group) => ({ ...group, items: group.items.filter((item) => menuAkses.has(item.id)) }))
+		.map((group) => ({ ...group, items: group.items.filter((item) => menuAkses.has(item.id) && !item.segera) }))
 		.filter((group) => group.items.length));
 	const initials = $derived((user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
 	const fotoUrl = $derived(user.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(user.foto_versi)}` : '');

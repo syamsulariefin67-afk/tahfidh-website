@@ -33,7 +33,7 @@ export const MENU_GROUPS = [
 	{
 		title: 'Data Master',
 		items: [
-			{ id: 'pengguna', name: 'Pengguna', href: '/app/pengguna', icon: '◍', peran: PERAN_MATRIKS },
+			{ id: 'pengguna', name: 'Pengguna', href: '/app/pengguna', icon: '◍', alias: ['/app/asatidz', '/app/staf', '/app/data-induk'], peran: PERAN_MATRIKS },
 			{ id: 'santri', name: 'Santri', href: '/app/santri', icon: '◎', peran: ['admin', 'sekretaris', 'operator'] },
 			{ id: 'kelompok', name: "Kelompok Tasmi'", href: '/app/kelompok', icon: '▦', peran: ['admin'] }
 		]
@@ -108,5 +108,5 @@ export function idMenuBawaan(peran) {
 /** Cocokkan path aplikasi dengan menu, abaikan garis miring di akhir. */
 export function menuUntukPath(pathname) {
 	const bersih = pathname.replace(/\/+$/, '') || '/';
-	return MENU_ITEMS.find((item) => item.href === bersih) || null;
+	return MENU_ITEMS.find((item) => item.href === bersih || item.alias?.includes(bersih)) || null;
 }

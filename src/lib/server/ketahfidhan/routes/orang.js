@@ -5,6 +5,7 @@ import { usernameDariNama, validasiPeran, butuhSatu, parseCsv } from '../lib/dat
 import { bacaTabel, kolomHilang, barisKeObjek, parsePeran, keCsv } from '../lib/csv.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
+import { butuhMenu } from '../lib/akses-menu.js';
 
 export const orangRouter = Router();
 
@@ -30,7 +31,7 @@ function bentukOrang(baris, peranOrang, akun) {
 
 function denganPeran(baris) {
   const peranOrang = (all('SELECT peran_kode FROM orang_peran WHERE orang_id = ? ORDER BY peran_kode', [baris.id])).map((x) => x.peran_kode);
-  const akun = get('SELECT id, username, locked, must_change_password, failed_attempts, sistem, sandi_terlihat FROM akun WHERE orang_id = ?', [baris.id]);
+  const akun = get('SELECT id, username, locked, must_change_password, failed_attempts, sistem FROM akun WHERE orang_id = ?', [baris.id]);
   return bentukOrang(baris, peranOrang, akun);
 }
 
@@ -50,7 +51,7 @@ function semuaOrang() {
     petaPeran.get(r.orang_id).push(r.peran_kode);
   }
   const petaAkun = new Map(
-    all('SELECT id, orang_id, username, locked, must_change_password, failed_attempts, sistem, sandi_terlihat FROM akun')
+    all('SELECT id, orang_id, username, locked, must_change_password, failed_attempts, sistem FROM akun')
       .map((a) => [a.orang_id, a])
   );
   return baris.map((o) => bentukOrang(o, petaPeran.get(o.id) || [], petaAkun.get(o.id)));
@@ -104,19 +105,25 @@ orangRouter.get('/', asyncHandler((req, res) => {
     const s = String(q).toLowerCase();
     daftar = daftar.filter((o) => `${o.nama} ${o.id} ${o.akun?.username || ''}`.toLowerCase().includes(s));
   }
+  // Sandi terkini hanya untuk pengelola akun; peran lain tidak menerimanya.
+  if (req.user.peran.some((p) => ['admin', 'super_admin'].includes(p))) {
+    const petaSandi = new Map(all('SELECT orang_id, sandi_terlihat FROM akun').map((a) => [a.orang_id, a.sandi_terlihat]));
+    daftar = daftar.map((o) => (o.akun ? { ...o, akun: { ...o.akun, sandi_terlihat: petaSandi.get(o.id) ?? null } } : o));
+  }
   return sukses(res, daftar);
 }));
 
 orangRouter.get('/ekspor/akun', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const baris = [['NIA', 'Username', 'Sandi', 'Nama', 'Peran', 'Status', 'Email', 'Telepon']];
+  const petaSandi = new Map(all('SELECT orang_id, sandi_terlihat FROM akun').map((a) => [a.orang_id, a.sandi_terlihat]));
   for (const o of orangTerlihat()) {
-    baris.push([o.id, o.akun?.username || '', o.akun?.sandi_terlihat || '', o.nama,
+    baris.push([o.id, o.akun?.username || '', petaSandi.get(o.id) || '', o.nama,
       o.peran.map((p) => labelPeran[p] || p).join(', '), o.status, o.email || '', o.telepon || '']);
   }
   return sukses(res, { csv: '\uFEFF' + keCsv(baris), jumlah: baris.length - 1, nama: 'akun-ketahfidhan.csv' });
 }));
 
-orangRouter.get('/penanda-tangan', asyncHandler((req, res) => {
+orangRouter.get('/penanda-tangan', butuhMenu('pengaturan'), asyncHandler((req, res) => {
   const daftar = (orangTerlihat()).filter((o) => o.peran.includes('mudir_aam') || o.peran.includes('mudir_ketahfidhan'));
   return sukses(res, daftar.map((o) => ({ id: o.id, nama: o.nama, peran: o.peran, tanda_tangan: o.tanda_tangan || null })));
 }));

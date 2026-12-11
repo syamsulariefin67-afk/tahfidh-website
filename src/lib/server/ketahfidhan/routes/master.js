@@ -11,7 +11,7 @@ import { galatTanggalTahunAjaran, tahunAktif, tahunDipakai, pastikanTahun } from
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { MENU_KONFIGURASI, PERAN_MATRIKS } from '#lib/menu-akses.js';
-import { nilaiAksesMenu } from '../lib/akses-menu.js';
+import { butuhMenu, nilaiAksesMenu } from '../lib/akses-menu.js';
 
 export const masterRouter = Router();
 
@@ -217,7 +217,7 @@ masterRouter.delete('/tahun/:id', peran('super_admin'), asyncHandler((req, res) 
 masterRouter.get('/tahun/aktif', asyncHandler((req, res) => sukses(res, tahunAktif() || null)));
 
 // ---------------- Wilayah ----------------
-masterRouter.get('/wilayah', asyncHandler((req, res) => {
+masterRouter.get('/wilayah', butuhMenu('kelompok', 'pengaturan'), asyncHandler((req, res) => {
   return sukses(res, all(`SELECT w.nama, (SELECT COUNT(*) FROM kelompok k WHERE k.wilayah=w.nama AND k.terhapus=0) AS jumlah
                             FROM wilayah w ORDER BY w.nama`));
 }));
@@ -529,7 +529,7 @@ masterRouter.post('/kelompok/alihkan/:id', peran('admin', 'sekretaris', 'operato
   return sukses(res, null, 'Kelompok dialihkan.');
 }));
 
-masterRouter.get('/alihan', asyncHandler((req, res) => {
+masterRouter.get('/alihan', butuhMenu('alihkan', 'kelompok', 'setoran'), asyncHandler((req, res) => {
   return sukses(res, all(`SELECT a.*, k.nomor, o.nama AS nama_penerima FROM alihan_kelompok a
                             JOIN kelompok k ON k.id=a.kelompok_id LEFT JOIN orang o ON o.id=a.penerima_id ORDER BY a.created_at DESC`));
 }));
@@ -669,11 +669,14 @@ masterRouter.post('/penempatan/import', peran('admin', 'sekretaris', 'operator',
 }));
 
 // ---------------- Pengaturan & diagnosa ----------------
-masterRouter.get('/pengaturan', asyncHandler((req, res) => {
+masterRouter.get('/pengaturan', butuhMenu('pengaturan'), asyncHandler((req, res) => {
   const semua = all('SELECT kunci, nilai FROM pengaturan ORDER BY kunci');
   return sukses(res, Object.fromEntries(semua.map((r) => [r.kunci, JSON.parse(r.nilai)])));
 }));
 masterRouter.get('/pengaturan/:kunci', asyncHandler((req, res) => {
+  // Matriks hak akses hanya boleh dibaca Super Admin.
+  if (req.params.kunci === 'akses_menu' && !req.user.peran.includes('super_admin'))
+    return gagal(res, 403, 'Hak akses menu hanya dapat dibaca Super Admin.');
   const nilai = getPengaturan(req.params.kunci);
   if (nilai === null) return gagal(res, 404, 'Kunci pengaturan tidak ditemukan.');
   return sukses(res, nilai);

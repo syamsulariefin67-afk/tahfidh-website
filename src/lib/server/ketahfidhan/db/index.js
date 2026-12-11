@@ -133,6 +133,14 @@ export function migrasi() {
 		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'sesi', 'VARCHAR(16) NULL');
+		// Nilai rubrik seperti "Baik Sekali" butuh lebih dari 4 karakter.
+		const panjangPenilaian = get(
+			`SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.columns
+			  WHERE table_schema = DATABASE() AND table_name = 'roling' AND column_name = 'kelancaran'`
+		)?.n;
+		if (Number(panjangPenilaian || 0) < 20) {
+			run('ALTER TABLE roling MODIFY kelancaran VARCHAR(20) NOT NULL, MODIFY fashohah VARCHAR(20) NOT NULL, MODIFY tajwid VARCHAR(20) NOT NULL');
+		}
 		pastikanKolom('alihan_kelompok', 'sesi', "VARCHAR(16) NOT NULL DEFAULT 'pagi,sore'");
 		// Konsep bentuk rolling (Maju/Duduk) sudah dihapus.
 		if (get("SELECT 1 AS ada FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'roling' AND column_name = 'bentuk'")) {
