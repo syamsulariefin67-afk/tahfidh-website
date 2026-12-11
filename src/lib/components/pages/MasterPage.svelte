@@ -55,6 +55,7 @@
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 	let fotoBusy = $state(false);
 	let fotoError = $state('');
+	let fotoInput = $state<HTMLInputElement | null>(null);
 	const fotoAkunUrl = $derived(profile.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(profile.foto_versi)}` : '');
 	const inisialAkun = $derived((profile.nama || user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((bagian: string) => bagian[0]).join('').toUpperCase());
 	const pengaturanLanjutanEnabled = false;
@@ -754,43 +755,29 @@
 {#if module === 'akun'}
 	<div class="grid items-start gap-5 xl:grid-cols-5">
 		<form onsubmit={simpanProfil} class="akun-card xl:col-span-3">
-			<header class="akun-head">
-				<div>
-					<h3>Profil akun</h3>
-					<p>ID, nama, dan peran mengikuti Data Induk.</p>
-				</div>
-				<StatusBadge value={profile.status || 'Aktif'} />
-			</header>
-			<div class="foto-profil">
+			<div class="akun-identitas">
 				<span class="foto-avatar" class:ada={Boolean(fotoAkunUrl)}>
 					{#if fotoAkunUrl}<img src={fotoAkunUrl} alt="Foto profil {profile.nama || user.nama}" />{:else}{inisialAkun}{/if}
 				</span>
-				<div class="foto-copy">
-					<strong>Foto profil <span class="opsional">opsional</span></strong>
-					<p>JPG, PNG, atau WebP. Foto otomatis diperkecil dan mengisi lingkaran avatar.</p>
-					{#if fotoError}<small class="foto-galat" role="alert">{fotoError}</small>{/if}
-				</div>
 				<div class="foto-aksi">
-					<label class="foto-pilih" class:nonaktif={fotoBusy}>
+					<button type="button" class="foto-pilih" onclick={() => fotoInput?.click()} disabled={fotoBusy}>
 						{fotoBusy ? 'Memproses…' : fotoAkunUrl ? 'Ganti foto' : 'Unggah foto'}
-						<input type="file" accept="image/jpeg,image/png,image/webp" onchange={unggahFoto} disabled={fotoBusy} hidden />
-					</label>
+					</button>
+					<input bind:this={fotoInput} type="file" accept="image/jpeg,image/png,image/webp" onchange={unggahFoto} hidden />
 					{#if fotoAkunUrl}
 						<button type="button" class="foto-hapus" onclick={hapusFoto} disabled={fotoBusy}>Hapus foto</button>
 					{/if}
 				</div>
-			</div>
-
-			<section class="akun-section">
-				<h4 class="akun-subhead">Data akun</h4>
-				<dl class="akun-data">
+				<small class="foto-petunjuk">JPG, PNG, atau WebP · otomatis diperkecil</small>
+				{#if fotoError}<small class="foto-galat" role="alert">{fotoError}</small>{/if}
+				<div class="akun-nama">{profile.nama || user.nama}</div>
+				{#if peranAkun && peranAkun !== (profile.nama || user.nama)}<p class="akun-peran">{peranAkun}</p>{/if}
+				<dl class="akun-data akun-data-tengah">
 					<div><dt>ID / NIA</dt><dd>{profile.id || '—'}</dd></div>
-					<div><dt>Nama</dt><dd>{profile.nama || '—'}</dd></div>
-					<div><dt>Peran</dt><dd>{peranAkun || '—'}</dd></div>
 					<div><dt>Username</dt><dd>{profile.akun?.username || user.username}</dd></div>
-					<div><dt>Status</dt><dd>{profile.status || '—'}{#if profile.sandiAwal}<span class="akun-note">masih sandi awal</span>{/if}</dd></div>
+					<div><dt>Status</dt><dd>{profile.status || '—'}{#if profile.sandiAwal} (sandi awal){/if}</dd></div>
 				</dl>
-			</section>
+			</div>
 
 			<section class="akun-section">
 				<h4 class="akun-subhead">Kontak</h4>
@@ -999,16 +986,27 @@
 	.akun-data div { min-width: 0; }
 	.akun-data dt { color: var(--color-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 	.akun-data dd { margin: 3px 0 0; color: var(--color-ink); font-size: var(--ds-font-body, 13px); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
-	.akun-note {
-		display: inline-block;
-		margin-left: 6px;
-		padding: 1px 8px;
-		border-radius: var(--ds-radius-badge, 999px);
-		background: var(--color-cream);
-		color: var(--color-muted);
-		font-size: 11px;
+	.akun-identitas { display: flex; flex-direction: column; align-items: center; margin-top: 6px; text-align: center; }
+	.akun-nama {
+		margin: 14px 0 0;
+		color: var(--color-ink);
+		font-size: var(--ds-font-h1, 22px);
 		font-weight: 600;
+		line-height: var(--ds-line-height-tight, 1.25);
+		overflow-wrap: anywhere;
 	}
+	.akun-peran { margin: 3px 0 0; color: var(--color-muted); font-size: var(--ds-font-body, 13px); font-weight: 600; }
+	.akun-data-tengah { display: block; margin-top: 12px; }
+	.akun-data-tengah div { line-height: 1.75; }
+	.akun-data-tengah dt {
+		display: inline;
+		font-size: var(--ds-font-body, 13px);
+		font-weight: 600;
+		letter-spacing: 0;
+		text-transform: none;
+	}
+	.akun-data-tengah dt::after { content: ' : '; }
+	.akun-data-tengah dd { display: inline; margin: 0; color: var(--color-ink); font-size: var(--ds-font-body, 13px); font-weight: 600; }
 	.akun-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 	.akun-grid-2 label,
 	.akun-field { display: block; min-width: 0; color: var(--color-ink); font-size: var(--ds-font-label, 12px); font-weight: 600; }
@@ -1033,45 +1031,23 @@
 	.akun-tombol-penuh { width: 100%; justify-content: center; }
 
 	/* Foto profil opsional di halaman Akun Saya. */
-	.foto-profil {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 14px;
-		margin-top: 18px;
-		padding: 14px;
-		border: 1px solid var(--color-line);
-		background: var(--color-cream);
-	}
 	.foto-avatar {
 		display: grid;
 		place-items: center;
-		width: 72px;
-		height: 72px;
+		width: 120px;
+		height: 120px;
 		flex-shrink: 0;
 		overflow: hidden;
 		border: 2px solid var(--color-line);
 		border-radius: 50%;
-		background: var(--color-paper);
+		background: var(--color-cream);
 		color: var(--color-leaf);
-		font-size: 22px;
-		font-weight: 700;
+		font-size: 38px;
+		font-weight: 600;
 	}
 	.foto-avatar.ada { border-color: var(--color-leaf); }
 	.foto-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-	.foto-copy { flex: 1 1 200px; min-width: 0; }
-	.foto-copy strong { display: block; color: var(--color-ink); font-size: var(--ds-font-h5, 13px); font-weight: 600; }
-	.foto-copy .opsional {
-		margin-left: 6px;
-		padding: 1px 8px;
-		border-radius: var(--ds-radius-badge, 999px);
-		background: var(--color-paper);
-		color: var(--color-muted);
-		font-size: 11px;
-		font-weight: 600;
-	}
-	.foto-copy p { margin: 2px 0 0; color: var(--color-muted); font-size: 12px; line-height: 1.4; }
-	.foto-aksi { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+	.foto-aksi { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
 	.foto-pilih,
 	.foto-hapus {
 		display: inline-flex;
@@ -1088,18 +1064,15 @@
 		cursor: pointer;
 	}
 	.foto-pilih { border-color: var(--color-leaf); color: var(--color-leaf); }
-	.foto-pilih:hover { background: #f2fbf5; }
-	.foto-pilih.nonaktif { opacity: 0.6; cursor: progress; }
+	.foto-pilih:hover:not(:disabled) { background: #f2fbf5; }
+	.foto-pilih:disabled { opacity: 0.6; cursor: progress; }
 	.foto-hapus { border-color: #f0c9c9; background: #fff6f6; color: #a12222; }
 	.foto-hapus:hover:not(:disabled) { border-color: #d98a8a; background: #fdecec; }
 	.foto-hapus:disabled { opacity: 0.55; }
+	.foto-petunjuk { display: block; margin-top: 6px; color: var(--color-muted); font-size: 11px; }
 	.foto-galat { display: block; margin-top: 6px; color: #b4233b; font-size: 12px; }
 	@media (max-width: 640px) {
-		.foto-profil { align-items: flex-start; }
-		.foto-avatar { width: 60px; height: 60px; font-size: 18px; }
-		.foto-copy { flex-basis: calc(100% - 74px); }
-		.foto-aksi { width: 100%; margin-left: 0; }
-		.foto-aksi > * { flex: 1 1 auto; }
+		.foto-avatar { width: 96px; height: 96px; font-size: 30px; }
 		.akun-grid-2 { grid-template-columns: 1fr; }
 	}
 
