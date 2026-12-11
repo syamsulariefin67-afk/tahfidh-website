@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS akun (
 CREATE TABLE IF NOT EXISTS sessi (
   token       VARCHAR(128) PRIMARY KEY,
   akun_id     INT NOT NULL,
+  peran_aktif VARCHAR(32) NULL,
   expires_at  VARCHAR(40) NOT NULL,
   created_at  VARCHAR(40) NOT NULL,
   FOREIGN KEY (akun_id) REFERENCES akun(id) ON DELETE CASCADE

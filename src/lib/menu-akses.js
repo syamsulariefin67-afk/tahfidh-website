@@ -22,7 +22,9 @@ export const PERAN_LABEL = {
 	mudir_aam: 'Mudir Aam',
 	mudir_ketahfidhan: 'Mudir Ketahfidhan',
 	mursyid: 'Mursyid',
-	muhaffidh: 'Muhaffidh'
+	muhaffidh: 'Muhaffidh',
+	// Dipakai untuk menampilkan peran aktif; tidak ikut matriks Hak Akses.
+	super_admin: 'Super Admin'
 };
 
 export const MENU_GROUPS = [

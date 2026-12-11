@@ -1,15 +1,16 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
-	import { MENU_GROUPS, idMenuBawaan } from '#lib/menu-akses.js';
+	import { MENU_GROUPS, PERAN_LABEL, idMenuBawaan } from '#lib/menu-akses.js';
 
-	let { user, children }: { user: { id: number; nama: string; username: string; foto_versi?: string | null; peran: string[]; menu_akses?: string[] }; children: () => unknown } = $props();
+	let { user, children }: { user: { id: number; nama: string; username: string; foto_versi?: string | null; peran: string[]; semua_peran?: string[]; menu_akses?: string[] }; children: () => unknown } = $props();
 	let sidebarOpen = $state(false);
 	// Halaman pertama setelah login tampil dengan sidebar tersembunyi.
 	let sidebarCollapsed = $state(true);
 	let accountOpen = $state(false);
+	let switching = $state('');
 	let errorMessage = $state('');
 	let tema = $state<'terang' | 'gelap'>('terang');
 	let drawerLayout = $state(false);
@@ -18,6 +19,9 @@
 
 	// Daftar menu bawaan bila halaman tidak mengirim menu_akses (mis. pratinjau).
 	const menuAkses = $derived(new Set(user.menu_akses ?? idMenuBawaan(user.peran)));
+	const semuaPeran = $derived(user.semua_peran ?? user.peran);
+	const peranAktif = $derived(user.peran[0] || '');
+	const labelPeran = (kode: string) => PERAN_LABEL[kode as keyof typeof PERAN_LABEL] || kode;
 	const visibleGroups = $derived(MENU_GROUPS
 		.map((group) => ({ ...group, items: group.items.filter((item) => menuAkses.has(item.id) && !item.segera) }))
 		.filter((group) => group.items.length));
@@ -76,6 +80,23 @@
 		else sidebarCollapsed = !sidebarCollapsed;
 	}
 
+	async function gantiPeran(kode: string) {
+		if (switching || user.peran.includes(kode)) return;
+		switching = kode;
+		errorMessage = '';
+		try {
+			await api('/auth/peran', { method: 'POST', body: { peran: kode } });
+			accountOpen = false;
+			// Muat ulang data halaman dengan peran baru; layout akan mengalihkan
+			// ke Beranda bila halaman aktif tidak diizinkan untuk peran tersebut.
+			await invalidateAll();
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Gagal mengganti peran.';
+		} finally {
+			switching = '';
+		}
+	}
+
 	async function keluar() {
 		errorMessage = '';
 		try {
@@ -119,7 +140,20 @@
 			</button>
 			{#if accountOpen}
 				<div class="account-menu" role="menu" aria-label="Menu akun">
-					<div class="account-menu-heading"><span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span><span><strong>{user.nama || user.username}</strong><small>{user.username}</small></span></div>
+					<div class="account-menu-heading"><span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span><span><strong>{user.nama || user.username}</strong><small>{user.username}{peranAktif ? ` · ${labelPeran(peranAktif)}` : ''}</small></span></div>
+					{#if semuaPeran.length > 1}
+						<div class="menu-divider"></div>
+						<div class="role-switch" role="group" aria-label="Pilih peran aktif">
+							<p class="role-switch-label">Peran aktif</p>
+							{#each semuaPeran as kode}
+								<button type="button" role="menuitemradio" aria-checked={user.peran.includes(kode)} class="role-option" class:aktif={user.peran.includes(kode)} disabled={switching !== ''} onclick={() => gantiPeran(kode)}>
+									<span class="role-check" aria-hidden="true">{user.peran.includes(kode) ? '✓' : ''}</span>
+									<span>{labelPeran(kode)}</span>
+									{#if switching === kode}<span class="role-loading" aria-hidden="true">…</span>{/if}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="menu-divider"></div>
 					<button type="button" role="menuitem" onclick={toggleTheme}>{tema === 'gelap' ? '☀' : '☾'} <span>{tema === 'gelap' ? 'Tema terang' : 'Tema gelap'}</span></button>
 					<a role="menuitem" href="/app/akun" onclick={() => (accountOpen = false)}>☺ <span>Akun Saya</span></a>
@@ -224,6 +258,14 @@
 	.account-menu-heading strong { color:var(--color-ink); font-size:11px; font-weight: 600; }
 	.account-menu-heading small { margin-top:2px; color:var(--color-muted); font-size:10px; }
 	.menu-divider { height:1px; margin:5px 0; background:var(--color-line); }
+	.role-switch { padding:2px 0 3px; }
+	.role-switch-label { margin:2px 9px 5px; color:var(--color-muted); font-size:9px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; }
+	.role-option { display:flex; align-items:center; gap:8px; width:100%; padding:8px 9px; border:0; border-radius:8px; background:transparent; color:var(--color-ink); text-align:left; font-size:11.5px; cursor:pointer; }
+	.role-option:hover { background:var(--color-cream); }
+	.role-option.aktif { background:#e5f5e9; color:var(--color-leaf); font-weight:650; }
+	.role-option:disabled { opacity:.65; cursor:default; }
+	.role-check { display:grid; place-items:center; width:14px; height:14px; flex-shrink:0; color:var(--color-leaf); font-size:11px; }
+	.role-loading { margin-left:auto; }
 	.account-menu > button,.account-menu > a { display:flex; align-items:center; gap:9px; width:100%; padding:9px; border:0; border-radius:0; background:transparent; color:var(--color-ink); text-align:left; text-decoration:none; font-size:11.5px; cursor:pointer; }
 	.account-menu > button:hover,.account-menu > a:hover { background:var(--color-cream); }
 	.account-menu > .logout-item { color:#c24459; }

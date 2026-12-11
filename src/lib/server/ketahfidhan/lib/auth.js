@@ -36,18 +36,18 @@ export function sandiAwalHash() {
 
 export { SANDI_AWAL };
 
-export function buatSessi(akunId, ingatSaya = false) {
+export function buatSessi(akunId, ingatSaya = false, peranAktif = null) {
   const token = randomBytes(32).toString('hex');
   const masa = ingatSaya ? MASA_SESSI_INGAT_MS : MASA_SESSI_MS;
   const expires = new Date(Date.now() + masa).toISOString();
-  run('INSERT INTO sessi (token, akun_id, expires_at, created_at) VALUES (?, ?, ?, ?)', [token, akunId, expires, now()]);
+  run('INSERT INTO sessi (token, akun_id, peran_aktif, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [token, akunId, peranAktif, expires, now()]);
   return { token, expires };
 }
 
 export function akunDariToken(token) {
   if (!token) return null;
   const baris = get(
-    `SELECT a.*, o.nama, o.status AS orang_status, o.email, o.telepon, o.tanda_tangan
+    `SELECT a.*, s.peran_aktif, o.nama, o.status AS orang_status, o.email, o.telepon, o.tanda_tangan
        FROM sessi s
        JOIN akun a ON a.id = s.akun_id
        JOIN orang o ON o.id = a.orang_id
@@ -67,6 +67,13 @@ export function semuaPeran(akunId) {
     [akunId]
   );
   return rows.map((r) => r.kode);
+}
+
+/** Peran yang sedang dipakai sesi. Bila belum dipilih, pakai peran pertama. */
+export function peranEfektif(akun) {
+  const daftar = semuaPeran(akun.id);
+  if (!daftar.length) return [];
+  return [daftar.includes(akun.peran_aktif) ? akun.peran_aktif : daftar[0]];
 }
 
 export function sidikJari(teks) {

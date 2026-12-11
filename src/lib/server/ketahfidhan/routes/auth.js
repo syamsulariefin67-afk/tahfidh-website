@@ -2,12 +2,13 @@ import { Router } from '../lib/router.js';
 import { get, run, now, log } from '../db/index.js';
 import {
   cocokSandi, hashSandi, validasiSandiBaru, sandiAwalHash,
-  buatSessi, akunDariToken, semuaPeran,
+  buatSessi, akunDariToken, semuaPeran, peranEfektif,
 } from '../lib/auth.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { COOKIE_SESSI, BATAS_GAGAL_LOGIN } from '../lib/konstanta.js';
 import { wajibLogin } from '../middleware/auth.js';
 import { peran } from '../middleware/auth.js';
+import { PERAN_LABEL } from '#lib/menu-akses.js';
 
 export const authRouter = Router();
 const COOKIE = COOKIE_SESSI;
@@ -50,13 +51,17 @@ authRouter.post('/login', asyncHandler((req, res) => {
     return gagal(res, 401, kunci ? 'Akun terkunci setelah 5 kali gagal. Hubungi admin.' : 'Username atau sandi salah.');
   }
   run('UPDATE akun SET failed_attempts = 0, last_login = ?, updated_at = ? WHERE id = ?', [now(), now(), akun.id]);
-  const { token, expires } = buatSessi(akun.id, !!ingat_saya);
+  const daftarPeran = semuaPeran(akun.id);
+  const peranAwal = daftarPeran[0] || null;
+  const { token, expires } = buatSessi(akun.id, !!ingat_saya, peranAwal);
   setCookie(res, token, expires, !!ingat_saya);
   return sukses(res, {
     user: {
       id: akun.id, orang_id: akun.orang_id, username: akun.username,
       nama: akun.nama, must_change_password: !!akun.must_change_password,
-      peran: semuaPeran(akun.id),
+      peran: peranAwal ? [peranAwal] : [],
+      semua_peran: daftarPeran,
+      peran_aktif: peranAwal,
     },
   }, 'Login berhasil.');
 }));
@@ -70,12 +75,28 @@ authRouter.post('/logout', asyncHandler((req, res) => {
 authRouter.get('/me', asyncHandler((req, res) => {
   const akun = akunDariToken(req.cookies?.[COOKIE]);
   if (!akun) return gagal(res, 401, 'Belum login.');
+  const peranAktif = peranEfektif(akun);
   return sukses(res, {
     id: akun.id, orang_id: akun.orang_id, username: akun.username,
     nama: akun.nama, email: akun.email, telepon: akun.telepon,
     must_change_password: !!akun.must_change_password,
-    peran: semuaPeran(akun.id),
+    peran: peranAktif,
+    semua_peran: semuaPeran(akun.id),
+    peran_aktif: peranAktif[0] || null,
   });
+}));
+
+/** Ganti peran aktif pada sesi ini; hanya peran milik akun yang diterima. */
+authRouter.post('/peran', wajibLogin, asyncHandler((req, res) => {
+  const kode = String(body(req).peran || '').trim();
+  const daftar = semuaPeran(req.user.id);
+  if (!kode || !daftar.includes(kode)) return gagal(res, 403, 'Peran tidak tersedia untuk akun ini.');
+  run('UPDATE sessi SET peran_aktif = ? WHERE token = ?', [kode, req.user.sesi_token]);
+  return sukses(res, {
+    peran: [kode],
+    semua_peran: daftar,
+    peran_aktif: kode,
+  }, `Beralih ke peran ${PERAN_LABEL[kode] || kode}.`);
 }));
 
 authRouter.post('/ganti-sandi', asyncHandler((req, res) => {
