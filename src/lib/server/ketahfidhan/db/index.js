@@ -121,7 +121,10 @@ export function migrasi() {
 		queryDengan(conn, SCHEMA_SQL);
 
 		// Konsep Koreksi Posisi sudah dihapus; tabel lama dibersihkan bila masih ada.
-		run('DROP TABLE IF EXISTS koreksi_posisi');
+		// Cek dulu agar database baru tidak memerlukan hak DROP hanya untuk migrasi.
+		if (get("SELECT 1 AS ada FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'koreksi_posisi'")) {
+			run('DROP TABLE IF EXISTS koreksi_posisi');
+		}
 
 		const adaSesiMalam = pastikanKolom('kalender_efektif', 'sesi_malam', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('sessi', 'peran_aktif', 'VARCHAR(32) NULL');
