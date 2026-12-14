@@ -22,19 +22,33 @@ function namaKunci(n) {
     .replace(/\b(ust|ustadz|ustadzah|ustdz|h|hj|haji|hajjah|kh|dr|drs|prof)\b/g, ' ')
     .replace(/\s+/g, ' ').trim();
 }
-function cariOrang(nama, peranKode) {
+/**
+ * Muat data acuan impor sekali (orang + peran) agar pencocokan nama tidak
+ * melakukan query per baris CSV. `kunci` menyimpan nama yang sudah dinormalkan.
+ */
+function muatCacheImpor() {
+  const orang = all('SELECT id, nama, status FROM orang')
+    .map((o) => ({ ...o, kunci: namaKunci(o.nama) }));
+  const peran = new Map();
+  for (const r of all('SELECT orang_id, peran_kode FROM orang_peran')) {
+    if (!peran.has(r.orang_id)) peran.set(r.orang_id, new Set());
+    peran.get(r.orang_id).add(r.peran_kode);
+  }
+  return { orang, peran };
+}
+
+function cariOrang(nama, peranKode, cache = null) {
   const kunci = namaKunci(nama);
   if (!kunci) return { err: 'Nama kosong.' };
-  const semua = (all('SELECT id, nama, status FROM orang')).filter((o) => namaKunci(o.nama) === kunci);
+  const semua = (cache ? cache.orang : all('SELECT id, nama, status FROM orang'))
+    .filter((o) => (o.kunci ?? namaKunci(o.nama)) === kunci);
   if (!semua.length) return { err: `"${nama}" tidak terdaftar di Asatidz.` };
   // Nama boleh kembar — peran yang membedakan.
   let cocok = semua;
   if (peranKode) {
-    cocok = [];
-    for (const o of semua) {
-      const ada = all('SELECT peran_kode FROM orang_peran WHERE orang_id=? AND peran_kode=?', [o.id, peranKode]);
-      if (ada.length) cocok.push(o);
-    }
+    cocok = semua.filter((o) => cache
+      ? cache.peran.get(o.id)?.has(peranKode)
+      : all('SELECT peran_kode FROM orang_peran WHERE orang_id=? AND peran_kode=?', [o.id, peranKode]).length > 0);
   }
   if (!cocok.length) return { err: `${nama} tidak berperan sebagai ${peranKode}.` };
   if (cocok.length > 1) return { err: `"${nama}" cocok dengan ${cocok.length} orang. Tulis nama lengkap dengan gelar.` };
@@ -546,13 +560,26 @@ masterRouter.post('/kelompok/import', peran('admin', 'super_admin'), asyncHandle
   const kurang = kolomHilang(t, ['muhaffidh', 'mursyid']);
   if (kurang) return gagal(res, 400, kurang);
   const ta = simpan ? pastikanTahun() : tahunDipakai();
+  // Muat acuan sekali agar validasi tidak query per baris.
+  const cache = muatCacheImpor();
+  const daftarWilayah = new Set(all('SELECT nama FROM wilayah').map((w) => w.nama));
+  const kelompokMuhaffidh = new Map();
+  for (const k of all('SELECT id, muhaffidh_id, nomor, jenis, program FROM kelompok WHERE aktif=1 ORDER BY nomor')) {
+    if (k.muhaffidh_id) kelompokMuhaffidh.set(k.muhaffidh_id, k); // nomor terbesar menang
+  }
+  const santriPerKelompok = new Map();
+  for (const s of all("SELECT nis, nama, program, kelompok_id FROM santri WHERE status='Aktif' AND terhapus=0")) {
+    if (!s.kelompok_id) continue;
+    if (!santriPerKelompok.has(s.kelompok_id)) santriPerKelompok.set(s.kelompok_id, []);
+    santriPerKelompok.get(s.kelompok_id).push(s);
+  }
   const hasil = barisKeObjek(t).map((r) => {
     const item = { baris: r.no, jenis: normJenis(r.jenis) || "Tasmi'", kelas: r.kelas, program: r.program,
       muhaffidh: r.muhaffidh, mursyid: r.mursyid, wilayah: r.wilayah, errors: [], action: '' };
     if (!item.jenis) item.errors.push(`Jenis "${r.jenis}" tidak dikenal. Isi Tasmi' atau Khotimin.`);
-    const mh = cariOrang(item.muhaffidh, 'muhaffidh');
+    const mh = cariOrang(item.muhaffidh, 'muhaffidh', cache);
     if (mh.err) item.errors.push(mh.err); else item.muhaffidh_id = mh.orang.id;
-    const ms = cariOrang(item.mursyid, 'mursyid');
+    const ms = cariOrang(item.mursyid, 'mursyid', cache);
     if (ms.err) item.errors.push(ms.err); else item.mursyid_id = ms.orang.id;
     if (item.jenis === 'Khotimin') { item.kelas = ''; item.program = 'Khotimin'; }
     else {
@@ -561,13 +588,13 @@ masterRouter.post('/kelompok/import', peran('admin', 'super_admin'), asyncHandle
       item.program = normProgram(item.program);
       if (!item.program) item.errors.push(`Program "${r.program}" tidak dikenal. Pilihan: Biasa, Takhassus, MAK.`);
     }
-    if (item.wilayah && !get('SELECT nama FROM wilayah WHERE nama=?', [item.wilayah])) item.errors.push(`Wilayah "${item.wilayah}" tidak ada di daftar.`);
+    if (item.wilayah && !daftarWilayah.has(item.wilayah)) item.errors.push(`Wilayah "${item.wilayah}" tidak ada di daftar.`);
     if (mh.orang) {
-      const own = get('SELECT id, nomor, jenis, program FROM kelompok WHERE muhaffidh_id=? AND aktif=1 ORDER BY nomor DESC LIMIT 1', [mh.orang.id]);
+      const own = kelompokMuhaffidh.get(mh.orang.id) || null;
       item.action = own ? 'upd' : 'new';
       item.nomor = own?.nomor || null;
       if (own && item.program) {
-        const tidakCocok = all("SELECT nis, nama, program FROM santri WHERE kelompok_id=? AND status='Aktif' AND terhapus=0", [own.id])
+        const tidakCocok = (santriPerKelompok.get(own.id) || [])
           .filter((s) => !programKelompokCocok(s.program, item));
         if (tidakCocok.length)
           item.errors.push(`Program kelompok tidak dapat diubah karena ${tidakCocok.length} santri aktif berbeda program: ${tidakCocok.slice(0, 5).map((s) => `${s.nama} (${s.program || '—'})`).join(', ')}.`);
@@ -636,18 +663,26 @@ masterRouter.post('/penempatan/import', peran('admin', 'sekretaris', 'operator',
   const kurang = kolomHilang(t, ['nis', 'muhaffidh']);
   if (kurang) return gagal(res, 400, kurang);
   const ta = simpan ? pastikanTahun() : tahunDipakai();
+  // Muat acuan sekali agar validasi tidak query per baris.
+  const cache = muatCacheImpor();
+  const petaSantri = new Map(all('SELECT * FROM santri').map((s) => [s.nis, s]));
+  const kelompokTahun = new Map();
+  for (const k of all('SELECT * FROM kelompok WHERE aktif=1')) {
+    const kunci = `${k.muhaffidh_id}|${k.tahun_id}`;
+    if (!kelompokTahun.has(kunci)) kelompokTahun.set(kunci, k);
+  }
   const hasil = barisKeObjek(t).map((r) => {
     const item = { baris: r.no, nis: r.nis, muhaffidh: r.muhaffidh, mursyid: r.mursyid, errors: [], action: '' };
-    const s = get('SELECT * FROM santri WHERE nis=?', [item.nis]);
+    const s = petaSantri.get(item.nis) || null;
     if (!s) item.errors.push(`Santri ${item.nis} tidak terdaftar.`);
-    const mh = cariOrang(item.muhaffidh, 'muhaffidh');
+    const mh = cariOrang(item.muhaffidh, 'muhaffidh', cache);
     if (mh.err) item.errors.push(mh.err);
-    const kel = mh.orang && ta ? get('SELECT * FROM kelompok WHERE muhaffidh_id=? AND tahun_id=? AND aktif=1', [mh.orang.id, ta.id]) : null;
+    const kel = mh.orang && ta ? kelompokTahun.get(`${mh.orang.id}|${ta.id}`) || null : null;
     if (mh.orang && !kel) item.errors.push(`Muhaffidh ${item.muhaffidh} belum mengasuh kelompok di tahun ini.`);
     if (s && kel && !programKelompokCocok(s.program, kel)) item.errors.push(pesanProgramKelompok(s.program, kel));
     let murId = null;
     if (item.mursyid) {
-      const ms = cariOrang(item.mursyid, 'mursyid');
+      const ms = cariOrang(item.mursyid, 'mursyid', cache);
       if (ms.err) item.errors.push(ms.err); else murId = ms.orang.id;
     }
     if (!item.errors.length) {

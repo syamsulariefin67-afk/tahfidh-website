@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS penempatan (
   alasan      TEXT,
   oleh        VARCHAR(255),
   created_at  VARCHAR(40) NOT NULL,
+  KEY idx_penempatan_nis_tahun (nis, tahun_id, selesai),
   FOREIGN KEY (nis) REFERENCES santri(nis),
   FOREIGN KEY (tahun_id) REFERENCES tahun_ajaran(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -153,6 +154,7 @@ CREATE TABLE IF NOT EXISTS alihan_kelompok (
   status      VARCHAR(16) NOT NULL DEFAULT 'Aktif',
   sesi        VARCHAR(16) NOT NULL DEFAULT 'pagi,sore',
   created_at  VARCHAR(40) NOT NULL,
+  KEY idx_alihan_penerima (penerima_id, status, mulai, selesai),
   FOREIGN KEY (kelompok_id) REFERENCES kelompok(id),
   FOREIGN KEY (penerima_id) REFERENCES orang(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -234,6 +236,7 @@ CREATE TABLE IF NOT EXISTS setoran_harian (
   created_at    VARCHAR(40) NOT NULL,
   updated_at    VARCHAR(40) NOT NULL,
   UNIQUE KEY uq_setoran (tanggal, nis),
+  KEY idx_setoran_nis_tanggal (nis, tanggal, id),
   FOREIGN KEY (nis) REFERENCES santri(nis),
   FOREIGN KEY (kelompok_id) REFERENCES kelompok(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -295,6 +298,7 @@ CREATE TABLE IF NOT EXISTS roling (
   kualitas      DOUBLE NOT NULL,
   catatan       TEXT,
   created_at    VARCHAR(40) NOT NULL,
+  KEY idx_roling_nis_tanggal (nis, tanggal, id),
   FOREIGN KEY (nis) REFERENCES santri(nis),
   FOREIGN KEY (mursyid_id) REFERENCES orang(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

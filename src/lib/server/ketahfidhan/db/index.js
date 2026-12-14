@@ -184,6 +184,11 @@ export function migrasi() {
 		pastikanIndeksBiasa('log_perubahan', 'idx_log_created', ['created_at']);
 		pastikanIndeksBiasa('log_perubahan', 'idx_log_tabel', ['tabel']);
 		pastikanIndeksBiasa('log_perubahan', 'idx_log_oleh', ['oleh']);
+		// Indeks gabungan untuk query "terbaru per santri" dan tampilan tabel.
+		pastikanIndeksBiasa('roling', 'idx_roling_nis_tanggal', ['nis', 'tanggal', 'id']);
+		pastikanIndeksBiasa('setoran_harian', 'idx_setoran_nis_tanggal', ['nis', 'tanggal', 'id']);
+		pastikanIndeksBiasa('penempatan', 'idx_penempatan_nis_tahun', ['nis', 'tahun_id', 'selesai']);
+		pastikanIndeksBiasa('alihan_kelompok', 'idx_alihan_penerima', ['penerima_id', 'status', 'mulai', 'selesai']);
 
 		if (!get("SELECT nilai FROM pengaturan WHERE kunci = 'sesi_tasmi'")) {
 			setPengaturan('sesi_tasmi', SESI_DEFAULT);

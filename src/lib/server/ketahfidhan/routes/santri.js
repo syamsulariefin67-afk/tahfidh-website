@@ -225,10 +225,9 @@ santriRouter.post('/hapus', peran('admin', 'super_admin'), asyncHandler((req, re
     `${dihapus} santri tahun ajaran ${tahun.nama} beserta setoran/roling terkait berhasil dihapus.`);
 }));
 
-function cariKelompokImport(teks, tahunId) {
+function cariKelompokImport(teks, daftar) {
   const cari = normCell(teks).toLowerCase();
   if (!cari) return null;
-  const daftar = all('SELECT id, kode, nama, nomor, jenis, program FROM kelompok WHERE tahun_id=? AND terhapus=0 ORDER BY nomor', [tahunId]);
   return daftar.find((g) => [g.kode, g.nama, String(g.nomor)].some((v) => normCell(v).toLowerCase() === cari))
     || daftar.find((g) => normCell(g.nama).toLowerCase().includes(cari) || cari.includes(normCell(g.nama).toLowerCase()))
     || null;
@@ -246,6 +245,11 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
   const kurang = kolomHilang(t, perlu);
   if (kurang) return gagal(res, 400, kurang);
   const seen = {};
+  // Muat sekali: semua santri dan kelompok, agar validasi tidak query per baris.
+  const petaSantri = new Map(all('SELECT * FROM santri').map((s) => [s.nis, s]));
+  const semuaKelompok = all('SELECT id, kode, nama, nomor, jenis, program, tahun_id FROM kelompok WHERE terhapus=0 ORDER BY nomor');
+  const petaKelompok = new Map(semuaKelompok.map((g) => [g.id, g]));
+  const daftarKelompok = semuaKelompok.filter((g) => String(g.tahun_id) === String(tahun.id));
   const hasil = barisKeObjek(t).map((r) => {
     const item = {
       baris: r.no, nis: r.nis, nama: r.nama, kelas: r.kelas,
@@ -256,7 +260,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     if (!item.nis) item.errors.push('NIS kosong — NIS tidak dibuat sistem.');
     if (seen[item.nis]) item.errors.push(`NIS ganda dengan baris ${seen[item.nis]}.`);
     seen[item.nis] = item.baris;
-    const lama = get('SELECT * FROM santri WHERE nis=?', [item.nis]);
+    const lama = petaSantri.get(item.nis) || null;
     if (otomatis) {
       const kelasSumber = item.kelas || lama?.kelas || '';
       const k = parseKelas(kelasSumber);
@@ -276,14 +280,14 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
       item.program = pr; item.kategori = kt; item.status = st;
       item.asal = item.asal || lama?.asal || '';
       if (item.kelompok) {
-        const g = cariKelompokImport(item.kelompok, tahun.id);
+        const g = cariKelompokImport(item.kelompok, daftarKelompok);
         if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
         else {
           item.kelompok_id = g.id; item.kelompok_nama = g.nama || g.kode;
           if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
         }
       } else if (lama?.kelompok_id) {
-        const g = get('SELECT id, nama, tahun_id, jenis, program FROM kelompok WHERE id=? AND terhapus=0', [lama.kelompok_id]);
+        const g = petaKelompok.get(lama.kelompok_id);
         if (g && String(g.tahun_id) === String(tahun.id)) {
           item.kelompok_id = g.id; item.kelompok_nama = g.nama;
           if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
@@ -328,7 +332,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
           if (!item.errors.length) {
             item.program = pr; item.kategori = kt; item.asal = lama.asal || '';
             if (lama.kelompok_id) {
-              const g = get('SELECT id, nama, kode, jenis, program FROM kelompok WHERE id=? AND terhapus=0', [lama.kelompok_id]);
+              const g = petaKelompok.get(lama.kelompok_id);
               if (g && !programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
             }
             item.action = 'upd';
@@ -343,7 +347,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
   if (simpanFlag) {
     transaksi(() => {
       for (const item of valid) {
-        const lama = item.action === 'upd' ? get('SELECT * FROM santri WHERE nis=?', [item.nis]) : null;
+        const lama = item.action === 'upd' ? petaSantri.get(item.nis) || null : null;
         simpan({ ...lama, ...item, tahun_id: tahun.id }, parseKelas(item.kelas));
         const grupBerubah = !lama || (lama.kelompok_id || null) !== (item.kelompok_id || null);
         if (item.action === 'new' || grupBerubah) {
