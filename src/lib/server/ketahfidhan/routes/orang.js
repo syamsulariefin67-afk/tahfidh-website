@@ -298,6 +298,58 @@ orangRouter.put('/:id', peran('admin', 'super_admin'), asyncHandler((req, res) =
   return sukses(res, denganPeran(get('SELECT * FROM orang WHERE id = ?', [lama.id])), 'Data berhasil disimpan.');
 }));
 
+/**
+ * Ubah username akun milik satu orang tanpa mengubah nama tampilan, peran,
+ * atau sandi. Akun sistem (Super Admin/Admin/Sekretaris) dikecualikan karena
+ * username-nya diselaraskan dari .env oleh `npm run akun:sistem`.
+ */
+const POLA_USERNAME = /^[a-z0-9][a-z0-9._-]{2,63}$/;
+
+orangRouter.put('/:id/username', peran('admin', 'super_admin'), asyncHandler((req, res) => {
+  const b = body(req);
+  const akun = get(
+    `SELECT a.id, a.username, a.sistem, o.nama
+       FROM akun a JOIN orang o ON o.id = a.orang_id
+      WHERE a.orang_id = ?`,
+    [req.params.id]
+  );
+  if (!akun) return gagal(res, 404, 'Pengguna ini belum memiliki akun.');
+  if (akun.sistem)
+    return gagal(res, 400, 'Username akun sistem diatur lewat .env (SUPERADMIN_USERNAME, ADMIN_USERNAME, SEKRETARIS_USERNAME), lalu jalankan npm run akun:sistem.');
+
+  const username = String(b.username || '').trim().toLowerCase();
+  if (!username) return gagal(res, 400, 'Username wajib diisi.');
+  if (!POLA_USERNAME.test(username))
+    return gagal(res, 400, 'Username 3–64 karakter, diawali huruf/angka, hanya boleh huruf kecil, angka, titik, garis bawah, atau tanda hubung.');
+
+  const bentrok = get(
+    `SELECT o.nama FROM akun a JOIN orang o ON o.id = a.orang_id
+      WHERE LOWER(a.username) = ? AND a.orang_id <> ? LIMIT 1`,
+    [username, req.params.id]
+  );
+  if (bentrok) return gagal(res, 409, `Username "${username}" sudah dipakai oleh ${bentrok.nama}.`);
+
+  if (username === String(akun.username || '').toLowerCase())
+    return sukses(res, { username: akun.username, sebelumnya: akun.username, nama: akun.nama }, 'Username tidak berubah.');
+
+  const alasan = String(b.alasan || '').trim() || null;
+  run('UPDATE akun SET username = ?, updated_at = ? WHERE id = ?', [username, now(), akun.id]);
+  log({
+    tabel: 'akun',
+    ref_id: String(akun.id),
+    aksi: 'ubah_username',
+    detail: { nama: akun.nama, sebelum: akun.username, sesudah: username },
+    alasan,
+    oleh: req.user.username
+  });
+
+  return sukses(
+    res,
+    { username, sebelumnya: akun.username, nama: akun.nama },
+    `Username ${akun.nama} diubah dari "${akun.username}" menjadi "${username}".`
+  );
+}));
+
 /** Impor CSV toleran: NIA;Nama;Peran;Status;Email;Telepon (pemisah ; , tab). */
 orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const { csv, simpan = false } = body(req);

@@ -23,6 +23,9 @@
 	let error = $state('');
 	let notice = $state('');
 	let loading = $state(true);
+	let usernameForm = $state<any>(null);
+	let usernameValue = $state('');
+	let usernameBusy = $state(false);
 	const admin = $derived(user.peran.includes('admin') || user.peran.includes('super_admin'));
 	const roles = [
 		['muhaffidh', 'Muhaffidh', 'Asatidz'], ['mursyid', 'Mursyid', 'Asatidz'], ['mudir_aam', 'Mudir Aam', 'Asatidz'], ['mudir_ketahfidhan', 'Mudir Ketahfidhan', 'Asatidz'],
@@ -56,6 +59,25 @@
 	function changeGroup(value: string) { group = value; roleFilter = 'all'; page = 1; }
 	async function save(event: SubmitEvent) { event.preventDefault(); error = ''; const baru = Boolean(form._baru); try { const result = await api(baru ? '/orang' : `/orang/${form.id}`, { method: baru ? 'POST' : 'PUT', body: form }); form = null; await load(); if (result?.kredensial) credentials = [result.kredensial]; else notice = 'Perubahan disimpan.'; } catch (e) { error = e instanceof Error ? e.message : 'Data gagal disimpan.'; } }
 	async function reset(row: any) { if (!confirm(`Reset sandi ${row.nama} ke password123?`)) return; try { credentials = [await api(`/auth/reset-sandi/${row.id}`, { method: 'POST', body: { alasan: 'Reset dari Data Induk' } })]; await load(); } catch (e) { error = e instanceof Error ? e.message : 'Reset gagal.'; } }
+	function bukaUsername(row: any) { error = ''; notice = ''; usernameValue = row.akun?.username || ''; usernameForm = row; }
+	async function simpanUsername(event: SubmitEvent) {
+		event.preventDefault();
+		if (!usernameForm || usernameBusy) return;
+		usernameBusy = true;
+		error = '';
+		try {
+			const hasil = await api(`/orang/${usernameForm.id}/username`, { method: 'PUT', body: { username: usernameValue } });
+			notice = hasil.sebelumnya === hasil.username
+				? `Username ${usernameForm.nama} tidak berubah (${hasil.username}).`
+				: `Username ${usernameForm.nama} diubah: ${hasil.sebelumnya} → ${hasil.username}.`;
+			usernameForm = null;
+			await load();
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Username gagal disimpan.';
+		} finally {
+			usernameBusy = false;
+		}
+	}
 	async function ubahStatusForm() {
 		if (!form?.id) return;
 		if (form.id === user.orang_id) { error = 'Tidak dapat menonaktifkan akun sendiri.'; return; }
@@ -122,6 +144,7 @@
 					{#if admin}
 						<div class="person-card-actions">
 							<Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button>
+							<Button variant="secondary" size="sm" onclick={() => bukaUsername(row)}>Username</Button>
 							<Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset sandi</Button>
 						</div>
 					{/if}
@@ -131,7 +154,7 @@
 			{/each}
 		</div>
 		<div class="table-scroll" use:paginasiDinamis={{ onSize: aturPageSize, data: displayed.length }}><table class:penuh={pageRows.length >= pageSize}><thead><tr><th>NIA</th><th>Nama</th><th>Peran</th><th>Status</th><th>Kontak</th><th>Akun</th><th>Aksi</th></tr></thead><tbody>
-			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>{row.akun?.username || '—'}</strong><span>Sandi: {admin ? (row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')) : (row.sandiAwal ? 'Sandi awal' : '••••••')}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
+			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>{row.akun?.username || '—'}</strong><span>Sandi: {admin ? (row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')) : (row.sandiAwal ? 'Sandi awal' : '••••••')}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => bukaUsername(row)}>Username</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
 		</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-3 py-2 text-xs"><span class="muted">Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0} - {Math.min(page * pageSize, displayed.length)} dari {displayed.length}</span><div class="actions"><button class="secondary small" disabled={page <= 1} onclick={() => page--}>Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span><button class="secondary small" disabled={page >= pageCount} onclick={() => page++}>Berikutnya</button></div></div>
 	</div>
 </div>
@@ -153,6 +176,14 @@
 		<div class="role-fields"><div class="field-label">Peran</div>{#each ['Asatidz', 'Staf BMTK', 'Sistem'] as roleGroup}<div class="role-group"><strong class="muted">{roleGroup}</strong><div class="actions">{#each roles.filter((role) => role[2] === roleGroup) as [code, label]}<label class="chip" class:selected={form.peran.includes(code)}><input type="checkbox" checked={form.peran.includes(code)} onchange={(event) => toggleRole(code, event.currentTarget.checked)} /> {label}</label>{/each}</div></div>{/each}<p class="muted">Muhaffidh tidak boleh merangkap Mursyid/Mudir. Super Admin tidak digabung. Admin dan tiap Mudir hanya satu orang.</p></div>
 		{#if form.peran.some((role: string) => role.startsWith('mudir'))}<label class="field-label">Tanda tangan<input type="file" accept="image/*" onchange={signature} /><small>Hanya muncul untuk pemegang peran mudir.</small></label>{#if form.tanda_tangan}<img src={form.tanda_tangan} alt="Tanda tangan" class="signature" />{/if}{/if}
 		{#if error}<p class="message error" role="alert">{error}</p>{/if}<div class="modal-actions">{#if form._edit}<button type="button" class="danger status-form" onclick={ubahStatusForm}>{form.status === 'Aktif' ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}</button>{/if}<Button type="submit">Simpan</Button></div>
+	</form></div></div>
+{/if}
+{#if usernameForm}
+	<div class="backdrop dialog-latar" role="presentation"><div class="modal dialog-panel" role="dialog" aria-modal="true" aria-labelledby="username-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => usernameForm = null}>×</button><h3 id="username-title">Ubah username · {usernameForm.nama}</h3><form onsubmit={simpanUsername}>
+		<div class="form-grid"><label>Username<input value={usernameValue} required minlength="3" maxlength="64" pattern="[a-z0-9][a-z0-9._-]{2,63}" placeholder="contoh: fulan" oninput={(event) => { usernameValue = event.currentTarget.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''); }} /><small>3–64 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung. Dipakai untuk login.</small></label></div>
+		<p class="muted">Username saat ini: <strong>{usernameForm.akun?.username || '—'}</strong>. Nama tampilan, peran, dan sandi tidak berubah. Perubahan dicatat di Log Perubahan.</p>
+		{#if error}<p class="message error" role="alert">{error}</p>{/if}
+		<div class="modal-actions"><Button variant="secondary" type="button" onclick={() => usernameForm = null}>Batal</Button><Button type="submit" disabled={usernameBusy}>{usernameBusy ? 'Menyimpan…' : 'Simpan'}</Button></div>
 	</form></div></div>
 {/if}
 {#if credentials.length}<div class="backdrop top dialog-latar" role="presentation"><div class="modal dialog-panel" role="dialog" aria-modal="true" aria-labelledby="credentials-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => credentials = []}>×</button><h3 id="credentials-title">Akun dibuat / sandi direset</h3>{#each credentials as account}<div class="credential"><strong class="muted">{account.nama}</strong>{#each [['Username', account.username], ['Sandi awal', account.sandi]] as [label, value]}<div class="credential-row"><span class="muted">{label}: <strong>{value}</strong></span><Button variant="secondary" size="sm" onclick={() => copy(value)}>Salin</Button></div>{/each}</div>{/each}<p class="muted">Sandi awal berlaku untuk semua dan wajib diganti saat pertama masuk.</p></div></div>{/if}
