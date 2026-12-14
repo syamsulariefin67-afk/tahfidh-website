@@ -135,11 +135,20 @@
 		loading = true;
 		error = '';
 		try {
-			const result = await api(`/operasional/roling/santri?tanggal=${encodeURIComponent(date)}`);
+			const sesiAwal = selectedSession;
+			const kueri = new URLSearchParams({ tanggal: date });
+			if (selectedSession) kueri.set('sesi', selectedSession);
+			const result = await api(`/operasional/roling/santri?${kueri}`);
 			students = Array.isArray(result.santri) ? result.santri : [];
 			kalender = result.kalender || null;
 			sesiAktif = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
 			if (!sesiAktif.includes(selectedSession)) selectedSession = sesiAktif[0] || '';
+			// Sesi pertama dipilih otomatis: muat ulang agar status "sudah input"
+			// mengikuti sesi tersebut, bukan data tanpa sesi.
+			if (selectedSession !== sesiAwal && selectedSession) {
+				await muatData();
+				return;
+			}
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Data rolling belum dapat dimuat.';
 		} finally {
@@ -219,18 +228,24 @@
 			error = 'Pilih sesi terlebih dahulu.';
 			return;
 		}
-		const acuan = Number(student.rolling_acuan || student.posisi_kini_k || 0);
-		const bagian = acuan ? targetAwal(acuan) : { juz: 1, halaman: 5 };
+		const sudah = Number(student.sudah_input) === 1;
+		// Mode edit memakai isian tersimpan sesi ini; mode baru melanjutkan rolling sebelumnya.
+		const acuan = sudah
+			? Number(student.sesi_posisi_dari || 0)
+			: Number(student.rolling_acuan || student.posisi_kini_k || 0);
+		const bagian = sudah && Number(student.sesi_posisi_sampai)
+			? halamanDariPosisi(Number(student.sesi_posisi_sampai))
+			: acuan ? targetAwal(acuan) : { juz: 1, halaman: 5 };
 		detail = {
 			...student,
 			acuan,
-			hasil: '',
+			hasil: sudah ? (student.sesi_hasil || 'Lulus') : '',
 			juz: String(bagian.juz),
 			halaman: String(bagian.halaman),
-			kelancaran: '',
-			fashohah: '',
-			tajwid: '',
-			catatan: ''
+			kelancaran: sudah ? (student.sesi_kelancaran || '') : '',
+			fashohah: sudah ? (student.sesi_fashohah || '') : '',
+			tajwid: sudah ? (student.sesi_tajwid || '') : '',
+			catatan: sudah ? (student.sesi_catatan || '') : ''
 		};
 	}
 
@@ -429,7 +444,7 @@
 		</div>
 	</label>
 	<label class="text-sm font-medium">Sesi
-		<select bind:value={selectedSession} onchange={() => (page = 1)} disabled={!availableSessions.length} class="field mt-1.5">
+		<select bind:value={selectedSession} onchange={async () => { page = 1; await muatData(); }} disabled={!availableSessions.length} class="field mt-1.5">
 			{#if !availableSessions.length}
 				<option value="">Tidak ada sesi</option>
 			{:else}
@@ -511,7 +526,7 @@
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
 			<span><strong class="text-ink">{kelompokAktif?.nama || 'Kelompok'}</strong> · {kelompokAktif?.nama_muhaffidh || 'Belum ada muhaffidh'} · Sesi {namaSesi(selectedSession)} · {formatBulan(date)}</span>
-			<span><strong class="text-ink">{rollingBaruCount}</strong> dari {visible.length} santri sudah memiliki rolling baru pada tanggal ini.</span>
+			<span><strong class="text-ink">{rollingBaruCount}</strong> dari {visible.length} santri sudah memiliki rolling baru pada sesi ini.</span>
 		</div>
 
 		<div class="roling-cards" aria-label="Daftar santri rolling">
@@ -529,7 +544,7 @@
 						<div><dt>Rolling Baru</dt><dd>{Number(student.rolling_baru) ? formatPosisi(student.rolling_baru) : '-'}</dd></div>
 					</dl>
 					<footer class="roling-card-actions">
-						<Button type="button" size="sm" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>Input</Button>
+						<Button type="button" size="sm" variant="secondary" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>{Number(student.sudah_input) ? 'Edit' : 'Input'}</Button>
 						<Button type="button" size="sm" variant="secondary" onclick={() => openHistory(student)}>Riwayat</Button>
 					</footer>
 				</article>
@@ -566,7 +581,7 @@
 							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="Rolling Baru">{#if Number(student.rolling_baru)}{formatPosisi(student.rolling_baru)}{:else}<span class="text-muted">-</span>{/if}</td>
 							<td class="px-3 py-3 text-center" data-label="Aksi">
 								<div class="roling-actions">
-									<Button type="button" size="sm" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>Input</Button>
+									<Button type="button" size="sm" variant="secondary" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>{Number(student.sudah_input) ? 'Edit' : 'Input'}</Button>
 									<Button type="button" size="sm" variant="secondary" onclick={() => openHistory(student)}>Riwayat</Button>
 								</div>
 							</td>

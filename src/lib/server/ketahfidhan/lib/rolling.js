@@ -59,15 +59,36 @@ export function rollingTerbaruPada(nis, tanggal) {
 }
 
 /**
- * Rolling lulus terbaru sampai tanggal tertentu. Dipakai sebagai acuan input:
- * bila sudah ada input hari itu, input berikutnya melanjutkan dari rolling
- * terbaru hari tersebut.
+ * Rolling lulus terbaru sebelum sesi tertentu. Dipakai sebagai acuan input:
+ * sesi sore melanjutkan hasil sesi pagi pada hari yang sama; sesi malam
+ * melanjutkan pagi/sore. Bila `sesi` kosong, perilaku lama dipertahankan
+ * (semua rolling sampai tanggal tersebut).
  */
-export function rollingAcuan(nis, tanggal) {
+export function rollingAcuan(nis, tanggal, sesi = '') {
+  const urut = ['pagi', 'sore', 'malam'];
+  const pos = urut.indexOf(String(sesi || '').trim());
+  if (pos < 0) {
+    return get(
+      `SELECT r.* FROM roling r WHERE r.nis = ? AND r.tanggal <= ? AND ${FILTER_LULUS}
+        ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`,
+      [nis, tanggal]
+    );
+  }
+  if (pos === 0) {
+    return get(
+      `SELECT r.* FROM roling r WHERE r.nis = ? AND r.tanggal < ? AND ${FILTER_LULUS}
+        ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`,
+      [nis, tanggal]
+    );
+  }
+  const sebelumnya = urut.slice(0, pos).map((x) => `'${x}'`).join(',');
   return get(
-    `SELECT r.* FROM roling r WHERE r.nis = ? AND r.tanggal <= ? AND ${FILTER_LULUS}
-      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1`,
-    [nis, tanggal]
+    `SELECT r.* FROM roling r
+      WHERE r.nis = ?
+        AND (r.tanggal < ? OR (r.tanggal = ? AND r.sesi IN (${sebelumnya})))
+        AND ${FILTER_LULUS}
+      ORDER BY r.tanggal DESC, FIELD(r.sesi, 'pagi', 'sore', 'malam') DESC, r.id DESC LIMIT 1`,
+    [nis, tanggal, tanggal]
   );
 }
 

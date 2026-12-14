@@ -950,31 +950,60 @@ operasionalRouter.get('/roling/santri', asyncHandler((req, res) => {
     });
   }
   const lulus = "(r.hasil IS NULL OR r.hasil <> 'Tidak Lulus')";
-  const params = [tanggal, tanggal, tanggal, tanggal];
+  // Rolling dicatat per sesi. Bila belum ada sesi dipilih (muat pertama),
+  // hanya baris lama tanpa sesi (NULL) yang dianggap "sudah diinput".
+  const URUT_SESI = ['pagi', 'sore', 'malam'];
+  const diminta = String(req.query.sesi || '').trim();
+  const sesi = jadwal.sesi.includes(diminta) ? diminta : '';
+  const posSesi = URUT_SESI.indexOf(sesi);
+  const cocokSesi = (alias) => (sesi ? `${alias}.sesi = ?` : `${alias}.sesi IS NULL`);
+  const paramSesi = sesi ? [sesi] : [];
+  // "Sebelum sesi ini" = tanggal lebih awal, atau sesi sebelumnya di hari yang sama.
+  const sebelumSesi = posSesi > 0
+    ? `(r.tanggal < ? OR (r.tanggal = ? AND r.sesi IN (${URUT_SESI.slice(0, posSesi).map((x) => `'${x}'`).join(',')})))`
+    : 'r.tanggal < ?';
+  const paramSebelum = posSesi > 0 ? [tanggal, tanggal] : [tanggal];
+  const urutRolling = "ORDER BY r.tanggal DESC, FIELD(r.sesi, 'pagi', 'sore', 'malam') DESC, r.id DESC";
+  const params = [
+    ...paramSebelum,
+    tanggal, ...paramSesi,
+    ...paramSebelum,
+    tanggal, ...paramSesi,
+  ];
   let sql = `SELECT s.nis, s.nama, s.kelas, s.kelompok_id, s.posisi_kini_k,
                     s.mursyid_id AS santri_mursyid_id,
                     COALESCE(s.mursyid_id, k.mursyid_id) AS mursyid_efektif,
                     k.nama AS nama_kelompok, k.kode AS kode_kelompok,
                     om.nama AS nama_muhaffidh, omr.nama AS nama_mursyid,
                     (SELECT r.posisi_sampai FROM roling r
-                      WHERE r.nis = s.nis AND r.tanggal < ? AND ${lulus}
-                      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS rolling_akhir,
+                      WHERE r.nis = s.nis AND ${sebelumSesi} AND ${lulus}
+                      ${urutRolling} LIMIT 1) AS rolling_akhir,
                     (SELECT r.posisi_sampai FROM roling r
-                      WHERE r.nis = s.nis AND r.tanggal = ? AND ${lulus}
-                      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS rolling_baru,
+                      WHERE r.nis = s.nis AND r.tanggal = ? AND ${cocokSesi('r')} AND ${lulus}
+                      ORDER BY r.id DESC LIMIT 1) AS rolling_baru,
                     (SELECT r.posisi_sampai FROM roling r
-                      WHERE r.nis = s.nis AND r.tanggal <= ? AND ${lulus}
-                      ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS rolling_acuan,
-                    (SELECT COUNT(*) FROM roling r
-                      WHERE r.nis = s.nis AND r.tanggal = ?) AS sudah_input
+                      WHERE r.nis = s.nis AND ${sebelumSesi} AND ${lulus}
+                      ${urutRolling} LIMIT 1) AS rolling_acuan,
+                    rs.posisi_dari AS sesi_posisi_dari,
+                    rs.posisi_sampai AS sesi_posisi_sampai,
+                    rs.hasil AS sesi_hasil,
+                    rs.kelancaran AS sesi_kelancaran,
+                    rs.fashohah AS sesi_fashohah,
+                    rs.tajwid AS sesi_tajwid,
+                    rs.catatan AS sesi_catatan,
+                    CASE WHEN rs.id IS NULL THEN 0 ELSE 1 END AS sudah_input
              FROM santri s
              LEFT JOIN kelompok k ON k.id = s.kelompok_id
              LEFT JOIN orang om ON om.id = k.muhaffidh_id
              LEFT JOIN orang omr ON omr.id = COALESCE(s.mursyid_id, k.mursyid_id)
+             LEFT JOIN roling rs ON rs.id = (
+               SELECT r2.id FROM roling r2
+                WHERE r2.nis = s.nis AND r2.tanggal = ? AND ${cocokSesi('r2')}
+                ORDER BY r2.id DESC LIMIT 1)
              WHERE s.status = 'Aktif' AND s.terhapus = 0`;
   if (kelompok) { sql += ' AND s.kelompok_id = ?'; params.push(kelompok); }
   sql += " ORDER BY CAST(NULLIF(s.kelas, '') AS INTEGER), s.kelas, s.nama, s.nis";
-  return sukses(res, { tanggal, kelompok: kelompok || null, kalender: jadwal, sesi_aktif: jadwal.sesi, santri: all(sql, params) });
+  return sukses(res, { tanggal, kelompok: kelompok || null, sesi: sesi || null, kalender: jadwal, sesi_aktif: jadwal.sesi, santri: all(sql, params) });
 }));
 
 /** Riwayat: satu rolling sebelumnya + muroja'ah H, H-1, H-2. */
@@ -1010,6 +1039,7 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
   const lulus = hasil !== 'Tidak Lulus';
   // Data awal dari Setoran Harian: posisi awal santri, bukan setoran rolling.
   const adalahAwal = hasil === 'Awal';
+  if (!adalahAwal && !sesi) return gagal(res, 400, 'Sesi wajib dipilih.');
   const santri = get(`SELECT s.nis, s.nama, s.kelompok_id, s.posisi_kini_k,
                              COALESCE(s.mursyid_id, k.mursyid_id) AS mursyid_efektif,
                              omr.nama AS nama_mursyid
@@ -1037,7 +1067,7 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
       const namaMursyid = santri.nama_mursyid || 'mursyid lain';
       return gagal(res, 403, `Santri ${santri.nama} terdata di mursyid ${namaMursyid}, bukan di akun Anda${req.user.nama ? ` (${req.user.nama})` : ''}. Input rolling tidak dapat dilakukan.`);
     }
-    const acuan = rollingAcuan(b.nis, b.tanggal);
+    const acuan = rollingAcuan(b.nis, b.tanggal, sesi);
     const dasar = Number(acuan?.posisi_sampai ?? santri.posisi_kini_k ?? 0);
     if (!dasar) return gagal(res, 400, `Santri ${santri.nama} belum memiliki acuan rolling. Lengkapi rolling awal melalui Setoran Harian.`);
     if (posisiSampai < 1 || posisiSampai > 600)
@@ -1057,14 +1087,33 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
   }
   const mursyidId = req.user.peran.includes('mursyid') ? req.user.orang_id : (b.mursyid_id || req.user.orang_id);
   const periodeId = midTerbukaUntukTanggal(b.tanggal)?.id || null;
-  const id = (run(`INSERT INTO roling (tanggal, periode_id, nis, mursyid_id, sesi, posisi_dari, posisi_sampai, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, created_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [b.tanggal, periodeId, b.nis, mursyidId, sesi || null, posisiDari, posisiSampai,
-     hasil, lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas, b.catatan || null, now()])).lastInsertRowid;
+  // Satu rolling per (nis, tanggal, sesi). Input ulang menimpa baris yang sama,
+  // bukan menambah baris baru.
+  const lama = sesi
+    ? get('SELECT id FROM roling WHERE nis = ? AND tanggal = ? AND sesi = ? ORDER BY id DESC LIMIT 1',
+        [b.nis, b.tanggal, sesi])
+    : null;
+  let id;
+  let aksi;
+  if (lama) {
+    run(`UPDATE roling SET periode_id=?, mursyid_id=?, posisi_dari=?, posisi_sampai=?, hasil=?,
+           kelancaran=?, fashohah=?, tajwid=?, kualitas=?, catatan=? WHERE id=?`,
+      [periodeId, mursyidId, posisiDari, posisiSampai, hasil,
+       lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas,
+       b.catatan || null, lama.id]);
+    id = lama.id;
+    aksi = adalahAwal ? 'ubah_awal' : 'ubah';
+  } else {
+    id = (run(`INSERT INTO roling (tanggal, periode_id, nis, mursyid_id, sesi, posisi_dari, posisi_sampai, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [b.tanggal, periodeId, b.nis, mursyidId, sesi || null, posisiDari, posisiSampai,
+       hasil, lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas, b.catatan || null, now()])).lastInsertRowid;
+    aksi = adalahAwal ? 'tambah_awal' : 'tambah';
+  }
   // Posisi kini mengikuti roling terakhir.
   run('UPDATE santri SET updated_at = ? WHERE nis = ?', [now(), b.nis]);
   if (!adalahAwal) tandaiIzinRolingDipakai(b.tanggal, santri.kelompok_id, req.user);
-  log({ tabel: 'roling', ref_id: String(id), aksi: adalahAwal ? 'tambah_awal' : 'tambah', oleh: req.user.username });
+  log({ tabel: 'roling', ref_id: String(id), aksi, oleh: req.user.username });
   return sukses(res, get('SELECT * FROM roling WHERE id = ?', [Number(id)]), 'Rolling tersimpan.');
 }));
 

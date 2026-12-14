@@ -817,7 +817,7 @@
 								{:else}<span class="text-muted">-</span>{/if}
 							</td>
 							<td class="px-3 py-3 text-center" data-label="Aksi">
-								<Button size="sm" variant="secondary" class={row.terisi ? 'is-changed' : ''} onclick={() => bukaInput(row)} disabled={dateLocked || alihanMemblokir || !selectedSession}>Input</Button>
+								<Button size="sm" variant="secondary" class={Number(row[`absen_${selectedSession}`]) ? 'is-changed' : ''} onclick={() => bukaInput(row)} disabled={dateLocked || alihanMemblokir || !selectedSession}>{Number(row[`absen_${selectedSession}`]) ? 'Edit' : 'Input'}</Button>
 							</td>
 						</tr>
 					{:else}
