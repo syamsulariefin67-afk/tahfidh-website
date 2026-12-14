@@ -87,35 +87,89 @@ function catatPenempatan(nis, tahunId, kelompokId, mursyidId, alasan, oleh) {
        VALUES (?,?,?,?,?,NULL,?,?,?)`, [nis, tahun, kelompokId || null, mursyidId || null, now().slice(0, 10), alasan || null, oleh || null, now()]);
 }
 
+const GABUNG_SANTRI = ' LEFT JOIN kelompok k ON k.id = s.kelompok_id'
+  + ' LEFT JOIN orang o ON o.id = COALESCE(s.mursyid_id, k.mursyid_id)'
+  + ' LEFT JOIN orang om ON om.id = k.muhaffidh_id';
+
+/**
+ * Syarat filter daftar santri, dipakai bersama oleh tampilan tabel dan hapus
+ * massal agar cakupan "yang tampil" tetap sama walau datanya dipaginasi.
+ */
+function syaratSantri(query = {}) {
+  let kondisi = '';
+  const p = [];
+  if (query.tab === 'aktif') kondisi += " AND s.status = 'Aktif'";
+  else if (query.tab === 'belum') kondisi += ' AND s.kelompok_id IS NULL';
+  else if (query.tab === 'arsip') kondisi += " AND s.status <> 'Aktif'";
+  if (query.kelompok) { kondisi += ' AND s.kelompok_id = ?'; p.push(query.kelompok); }
+  if (query.status) { kondisi += ' AND s.status = ?'; p.push(query.status); }
+  if (query.tahun) { kondisi += ' AND s.tahun_id = ?'; p.push(query.tahun); }
+  if (query.program) { kondisi += ' AND s.program = ?'; p.push(query.program); }
+  if (query.cari) {
+    const cari = `%${query.cari}%`;
+    kondisi += ` AND (s.nis LIKE ? OR s.nama LIKE ? OR s.kelas LIKE ? OR s.program LIKE ?
+      OR s.kategori LIKE ? OR s.asal LIKE ? OR om.nama LIKE ? OR k.nama LIKE ? OR k.kode LIKE ? OR o.nama LIKE ?)`;
+    p.push(cari, cari, cari, cari, cari, cari, cari, cari, cari, cari);
+  }
+  return { kondisi, p };
+}
+
 santriRouter.get('/', asyncHandler((req, res) => {
   const peranUser = req.user?.peran || [];
   const bisaSemua = peranUser.some((p) => ['super_admin', 'admin', 'sekretaris'].includes(p));
   const hanyaMursyid = !bisaSemua && peranUser.includes('mursyid');
   const hanyaMuhaffidh = !bisaSemua && !hanyaMursyid && peranUser.includes('muhaffidh');
-  let sql = `SELECT s.*, k.nomor AS nomor_kelompok, k.jenis AS jenis_kelompok, o.nama AS nama_mursyid, om.nama AS nama_muhaffidh,
+  const kolom = `s.*, k.nomor AS nomor_kelompok, k.jenis AS jenis_kelompok, o.nama AS nama_mursyid, om.nama AS nama_muhaffidh,
             ${subqueryRollingTerbaru('s', 'posisi_sampai')} AS roling_posisi,
             ${subqueryRollingTerbaru('s', 'tanggal')} AS roling_tanggal,
             (SELECT r.tanggal FROM roling r WHERE r.nis = s.nis AND (r.hasil IS NULL OR r.hasil <> 'Awal') ORDER BY r.tanggal DESC, r.id DESC LIMIT 1) AS roling_terakhir_input_tanggal,
             (SELECT sh.tanggal FROM setoran_harian sh WHERE sh.nis = s.nis ORDER BY sh.tanggal DESC, sh.id DESC LIMIT 1) AS hafalan_tanggal,
-            (SELECT sh.updated_at FROM setoran_harian sh WHERE sh.nis = s.nis ORDER BY sh.tanggal DESC, sh.id DESC LIMIT 1) AS hafalan_diperbarui
-       FROM santri s`;
-  sql += ' LEFT JOIN kelompok k ON k.id = s.kelompok_id LEFT JOIN orang o ON o.id = COALESCE(s.mursyid_id, k.mursyid_id) LEFT JOIN orang om ON om.id = k.muhaffidh_id WHERE s.terhapus = 0';
-  const p = [];
-  if (hanyaMursyid) { sql += ' AND (k.mursyid_id = ? OR s.mursyid_id = ?)'; p.push(req.user.orang_id, req.user.orang_id); }
+            (SELECT sh.updated_at FROM setoran_harian sh WHERE sh.nis = s.nis ORDER BY sh.tanggal DESC, sh.id DESC LIMIT 1) AS hafalan_diperbarui`;
+  // Pembatasan peran hanya menyaring daftar; ringkasan angka memakai cakupan peran saja.
+  let whereDasar = ' WHERE s.terhapus = 0';
+  const pDasar = [];
+  if (hanyaMursyid) { whereDasar += ' AND (k.mursyid_id = ? OR s.mursyid_id = ?)'; pDasar.push(req.user.orang_id, req.user.orang_id); }
   if (hanyaMuhaffidh) {
     const today = new Date().toISOString().slice(0, 10);
     let alihanSesi = '';
     const pushed = [req.user.orang_id, req.user.orang_id, today, today];
     if (req.query.sesi === 'pagi' || req.query.sesi === 'sore') { alihanSesi = ` AND (sesi = 'pagi,sore' OR sesi = ?)`; pushed.push(req.query.sesi); }
-    sql += ` AND (k.muhaffidh_id = ? OR k.id IN (SELECT kelompok_id FROM alihan_kelompok WHERE penerima_id = ? AND status = 'Aktif' AND mulai <= ? AND selesai >= ?${alihanSesi}))`;
-    p.push(...pushed);
+    whereDasar += ` AND (k.muhaffidh_id = ? OR k.id IN (SELECT kelompok_id FROM alihan_kelompok WHERE penerima_id = ? AND status = 'Aktif' AND mulai <= ? AND selesai >= ?${alihanSesi}))`;
+    pDasar.push(...pushed);
   }
-  if (req.query.kelompok) { sql += ' AND s.kelompok_id = ?'; p.push(req.query.kelompok); }
-  if (req.query.status) { sql += ' AND s.status = ?'; p.push(req.query.status); }
-  if (req.query.tahun) { sql += ' AND s.tahun_id = ?'; p.push(req.query.tahun); }
-  if (req.query.program) { sql += ' AND s.program = ?'; p.push(req.query.program); }
-  if (req.query.cari) { sql += ' AND (s.nis LIKE ? OR s.nama LIKE ? OR om.nama LIKE ? OR k.nama LIKE ?)'; p.push(`%${req.query.cari}%`, `%${req.query.cari}%`, `%${req.query.cari}%`, `%${req.query.cari}%`); }
-  sql += ' ORDER BY CAST(NULLIF(s.kelas, \'\') AS INTEGER), s.kelas, om.nama, s.nama, s.nis';
+  const { kondisi, p: pFilter } = syaratSantri(req.query);
+  const where = `${whereDasar}${kondisi}`;
+  const p = [...pDasar, ...pFilter];
+
+  const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit) || 0), 0), 200);
+  if (limit > 0) {
+    const halamanDiminta = Math.max(Math.trunc(Number(req.query.halaman) || 1), 1);
+    const total = Number(get(`SELECT COUNT(*) AS n FROM santri s${GABUNG_SANTRI}${where}`, p)?.n) || 0;
+    const totalHalaman = Math.max(1, Math.ceil(total / limit));
+    const halaman = Math.min(halamanDiminta, totalHalaman);
+    const baris = all(`SELECT ${kolom} FROM santri s${GABUNG_SANTRI}${where}
+      ORDER BY CAST(NULLIF(s.kelas, '') AS INTEGER), s.kelas, s.nama, s.nis
+      LIMIT ? OFFSET ?`, [...p, limit, (halaman - 1) * limit]);
+    const r = get(`SELECT COUNT(*) AS total,
+        COALESCE(SUM(s.status = 'Aktif'), 0) AS aktif,
+        COALESCE(SUM(s.kelompok_id IS NULL), 0) AS belum,
+        COALESCE(SUM(s.status <> 'Aktif'), 0) AS arsip,
+        COALESCE(SUM(s.program = 'Biasa'), 0) AS biasa,
+        COALESCE(SUM(s.program = 'Takhassus'), 0) AS takhassus,
+        COALESCE(SUM(s.program = 'MAK'), 0) AS mak
+      FROM santri s${GABUNG_SANTRI}${whereDasar}`, pDasar) || {};
+    return sukses(res, {
+      baris, total, halaman, limit, totalHalaman,
+      ringkasan: {
+        total: Number(r.total) || 0, aktif: Number(r.aktif) || 0, belum: Number(r.belum) || 0,
+        arsip: Number(r.arsip) || 0, biasa: Number(r.biasa) || 0,
+        takhassus: Number(r.takhassus) || 0, mak: Number(r.mak) || 0,
+      },
+    });
+  }
+
+  const sql = `SELECT ${kolom} FROM santri s${GABUNG_SANTRI}${where}
+    ORDER BY CAST(NULLIF(s.kelas, '') AS INTEGER), s.kelas, om.nama, s.nama, s.nis`;
   return sukses(res, all(sql, p));
 }));
 
@@ -194,9 +248,15 @@ function hapusSantriDaftar(daftar) {
 santriRouter.post('/hapus', peran('admin', 'super_admin'), asyncHandler((req, res) => {
   const b = body(req);
   const semua = b.mode === 'semua';
-  const daftar = Array.isArray(b.nis)
+  let daftar = Array.isArray(b.nis)
     ? [...new Set(b.nis.map((nis) => String(nis || '')).filter(Boolean))]
     : [];
+  // Daftar santri kini dipaginasi di klien, jadi cakupan "yang tampil" dikirim
+  // sebagai filter dan diselesaikan di server.
+  if (!semua && !daftar.length && b.filter && typeof b.filter === 'object') {
+    const { kondisi, p } = syaratSantri(b.filter);
+    daftar = all(`SELECT s.nis FROM santri s${GABUNG_SANTRI} WHERE s.terhapus = 0${kondisi}`, p).map((s) => s.nis);
+  }
   if (!semua && !daftar.length) return gagal(res, 400, 'Tidak ada santri yang dipilih untuk dihapus.');
   let dihapus = 0;
   if (!semua) {

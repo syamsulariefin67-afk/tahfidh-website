@@ -43,6 +43,10 @@
 	let search = $state('');
 	let santriPage = $state(1);
 	let santriPageSize = $state(BARIS_PER_HALAMAN);
+	let santriTotal = $state(0);
+	let santriHalamanCount = $state(1);
+	let santriRingkasan = $state<any>(null);
+	let santriCariTimer: any = null;
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
@@ -78,7 +82,7 @@
 	const hariTerpakai = $derived.by(() => Object.values(sesiConfig?.per_hari || {}).filter((daftar: any) => Array.isArray(daftar) && daftar.length).length);
 	const titles: Record<string, string> = { asatidz: 'Asatidz', staf: 'Staf BMTK', santri: 'Santri', kelompok: "Kelompok Tasmi'", alihkan: 'Alihkan Kelompok', pengaturan: 'Pengaturan', akun: 'Akun Saya' };
 	const activeTitle = $derived(['asatidz', 'staf'].includes(module) ? (peopleGroup === 'staf' ? 'Staf BMTK' : 'Asatidz') : titles[module]);
-	const filteredRows = $derived(rows.filter((row) => {
+	const filteredRows = $derived(module === 'santri' ? rows : rows.filter((row) => {
 		const roleMatches = peopleTab === 'all' || (peopleTab === 'mudir' ? row.peran?.some((role: string) => role.startsWith('mudir')) : row.peran?.includes(peopleTab));
 		const groupMatches = module !== 'kelompok' || groupStatusFilter === 'all' || (groupStatusFilter === 'aktif' ? Boolean(row.aktif) : !row.aktif);
 		const santriMatches = module !== 'santri' || ((!programFilter || row.program === programFilter) && (studentTab === 'belum' ? !row.kelompok_id : studentTab === 'all' || (studentTab === 'aktif' ? row.status === 'Aktif' : row.status !== 'Aktif')));
@@ -94,10 +98,7 @@
 		['Punya kontak', rows.filter((row) => row.email || row.telepon).length]
 	]);
 	const visibleRows = $derived.by(() => {
-		if (module === 'santri') return [...filteredRows].sort((a, b) =>
-			String(a.kelas || '').localeCompare(String(b.kelas || ''), 'id', { numeric: true, sensitivity: 'base' }) ||
-			String(a.nama || '').localeCompare(String(b.nama || ''), 'id', { sensitivity: 'base' })
-		);
+		if (module === 'santri') return rows;
 		if (module === 'kelompok') {
 			const urutanProgram = (program: string) => ({ Biasa: 0, Takhassus: 1, MAK: 2, Khotimin: 3 }[program] ?? 4);
 			const urutanKelas = (nilai: string) => {
@@ -114,12 +115,31 @@
 		}
 		return filteredRows;
 	});
-	const santriPageCount = $derived(Math.max(1, Math.ceil(visibleRows.length / santriPageSize)));
-	const tableRows = $derived(visibleRows.slice((santriPage - 1) * santriPageSize, santriPage * santriPageSize));
+	const santriPageCount = $derived(module === 'santri' ? santriHalamanCount : Math.max(1, Math.ceil(visibleRows.length / santriPageSize)));
+	const tableRows = $derived(module === 'santri' ? rows : visibleRows.slice((santriPage - 1) * santriPageSize, santriPage * santriPageSize));
 	const placementHistoryRows = $derived((studentHistory?.penempatan || []).slice((placementHistoryPage - 1) * BARIS_PER_HALAMAN, placementHistoryPage * BARIS_PER_HALAMAN));
 	const rollingHistoryRows = $derived((studentHistory?.roling || []).slice((rollingHistoryPage - 1) * BARIS_PER_HALAMAN, rollingHistoryPage * BARIS_PER_HALAMAN));
 	const placementHistoryPageCount = $derived(Math.max(1, Math.ceil((studentHistory?.penempatan?.length || 0) / BARIS_PER_HALAMAN)));
 	const rollingHistoryPageCount = $derived(Math.max(1, Math.ceil((studentHistory?.roling?.length || 0) / BARIS_PER_HALAMAN)));
+	const infoHalaman = $derived(module === 'santri'
+		? {
+			dari: santriTotal ? (santriPage - 1) * BARIS_PER_HALAMAN + 1 : 0,
+			sampai: Math.min(santriPage * BARIS_PER_HALAMAN, santriTotal),
+			total: santriTotal,
+		}
+		: {
+			dari: visibleRows.length ? (santriPage - 1) * santriPageSize + 1 : 0,
+			sampai: Math.min(santriPage * santriPageSize, visibleRows.length),
+			total: visibleRows.length,
+		});
+	const santriStatistik = $derived([
+		['Total santri', santriRingkasan?.total ?? 0],
+		['Aktif', santriRingkasan?.aktif ?? 0],
+		['Belum dapat kelompok', santriRingkasan?.belum ?? 0],
+		['Biasa', santriRingkasan?.biasa ?? 0],
+		['Takhassus', santriRingkasan?.takhassus ?? 0],
+		['MAK', santriRingkasan?.mak ?? 0],
+	]);
 
 	const rollingThreshold = new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString().slice(0, 10);
 	const groupStudents = $derived.by(() => {
@@ -172,7 +192,7 @@
 			if (sedangSegarkan || document.visibilityState === 'hidden') return;
 			sedangSegarkan = true;
 			try {
-				rows = await api('/santri');
+				await muatSantri();
 			} catch {
 				// Penyegaran latar gagal: biarkan data lama tetap tampil.
 			} finally {
@@ -186,10 +206,52 @@
 		document.addEventListener('visibilitychange', saatTerlihat);
 		return () => {
 			clearInterval(timer);
+			if (santriCariTimer) clearTimeout(santriCariTimer);
 			window.removeEventListener('focus', saatFokus);
 			document.removeEventListener('visibilitychange', saatTerlihat);
 		};
 	});
+
+	async function muatSantri() {
+		const q = new URLSearchParams({ halaman: String(santriPage), limit: String(BARIS_PER_HALAMAN) });
+		if (studentTab !== 'all') q.set('tab', studentTab);
+		if (programFilter) q.set('program', programFilter);
+		if (search.trim()) q.set('cari', search.trim());
+		const data: any = await api(`/santri?${q.toString()}`);
+		rows = data.baris || [];
+		santriTotal = Number(data.total) || 0;
+		santriHalamanCount = Math.max(1, Number(data.totalHalaman) || 1);
+		santriRingkasan = data.ringkasan || null;
+		if (santriPage > santriHalamanCount) santriPage = santriHalamanCount;
+	}
+
+	function gantiHalamanSantri(target: number) {
+		const next = Math.min(Math.max(target, 1), santriPageCount);
+		if (next === santriPage) return;
+		santriPage = next;
+		void muatSantri().catch((error) => { errorMessage = error instanceof Error ? error.message : 'Data santri belum dapat dimuat.'; });
+	}
+
+	function ubahFilterSantri() {
+		santriPage = 1;
+		void muatSantri().catch((error) => { errorMessage = error instanceof Error ? error.message : 'Data santri belum dapat dimuat.'; });
+	}
+
+	function cariSantri() {
+		santriPage = 1;
+		if (santriCariTimer) clearTimeout(santriCariTimer);
+		santriCariTimer = setTimeout(() => {
+			void muatSantri().catch((error) => { errorMessage = error instanceof Error ? error.message : 'Data santri belum dapat dimuat.'; });
+		}, 300);
+	}
+
+	function filterSantriAktif() {
+		return {
+			tab: studentTab,
+			program: programFilter,
+			cari: search.trim(),
+		};
+	}
 
 	async function muat() {
 		loading = true;
@@ -199,7 +261,8 @@
 			if (module === 'asatidz' || module === 'staf') {
 				rows = await api(`/orang?grup=${peopleGroup}`);
 			} else if (module === 'santri') {
-				[rows, groups, years, people] = await Promise.all([api('/santri'), api('/master/kelompok'), api('/master/tahun'), api('/orang')]);
+				[groups, years, people] = await Promise.all([api('/master/kelompok'), api('/master/tahun'), api('/orang')]);
+				await muatSantri();
 			} else if (module === 'kelompok') {
 				[rows, years, people, regions, students, transfers] = await Promise.all([api('/master/kelompok'), api('/master/tahun'), api('/orang'), api('/master/wilayah'), api('/santri'), api('/master/alihan')]);
 			} else if (module === 'alihkan') {
@@ -350,13 +413,14 @@
 
 	async function hapusData(mode: 'semua' | 'tampil') {
 		const daftar = visibleRows;
-		if (mode === 'tampil' && !daftar.length) throw new Error('Tidak ada data yang tampil untuk dihapus.');
+		const jumlahTampil = module === 'santri' ? santriTotal : daftar.length;
+		if (mode === 'tampil' && !jumlahTampil) throw new Error('Tidak ada data yang tampil untuk dihapus.');
 		errorMessage = '';
 		notice = '';
 		if (module === 'santri') {
 			const result = await api('/santri/hapus', {
 				method: 'POST',
-				body: mode === 'semua' ? { mode: 'semua' } : { mode: 'tampil', nis: daftar.map((row) => row.nis) }
+				body: mode === 'semua' ? { mode: 'semua' } : { mode: 'tampil', filter: filterSantriAktif() }
 			});
 			hapusOpen = false;
 			await muat();
@@ -625,7 +689,7 @@
 
 {#if module === 'santri'}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-		{#each [['Total santri', rows.length], ['Aktif', rows.filter((row) => row.status === 'Aktif').length], ['Belum dapat kelompok', rows.filter((row) => !row.kelompok_id).length], ...['Biasa', 'Takhassus', 'MAK'].map((program) => [program, rows.filter((row) => row.program === program).length])] as [label, value]}
+		{#each santriStatistik as [label, value]}
 			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>
 		{/each}
 	</div>
@@ -938,7 +1002,7 @@
 	<KonfirmasiHapus
 		judul={`Hapus data ${activeTitle}`}
 		entitas={module === 'santri' ? 'santri' : 'kelompok'}
-		jumlahTampil={visibleRows.length}
+		jumlahTampil={module === 'santri' ? santriTotal : visibleRows.length}
 		labelTampil={module === 'kelompok' ? `Hapus dari daftar saja (${visibleRows.length})` : ''}
 		labelSemua={module === 'santri' ? 'Semua santri tahun ajaran yang sedang dipakai, beserta setoran dan roling' : 'Semua kelompok tahun ini beserta setoran dan seluruh riwayatnya'}
 		keteranganTampil={module === 'santri' ? 'Hanya menyembunyikan santri pada filter yang tampil dari daftar. Setoran harian, roling, dan penempatan tetap tersimpan.' : 'Hanya menghapus kelompok pada filter yang tampil dari daftar. Santri menjadi belum berkelompok; setoran, sesi, alihan, penempatan, dan riwayat lain tetap tersimpan.'}
@@ -955,13 +1019,13 @@
 		<div class="master-table-toolbar flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
 			<div class="master-filter-bar flex flex-wrap items-center gap-2">
 				{#if module === 'santri'}
-					<select aria-label="Filter tampilan santri" bind:value={studentTab} onchange={() => santriPage = 1} class="master-filter-select">
-						<option value="all">Semua santri ({rows.length})</option>
-						<option value="aktif">Aktif ({rows.filter((row) => row.status === 'Aktif').length})</option>
-						<option value="belum">Belum dapat kelompok ({rows.filter((row) => !row.kelompok_id).length})</option>
-						<option value="arsip">Arsip ({rows.filter((row) => row.status !== 'Aktif').length})</option>
+					<select aria-label="Filter tampilan santri" bind:value={studentTab} onchange={ubahFilterSantri} class="master-filter-select">
+						<option value="all">Semua santri ({santriRingkasan?.total ?? 0})</option>
+						<option value="aktif">Aktif ({santriRingkasan?.aktif ?? 0})</option>
+						<option value="belum">Belum dapat kelompok ({santriRingkasan?.belum ?? 0})</option>
+						<option value="arsip">Arsip ({santriRingkasan?.arsip ?? 0})</option>
 					</select>
-					<select aria-label="Filter program" bind:value={programFilter} onchange={() => santriPage = 1} class="master-filter-select">
+					<select aria-label="Filter program" bind:value={programFilter} onchange={ubahFilterSantri} class="master-filter-select">
 						<option value="">Semua program</option><option>Biasa</option><option>Takhassus</option><option>MAK</option>
 					</select>
 				{:else if module === 'kelompok'}
@@ -974,7 +1038,7 @@
 					</select>
 					<select aria-label="Filter status" bind:value={statusFilter} onchange={() => santriPage = 1} class="master-filter-select"><option value="">Semua status</option><option>Aktif</option><option>Nonaktif</option></select>
 				{/if}
-				<SearchField bind:value={search} ariaLabel={`Cari ${activeTitle.toLowerCase()}`} placeholder="Cari nama, kode, atau kelas…" oninput={() => santriPage = 1} />
+				<SearchField bind:value={search} ariaLabel={`Cari ${activeTitle.toLowerCase()}`} placeholder="Cari nama, kode, atau kelas…" oninput={() => module === 'santri' ? cariSantri() : (santriPage = 1)} />
 			</div>
 		</div>
 		<div class="master-cards" aria-label={`Daftar ${activeTitle}`}>
@@ -1048,8 +1112,8 @@
 				<p class="master-card-empty">{loading ? 'Memuat data…' : 'Belum ada data untuk ditampilkan.'}</p>
 			{/each}
 		</div>
-		<div class="master-table-scroll overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { santriPageSize = n; if (santriPage > santriPageCount) santriPage = santriPageCount; }, data: visibleRows.length }}><table class="w-full min-w-[1000px] text-center text-sm" class:master-table-santri={module === 'santri'}><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 text-center font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 text-center font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each tableRows as row}<tr class="hover:bg-cream/70">{#each columns() as column}<td class="max-w-64 px-4 py-3 text-center text-ink" class:text-amber-700={module === 'santri' && column[0] === 'nomor_kelompok' && !row.kelompok_id}>{#if column[0] === 'status' || column[0] === 'aktif'}<StatusBadge value={column[0] === 'aktif' ? (row.aktif ? 'Aktif' : 'Nonaktif') : row.status} />{:else if module === 'kelompok' && column[0] === 'tingkat_tampil'}<div class="w-full text-center"><div class="text-xs font-semibold" class:text-amber-700={String(row.tingkat_tampil || '').includes('&')}>{row.tingkat_tampil || '—'}</div>{#if String(row.tingkat_tampil || '').includes('&')}<div class="text-[10px] font-semibold text-amber-700">tidak seragam</div>{/if}</div>{:else if module === 'santri' && column[0] === 'kelas_program'}<div class="text-xs"><span class="font-semibold">{row.kelas || '—'}</span><span class="block text-[10px] text-muted">{row.program || '—'} · {row.kategori || '—'}</span></div>{:else if module === 'santri' && column[0] === 'posisi_kini_k'}{#if Number(row.posisi_kini_k)}<span class="font-medium">{formatPosisi(row.posisi_kini_k)}</span>{:else}<span class="text-muted">Belum ada setoran</span>{/if}{:else if module === 'santri' && column[0] === 'roling_posisi'}{#if Number(row.roling_posisi)}<span class="font-medium">{formatPosisi(row.roling_posisi)}</span>{:else}<span class="text-muted">-</span>{/if}{:else}{cell(row, column[0])}{/if}</td>{/each}<td class="px-4 py-3 text-center"><div class="flex flex-wrap justify-center gap-2">{#if module === 'santri'}<Button variant="secondary" size="sm" onclick={() => lihatRiwayat(row)}>Riwayat</Button>{/if}{#if module === 'kelompok'}<Button variant="secondary" size="sm" onclick={() => { errorMessage = ''; groupDialog = { type: 'anggota', id: row.id }; }}>Buka</Button>{/if}<Button variant="secondary" size="sm" onclick={() => { edit(row); if (module === 'santri') form._ada = true; }}>Edit</Button>{#if module === 'kelompok' && user.peran.includes('super_admin')}<Button variant="secondary" size="sm" style="color:#b4233b" onclick={() => { errorMessage = ''; groupDialog = { type: 'bubar', id: row.id, alasan: '', pindahan: {} }; }}>Bubarkan</Button>{/if}{#if module === 'asatidz' || module === 'staf'}<Button variant="secondary" size="sm" onclick={() => ubahStatus(row)}>{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</Button><Button variant="secondary" size="sm" onclick={() => resetSandi(row)}>Reset sandi</Button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="px-4 py-12 text-center text-sm text-muted">{loading ? 'Memuat data…' : 'Belum ada data untuk ditampilkan.'}</td></tr>{/each}</tbody></table></div>
-		<div data-paginasi class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {visibleRows.length ? (santriPage - 1) * santriPageSize + 1 : 0} - {Math.min(santriPage * santriPageSize, visibleRows.length)} dari {visibleRows.length} data</span><div class="flex items-center gap-2"><button type="button" disabled={santriPage <= 1} onclick={() => santriPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {santriPage} / {santriPageCount}</span><button type="button" disabled={santriPage >= santriPageCount} onclick={() => santriPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
+		<div class="master-table-scroll overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { if (module === 'santri') return; santriPageSize = n; if (santriPage > santriPageCount) santriPage = santriPageCount; }, data: module === 'santri' ? santriTotal : visibleRows.length }}><table class="w-full min-w-[1000px] text-center text-sm" class:master-table-santri={module === 'santri'}><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 text-center font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 text-center font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each tableRows as row}<tr class="hover:bg-cream/70">{#each columns() as column}<td class="max-w-64 px-4 py-3 text-center text-ink" class:text-amber-700={module === 'santri' && column[0] === 'nomor_kelompok' && !row.kelompok_id}>{#if column[0] === 'status' || column[0] === 'aktif'}<StatusBadge value={column[0] === 'aktif' ? (row.aktif ? 'Aktif' : 'Nonaktif') : row.status} />{:else if module === 'kelompok' && column[0] === 'tingkat_tampil'}<div class="w-full text-center"><div class="text-xs font-semibold" class:text-amber-700={String(row.tingkat_tampil || '').includes('&')}>{row.tingkat_tampil || '—'}</div>{#if String(row.tingkat_tampil || '').includes('&')}<div class="text-[10px] font-semibold text-amber-700">tidak seragam</div>{/if}</div>{:else if module === 'santri' && column[0] === 'kelas_program'}<div class="text-xs"><span class="font-semibold">{row.kelas || '—'}</span><span class="block text-[10px] text-muted">{row.program || '—'} · {row.kategori || '—'}</span></div>{:else if module === 'santri' && column[0] === 'posisi_kini_k'}{#if Number(row.posisi_kini_k)}<span class="font-medium">{formatPosisi(row.posisi_kini_k)}</span>{:else}<span class="text-muted">Belum ada setoran</span>{/if}{:else if module === 'santri' && column[0] === 'roling_posisi'}{#if Number(row.roling_posisi)}<span class="font-medium">{formatPosisi(row.roling_posisi)}</span>{:else}<span class="text-muted">-</span>{/if}{:else}{cell(row, column[0])}{/if}</td>{/each}<td class="px-4 py-3 text-center"><div class="flex flex-wrap justify-center gap-2">{#if module === 'santri'}<Button variant="secondary" size="sm" onclick={() => lihatRiwayat(row)}>Riwayat</Button>{/if}{#if module === 'kelompok'}<Button variant="secondary" size="sm" onclick={() => { errorMessage = ''; groupDialog = { type: 'anggota', id: row.id }; }}>Buka</Button>{/if}<Button variant="secondary" size="sm" onclick={() => { edit(row); if (module === 'santri') form._ada = true; }}>Edit</Button>{#if module === 'kelompok' && user.peran.includes('super_admin')}<Button variant="secondary" size="sm" style="color:#b4233b" onclick={() => { errorMessage = ''; groupDialog = { type: 'bubar', id: row.id, alasan: '', pindahan: {} }; }}>Bubarkan</Button>{/if}{#if module === 'asatidz' || module === 'staf'}<Button variant="secondary" size="sm" onclick={() => ubahStatus(row)}>{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</Button><Button variant="secondary" size="sm" onclick={() => resetSandi(row)}>Reset sandi</Button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="px-4 py-12 text-center text-sm text-muted">{loading ? 'Memuat data…' : 'Belum ada data untuk ditampilkan.'}</td></tr>{/each}</tbody></table></div>
+		<div data-paginasi class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {infoHalaman.dari} - {infoHalaman.sampai} dari {infoHalaman.total} data</span><div class="flex items-center gap-2"><button type="button" disabled={santriPage <= 1} onclick={() => module === 'santri' ? gantiHalamanSantri(santriPage - 1) : santriPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {santriPage} / {santriPageCount}</span><button type="button" disabled={santriPage >= santriPageCount} onclick={() => module === 'santri' ? gantiHalamanSantri(santriPage + 1) : santriPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
 	{/if}
 
