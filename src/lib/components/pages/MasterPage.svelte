@@ -47,6 +47,7 @@
 	let santriHalamanCount = $state(1);
 	let santriRingkasan = $state<any>(null);
 	let santriCariTimer: any = null;
+	let santriMuatSeq = 0;
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
@@ -213,11 +214,13 @@
 	});
 
 	async function muatSantri() {
+		const seq = ++santriMuatSeq;
 		const q = new URLSearchParams({ halaman: String(santriPage), limit: String(BARIS_PER_HALAMAN) });
 		if (studentTab !== 'all') q.set('tab', studentTab);
 		if (programFilter) q.set('program', programFilter);
 		if (search.trim()) q.set('cari', search.trim());
 		const data: any = await api(`/santri?${q.toString()}`);
+		if (seq !== santriMuatSeq) return; // respons lama: filter sudah berubah
 		rows = data.baris || [];
 		santriTotal = Number(data.total) || 0;
 		santriHalamanCount = Math.max(1, Number(data.totalHalaman) || 1);
