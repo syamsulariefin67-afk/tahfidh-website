@@ -114,6 +114,29 @@ function pastikanIndeksBiasa(tabel, nama, kolom) {
 	if (!ada) run(`ALTER TABLE \`${tabel}\` ADD KEY \`${nama}\` (${kolom.map((koluna) => `\`${koluna}\``).join(', ')})`);
 }
 
+// Tabel yang pernah dibuat dengan COLLATE eksplisit bisa berbeda collation dari
+// tabel lain di database yang sama. Perbandingan kolom antar-tabel (mis.
+// `kelompok`.`id` = `permintaan_edit_setoran`.`kelompok_id`) lalu gagal dengan
+// galat "Illegal mix of collations". Samakan collation tabel ke collation kolom
+// pembandingnya agar JOIN tetap valid.
+function pastikanCollationTabel(tabel, acuan = 'kelompok.id') {
+	const [acuanTabel, acuanKolom] = acuan.split('.');
+	const target = get(
+		`SELECT COLLATION_NAME AS collation FROM information_schema.columns
+		  WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`,
+		[acuanTabel, acuanKolom]
+	)?.collation;
+	if (!target) return;
+	const sekarang = get(
+		`SELECT TABLE_COLLATION AS collation FROM information_schema.tables
+		  WHERE table_schema = DATABASE() AND table_name = ?`,
+		[tabel]
+	)?.collation;
+	if (sekarang && sekarang !== target) {
+		run(`ALTER TABLE \`${tabel}\` CONVERT TO CHARACTER SET utf8mb4 COLLATE \`${target}\``);
+	}
+}
+
 export function migrasi() {
 	if (initialized) return;
 	const conn = pastikanKoneksi();
@@ -148,6 +171,8 @@ export function migrasi() {
 		pastikanKolom('permintaan_edit_setoran', 'dilihat_at', 'VARCHAR(40) NULL');
 		pastikanKolom('permintaan_edit_setoran', 'dibuka_at', 'VARCHAR(40) NULL');
 		pastikanKolom('permintaan_edit_setoran', 'selesai_at', 'VARCHAR(40) NULL');
+		pastikanCollationTabel('permintaan_edit_setoran');
+		pastikanCollationTabel('permintaan_edit_roling');
 		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'sesi', 'VARCHAR(16) NULL');

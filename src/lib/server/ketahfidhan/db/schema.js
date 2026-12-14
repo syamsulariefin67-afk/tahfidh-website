@@ -266,7 +266,7 @@ CREATE TABLE IF NOT EXISTS permintaan_edit_setoran (
   selesai_at        VARCHAR(40) NULL,
   created_at        VARCHAR(40) NOT NULL,
   KEY idx_permintaan_edit (tanggal, kelompok_id, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS permintaan_edit_roling (
   id                INT AUTO_INCREMENT PRIMARY KEY,
@@ -286,7 +286,7 @@ CREATE TABLE IF NOT EXISTS permintaan_edit_roling (
   selesai_at        VARCHAR(40) NULL,
   created_at        VARCHAR(40) NOT NULL,
   KEY idx_permintaan_edit_roling (tanggal, kelompok_id, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS roling (
   id            INT AUTO_INCREMENT PRIMARY KEY,
