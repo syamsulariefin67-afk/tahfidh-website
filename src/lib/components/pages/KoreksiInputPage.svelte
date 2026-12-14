@@ -578,11 +578,14 @@
 			padding: 10px;
 			border: 1px solid var(--color-line);
 			background: var(--color-paper);
+			height: auto !important;
 		}
 		.koreksi-tabel tbody td {
 			padding: 0 !important;
 			border: 0 !important;
 			text-align: left !important;
+			height: auto !important;
+			min-width: 0 !important;
 		}
 		.koreksi-tabel tbody td + td {
 			margin-top: 8px;

@@ -1025,17 +1025,20 @@
 		padding: var(--ds-space-4) !important;
 	}
 
-	/* Cegah Safari iOS memperbesar halaman saat input difokuskan. */
+	/* Di layar kecil, kontrol mengikuti ukuran teks halaman (--ds-font-body)
+	   agar dropdown, input tanggal, dan pencarian tidak tampak membesar
+	   dibanding label di sekitarnya. Khusus iOS ukuran tetap 16px agar
+	   Safari tidak memperbesar halaman saat kontrol difokuskan. */
 	.halaman :is(
 		input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.group-picker-input),
 		select,
 		textarea
 	) {
-		font-size: 16px !important;
+		font-size: var(--ds-font-body) !important;
 	}
 
 	.halaman .group-picker-input {
-		font-size: 16px !important;
+		font-size: var(--ds-font-body) !important;
 	}
 
 	.halaman > div.mb-5 h2,
@@ -1080,6 +1083,22 @@
 		flex: 1 1 0 !important;
 		min-height: 0 !important;
 		overflow: auto;
+	}
+}
+
+/* Safari di iOS memperbesar halaman bila kontrol berukuran < 16px difokuskan.
+   Hanya di iOS (WebKit) ukuran kontrol dikembalikan ke 16px; platform lain
+   memakai ukuran kecil yang seragam. */
+@supports (-webkit-touch-callout: none) {
+	@media (max-width: 767px) {
+		.halaman :is(
+			input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.group-picker-input),
+			select,
+			textarea
+		),
+		.halaman .group-picker-input {
+			font-size: 16px !important;
+		}
 	}
 }
 
