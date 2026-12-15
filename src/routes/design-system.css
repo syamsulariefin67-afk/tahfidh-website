@@ -1008,6 +1008,23 @@
 	gap: var(--ds-space-3);
 }
 
+/* Di layar tablet dan HP, latar dialog dimulai di bawah navbar sehingga
+   dialog tidak menutupi navbar dan tidak keluar dari ruang halaman aplikasi. */
+@media (max-width: 1023px) {
+	.halaman :is(.dialog-latar, .backdrop) {
+		inset: var(--ds-topbar-height, 64px) 0 0 0 !important;
+		padding: 16px !important;
+		overflow: hidden;
+	}
+
+	.halaman :is(.dialog-panel, .modal) {
+		box-sizing: border-box;
+		max-height: calc(100dvh - var(--ds-topbar-height, 64px) - 32px) !important;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+}
+
 @media (max-width: 767px) {
 	.konten {
 		padding: 14px 0 16px var(--ds-page-gutter-mobile) !important;
@@ -1017,11 +1034,17 @@
 		padding-right: var(--ds-page-gutter-mobile) !important;
 	}
 
+	.halaman :is(.dialog-latar, .backdrop) {
+		inset: var(--ds-topbar-height-mobile, 58px) 0 0 0 !important;
+		padding: 12px !important;
+	}
+
 	.halaman :is(.dialog-panel, .modal) {
 		width: 100% !important;
 		max-width: calc(100vw - 24px) !important;
-		max-height: calc(100dvh - 32px);
+		max-height: calc(100dvh - var(--ds-topbar-height-mobile, 58px) - 24px) !important;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: var(--ds-space-4) !important;
 	}
 
