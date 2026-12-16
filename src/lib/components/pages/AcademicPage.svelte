@@ -30,6 +30,10 @@
 	let notice = $state('');
 	let yearForm = $state<any>({ nama: '', mulai: '' });
 	let yearFormOpen = $state(false);
+	let hapusTahunTarget = $state<any>(null);
+	let hapusTahunKonfirmasi = $state('');
+	let hapusTahunBusy = $state(false);
+	let hapusTahunError = $state('');
 	let berjalan = $state<any>(null);
 	let selectedYearId = $state('');
 	let yearMidRows = $state<any[]>([]);
@@ -236,13 +240,45 @@
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Tahun ajaran belum dapat ditutup.'; }
 	}
 
-	async function hapusTahun(id: string, nama: string) {
-		if (!confirm(`Hapus tahun ${nama}? Tindakan ini permanen dan hanya berhasil jika tahun masih kosong.`)) return;
+	function mintaHapusTahun(year: any) {
+		hapusTahunTarget = year;
+		hapusTahunKonfirmasi = '';
+		hapusTahunError = '';
+		errorMessage = '';
+	}
+
+	function tutupHapusTahun() {
+		if (hapusTahunBusy) return;
+		hapusTahunTarget = null;
+		hapusTahunKonfirmasi = '';
+		hapusTahunError = '';
+	}
+
+	async function hapusTahun(event: SubmitEvent) {
+		event.preventDefault();
+		const target = hapusTahunTarget;
+		if (!target) return;
+		const konfirmasi = hapusTahunKonfirmasi.trim();
+		if (konfirmasi !== target.nama) {
+			hapusTahunError = `Ketik nama tahun ${target.nama} persis seperti yang diminta.`;
+			return;
+		}
+		hapusTahunBusy = true;
+		hapusTahunError = '';
 		try {
-			await api(`/master/tahun/${id}`, { method: 'DELETE' });
-			notice = `Tahun ${nama} dihapus.`;
+			await api(`/master/tahun/${target.id}`, { method: 'DELETE', body: { konfirmasi } });
+			notice = `Tahun ${target.nama} beserta seluruh data operasionalnya dihapus permanen.`;
+			hapusTahunTarget = null;
+			hapusTahunKonfirmasi = '';
+			selectedYearId = '';
+			yearMidRows = [];
+			yearDialogOpen = false;
 			await muat();
-		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Tahun ajaran belum dapat dihapus.'; }
+		} catch (error) {
+			hapusTahunError = error instanceof Error ? error.message : 'Tahun ajaran belum dapat dihapus.';
+		} finally {
+			hapusTahunBusy = false;
+		}
 	}
 
 	async function bukaTahun(id: string, nama: string) {
@@ -449,7 +485,7 @@
 							{#if year.status === 'Persiapan'}<Button type="button" variant="secondary" size="sm" disabled={years.some((item) => item.status === 'Aktif')} title={years.some((item) => item.status === 'Aktif') ? 'Tutup tahun aktif terlebih dahulu.' : 'Aktifkan tahun ajaran'} onclick={() => aktifkanTahun(year.id)}>Aktifkan</Button>{/if}
 							{#if user.peran.includes('super_admin') && year.status === 'Aktif'}<Button type="button" variant="secondary" size="sm" disabled={Number(year.jumlah_mid || 0) !== 4 || Number(year.mid_selesai || 0) < 4} title={Number(year.mid_selesai || 0) < 4 ? 'Tutup lalu setujui semua 4 Mid terlebih dahulu.' : 'Tutup tahun ajaran'} onclick={() => tutupTahun(year.id, year.nama)}>Tutup tahun</Button>{/if}
 							{#if user.peran.includes('super_admin') && year.status === 'Ditutup'}<Button type="button" variant="secondary" size="sm" disabled={years.some((item) => item.status === 'Aktif')} title={years.some((item) => item.status === 'Aktif') ? 'Tutup tahun aktif terlebih dahulu.' : 'Buka kembali arsip tahun'} onclick={() => bukaTahun(year.id, year.nama)}>Buka kembali</Button>{/if}
-							{#if user.peran.includes('super_admin') && year.status !== 'Aktif'}<Button type="button" variant="secondary" size="sm" onclick={() => hapusTahun(year.id, year.nama)}>Hapus tahun</Button>{/if}
+							{#if user.peran.includes('super_admin')}<Button type="button" variant="secondary" size="sm" onclick={() => mintaHapusTahun(year)}>Hapus tahun</Button>{/if}
 						</div>
 					</div>
 				{:else}
@@ -530,6 +566,32 @@
 				<div class="mt-4 flex justify-end gap-2">
 					<button type="button" onclick={() => (yearFormOpen = false)} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Batal</button>
 					<Button type="submit" size="sm">Simpan tahun</Button>
+				</div>
+			</form>
+		</div>
+	{/if}
+
+	{#if hapusTahunTarget}
+		<div role="dialog" aria-modal="true" aria-labelledby="hapus-tahun-judul" tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4">
+			<form onsubmit={hapusTahun} class="dialog-panel w-full max-w-md rounded-2xl bg-white p-5">
+				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={tutupHapusTahun} disabled={hapusTahunBusy}>&times;</button>
+				<h3 id="hapus-tahun-judul" class="text-lg font-semibold text-ink">Hapus tahun ajaran {hapusTahunTarget.nama}</h3>
+				<p class="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+					<strong>Peringatan:</strong> menghapus tahun ajaran bersifat <strong>permanen dan tidak dapat dibatalkan</strong>. Seluruh data operasional tahun ini — periode, kalender, kelompok, santri, setoran, roling, penempatan, alihan, UHQ, hasil periode, rapor, dan permintaan edit — akan ikut dihapus. Akun, pengguna, peran, pengaturan, dan wilayah tetap disimpan.
+				</p>
+				{#if hapusTahunTarget.status === 'Aktif'}
+					<p class="mt-2 rounded-lg bg-cream p-3 text-xs text-muted">
+						Tahun ini sedang <strong class="text-ink">Aktif</strong>. Setelah dihapus, Anda dapat membuat tahun ajaran baru dengan nama yang sama dari nol.
+					</p>
+				{/if}
+				<label class="mt-4 block text-xs font-medium text-muted">
+					Ketik nama tahun <strong class="text-ink">{hapusTahunTarget.nama}</strong> untuk mengonfirmasi
+					<input bind:value={hapusTahunKonfirmasi} required autocomplete="off" spellcheck="false" disabled={hapusTahunBusy} placeholder={hapusTahunTarget.nama} class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
+				</label>
+				{#if hapusTahunError}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{hapusTahunError}</p>{/if}
+				<div class="mt-4 flex justify-end gap-2">
+					<Button type="button" variant="secondary" size="sm" onclick={tutupHapusTahun} disabled={hapusTahunBusy}>Batal</Button>
+					<Button type="submit" size="sm" class="hapus-tahun-submit" disabled={hapusTahunBusy || hapusTahunKonfirmasi.trim() !== hapusTahunTarget.nama}>{hapusTahunBusy ? 'Menghapus...' : 'Hapus permanen'}</Button>
 				</div>
 			</form>
 		</div>
@@ -802,7 +864,9 @@
 		.month-picker-wrap { flex:1; }
 		.month-picker-label { width:100%; min-width:0; }
 		.academic-year-actions :global(button) { flex:1 1 calc(50% - 6px); min-height:40px; justify-content:center; }
-		.dialog-mid { height:auto; max-height:calc(100dvh - 32px); }
+		.dialog-mid { height:auto; max-height:calc(100dvh - var(--ds-topbar-height-mobile, 58px) - 24px); }
+		:global(.hapus-tahun-submit) { background:#b4233b !important; color:#fff !important; }
+		:global(.hapus-tahun-submit:hover:not(:disabled)) { background:#8f1c30 !important; }
 		.mid-tabs { flex-wrap:nowrap; overflow-x:auto; padding-bottom:10px; }
 		.mid-tab { flex:0 0 auto; }
 	}

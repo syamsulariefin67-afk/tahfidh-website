@@ -7,7 +7,7 @@ import { programKelompokCocok, pesanProgramKelompok } from '../lib/data-induk.js
 import { pasangPeran, pasangPengaturanAwal, pasangAdminAwal, pasangWilayahAwal } from '../db/fondasi.js';
 import { pasangAkunSistem, adaAkunSistem } from '../db/akun-sistem.js';
 import { siapkanPeriodeTahun } from './periode.js';
-import { galatTanggalTahunAjaran, tahunAktif, tahunDipakai, pastikanTahun } from '../lib/tahun.js';
+import { galatTanggalTahunAjaran, tahunAktif, tahunDipakai, pastikanTahun, rentangTahunAjaran } from '../lib/tahun.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { MENU_KONFIGURASI, PERAN_MATRIKS } from '#lib/menu-akses.js';
@@ -193,39 +193,103 @@ masterRouter.post('/tahun/:id/buka', peran('super_admin'), asyncHandler((req, re
   return sukses(res, null, 'Tahun dibuka kembali.');
 }));
 
+/** Hapus seluruh data operasional milik satu tahun ajaran + dependensi santri. */
+function hapusDataOperasionalTahun(tahun) {
+  const tanda = (daftar) => daftar.map(() => '?').join(',');
+  const nisList = all('SELECT nis FROM santri WHERE tahun_id=?', [tahun.id]).map((row) => row.nis);
+  const kelompokIds = all('SELECT id FROM kelompok WHERE tahun_id=?', [tahun.id]).map((row) => row.id);
+  const periodeIds = all('SELECT id FROM periode WHERE tahun_id=?', [tahun.id]).map((row) => row.id);
+  const uhqIds = periodeIds.length
+    ? all(`SELECT id FROM uhq WHERE periode_id IN (${tanda(periodeIds)})`, periodeIds).map((row) => row.id)
+    : [];
+  const uhqKelompokIds = uhqIds.length
+    ? all(`SELECT id FROM uhq_kelompok WHERE uhq_id IN (${tanda(uhqIds)})`, uhqIds).map((row) => row.id)
+    : [];
+
+  // UHQ: bersihkan peserta (milik tahun ini atau ber-NIS santri tahun ini) dan turunannya.
+  const syaratPeserta = [];
+  const paramPeserta = [];
+  if (nisList.length) { syaratPeserta.push(`nis IN (${tanda(nisList)})`); paramPeserta.push(...nisList); }
+  if (uhqKelompokIds.length) {
+    syaratPeserta.push(`uhq_kelompok_id IN (${tanda(uhqKelompokIds)})`);
+    paramPeserta.push(...uhqKelompokIds);
+  }
+  if (syaratPeserta.length) {
+    const pesertaIds = all(`SELECT id FROM uhq_peserta WHERE ${syaratPeserta.join(' OR ')}`, paramPeserta)
+      .map((row) => row.id);
+    if (pesertaIds.length) {
+      run(`DELETE FROM uhq_setoran WHERE peserta_id IN (${tanda(pesertaIds)})`, pesertaIds);
+      run(`DELETE FROM uhq_hasil WHERE peserta_id IN (${tanda(pesertaIds)})`, pesertaIds);
+      run(`DELETE FROM uhq_peserta WHERE id IN (${tanda(pesertaIds)})`, pesertaIds);
+    }
+  }
+  if (uhqKelompokIds.length) {
+    run(`DELETE FROM uhq_absen_sesi WHERE uhq_kelompok_id IN (${tanda(uhqKelompokIds)})`, uhqKelompokIds);
+  }
+  if (uhqIds.length) {
+    run(`DELETE FROM uhq_evaluasi WHERE uhq_id IN (${tanda(uhqIds)})`, uhqIds);
+    run(`DELETE FROM uhq_kelompok WHERE uhq_id IN (${tanda(uhqIds)})`, uhqIds);
+    run(`DELETE FROM uhq WHERE id IN (${tanda(uhqIds)})`, uhqIds);
+  }
+
+  // Data yang terikat ke NIS santri tahun ini (termasuk riwayat tahun lama).
+  if (nisList.length) {
+    for (const tabel of ['hasil_periode', 'penilaian_mid', 'target_santri', 'roling', 'setoran_harian', 'penempatan']) {
+      run(`DELETE FROM ${tabel} WHERE nis IN (${tanda(nisList)})`, nisList);
+    }
+  }
+  // Data yang terikat ke periode/periode UHQ tahun ini.
+  if (periodeIds.length) {
+    for (const tabel of ['target_santri', 'penilaian_mid', 'penutupan_kelompok', 'sesi', 'roling', 'setoran_harian']) {
+      run(`DELETE FROM ${tabel} WHERE periode_id IN (${tanda(periodeIds)})`, periodeIds);
+    }
+  }
+  if (tahun.nama) {
+    run('DELETE FROM hasil_periode WHERE tahun_ajaran=?', [tahun.nama]);
+    run('DELETE FROM raport_terbit WHERE tahun_ajaran=?', [tahun.nama]);
+  }
+  // Data yang terikat ke kelompok tahun ini.
+  if (kelompokIds.length) {
+    for (const tabel of ['sesi', 'setoran_harian', 'penutupan_kelompok', 'permintaan_edit_setoran', 'permintaan_edit_roling', 'alihan_kelompok', 'penempatan']) {
+      run(`DELETE FROM ${tabel} WHERE kelompok_id IN (${tanda(kelompokIds)})`, kelompokIds);
+    }
+    // Lepas santri tahun lain yang (bila ada) masih menunjuk kelompok ini.
+    run(`UPDATE santri SET kelompok_id=NULL, mursyid_id=NULL, updated_at=? WHERE kelompok_id IN (${tanda(kelompokIds)})`,
+      [now(), ...kelompokIds]);
+  }
+  // Data yang terikat langsung ke tahun ajaran.
+  run('DELETE FROM sesi WHERE tahun_id=?', [tahun.id]);
+  run('DELETE FROM penempatan WHERE tahun_id=?', [tahun.id]);
+  run('DELETE FROM alihan_kelompok WHERE tahun_id=?', [tahun.id]);
+
+  // Urutan hapus mengikuti foreign key: santri -> kelompok -> periode -> kalender -> tahun.
+  run('DELETE FROM santri WHERE tahun_id=?', [tahun.id]);
+  run('DELETE FROM kelompok WHERE tahun_id=?', [tahun.id]);
+  run('DELETE FROM periode WHERE tahun_id=?', [tahun.id]);
+  const rentang = rentangTahunAjaran(tahun);
+  if (rentang) run('DELETE FROM kalender_efektif WHERE tanggal BETWEEN ? AND ?', [rentang.dari, rentang.sampai]);
+  run('DELETE FROM tahun_ajaran WHERE id=?', [tahun.id]);
+}
+
 masterRouter.delete('/tahun/:id', peran('super_admin'), asyncHandler((req, res) => {
   const tahun = get('SELECT * FROM tahun_ajaran WHERE id=?', [req.params.id]);
   if (!tahun) return gagal(res, 404, 'Tahun ajaran tidak ditemukan.');
-  if (tahun.status === 'Aktif') return gagal(res, 409, 'Tahun aktif tidak dapat dihapus. Tutup tahun terlebih dahulu.');
-
-  const periodeIds = all('SELECT id FROM periode WHERE tahun_id=?', [tahun.id]).map((row) => row.id);
-  const terpakai = [
-    ['santri', get('SELECT COUNT(*) n FROM santri WHERE tahun_id=?', [tahun.id])?.n || 0],
-    ['kelompok', get('SELECT COUNT(*) n FROM kelompok WHERE tahun_id=?', [tahun.id])?.n || 0],
-    ['riwayat penempatan', get('SELECT COUNT(*) n FROM penempatan WHERE tahun_id=?', [tahun.id])?.n || 0],
-    ['alihan kelompok', get('SELECT COUNT(*) n FROM alihan_kelompok WHERE tahun_id=?', [tahun.id])?.n || 0],
-    ['sesi kegiatan', get('SELECT COUNT(*) n FROM sesi WHERE tahun_id=?', [tahun.id])?.n || 0],
-    ['hasil periode', get('SELECT COUNT(*) n FROM hasil_periode WHERE tahun_ajaran=?', [tahun.nama])?.n || 0],
-    ['rapor terbit', get('SELECT COUNT(*) n FROM raport_terbit WHERE tahun_ajaran=?', [tahun.nama])?.n || 0],
-  ].find(([, jumlah]) => Number(jumlah) > 0);
-  if (terpakai) return gagal(res, 409, `Tahun ${tahun.nama} masih memiliki ${terpakai[0]}; arsip ini tidak dapat dihapus.`);
-
-  for (const periodeId of periodeIds) {
-    const punyaData = [
-      get('SELECT COUNT(*) n FROM target_santri WHERE periode_id=?', [periodeId])?.n || 0,
-      get('SELECT COUNT(*) n FROM penilaian_mid WHERE periode_id=?', [periodeId])?.n || 0,
-      get('SELECT COUNT(*) n FROM uhq WHERE periode_id=?', [periodeId])?.n || 0,
-      get('SELECT COUNT(*) n FROM penutupan_kelompok WHERE periode_id=?', [periodeId])?.n || 0,
-    ].some((jumlah) => Number(jumlah) > 0);
-    if (punyaData) return gagal(res, 409, `Tahun ${tahun.nama} masih memiliki data periode; arsip ini tidak dapat dihapus.`);
+  const konfirmasi = String(body(req).konfirmasi || '').trim();
+  if (konfirmasi !== tahun.nama) {
+    return gagal(res, 400, `Ketik nama tahun ${tahun.nama} untuk mengonfirmasi penghapusan.`);
   }
 
   transaksi(() => {
-    log({ tabel: 'tahun_ajaran', ref_id: tahun.id, aksi: 'hapus', detail: { nama: tahun.nama }, oleh: req.user.username });
-    run('DELETE FROM periode WHERE tahun_id=?', [tahun.id]);
-    run('DELETE FROM tahun_ajaran WHERE id=?', [tahun.id]);
+    hapusDataOperasionalTahun(tahun);
+    log({
+      tabel: 'tahun_ajaran',
+      ref_id: tahun.id,
+      aksi: 'hapus',
+      detail: { nama: tahun.nama, status: tahun.status, hapus_operasional: true },
+      oleh: req.user.username,
+    });
   });
-  return sukses(res, null, `Tahun ${tahun.nama} yang kosong berhasil dihapus.`);
+  return sukses(res, { nama: tahun.nama, status: tahun.status }, `Tahun ${tahun.nama} beserta seluruh data operasionalnya berhasil dihapus permanen.`);
 }));
 
 masterRouter.get('/tahun/aktif', asyncHandler((req, res) => sukses(res, tahunAktif() || null)));
