@@ -11,6 +11,12 @@ export function tahunDipakai(id) {
   return tahunAktif() || get('SELECT * FROM tahun_ajaran ORDER BY mulai DESC LIMIT 1');
 }
 
+/** Titik mulai Mid untuk tahun ajaran (1-4); tahun baru selalu mulai Mid 1. */
+export function mulaiMidTahun(tahun) {
+  const nilai = Number(tahun?.mulai_mid);
+  return Number.isInteger(nilai) && nilai >= 1 && nilai <= 4 ? nilai : 1;
+}
+
 /** Rentang kalender yang diizinkan untuk sebuah tahun ajaran, mis. 2026/2027 -> 2026-01-01 s.d. 2027-12-31. */
 export function rentangTahunAjaran(tahun) {
   const cocok = /^(\d{4})\s*\/\s*(\d{4})$/.exec(String(tahun?.nama || '').trim());

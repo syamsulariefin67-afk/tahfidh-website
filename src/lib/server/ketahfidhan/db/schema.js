@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS tahun_ajaran (
   nama          VARCHAR(32) NOT NULL UNIQUE,
   mulai         VARCHAR(16) NOT NULL,
   status        VARCHAR(16) NOT NULL DEFAULT 'Persiapan',
+  mulai_mid     INT NOT NULL DEFAULT 1,
   ditutup_pada  VARCHAR(16),
   ditutup_oleh  VARCHAR(255),
   catatan       TEXT,

@@ -40,6 +40,8 @@
 	let yearMidLoading = $state(false);
 	let yearDialogOpen = $state(false);
 	let midTabId = $state('');
+	let mulaiMidInput = $state(1);
+	let mulaiMidBusy = $state(false);
 	let uhqForm = $state<any>({ id: '', periode_id: '', nama: '', tanggal_mulai: '', tanggal_selesai: '' });
 	let uhqGroupForm = $state<any>({ id: '', kode: '', penguji_id: '', target_awal: '', target_akhir: '' });
 	let participantForm = $state<any>({ nis: '', target_awal: '', target_akhir: '', pra_uhq: '', udzur: false });
@@ -95,6 +97,17 @@
 	const selectedYear = $derived(years.find((year) => year.id === selectedYearId) || null);
 	const selectedYearIsActive = $derived(selectedYear?.status === 'Aktif');
 	const selectedMidAktif = $derived(yearMidRows.find((mid) => mid.status === 'terbuka') || null);
+	const mulaiMidTerpilih = $derived(Math.min(4, Math.max(1, Number(selectedYear?.mulai_mid) || 1)));
+	const titikMulaiTerkunci = $derived(
+		mulaiMidTerpilih > 1
+		&& yearMidRows.some((mid) => Number(mid.urutan) >= mulaiMidTerpilih && mid.status !== 'rencana')
+	);
+	const mulaiMidTargetValid = $derived(
+		!titikMulaiTerkunci
+		&& [1, 2, 3, 4].includes(Number(mulaiMidInput))
+		&& yearMidRows.length > 0
+		&& yearMidRows.filter((mid) => Number(mid.urutan) >= Number(mulaiMidInput)).every((mid) => mid.status === 'rencana')
+	);
 
 	onMount(() => { void muat(); });
 
@@ -167,8 +180,15 @@
 		selectedYearId = year.id;
 		midTabId = '';
 		yearDialogOpen = true;
+		mulaiMidInput = Math.min(4, Math.max(1, Number(year.mulai_mid) || 1));
 		await muatMidTahun(year.id);
-		if (!midTabId) midTabId = (yearMidRows.find((mid) => mid.status === 'terbuka') || yearMidRows[0])?.id || '';
+		const mulai = Math.min(4, Math.max(1, Number(year.mulai_mid) || 1));
+		if (!midTabId) {
+			const pilihan = yearMidRows.find((mid) => mid.status === 'terbuka')
+				|| yearMidRows.find((mid) => Number(mid.urutan) >= mulai)
+				|| yearMidRows[0];
+			midTabId = pilihan?.id || '';
+		}
 	}
 
 	/** Tutup dialog pengelolaan Mid dan bersihkan pilihan. */
@@ -177,6 +197,42 @@
 		selectedYearId = '';
 		yearMidRows = [];
 		midTabId = '';
+	}
+
+	/** Atur titik mulai Mid tahun aktif (khusus Super Admin). */
+	async function simpanMulaiMid() {
+		const tahun = selectedYear;
+		if (!tahun) return;
+		const nilai = Number(mulaiMidInput);
+		if (![1, 2, 3, 4].includes(nilai)) { errorMessage = 'Titik mulai Mid harus 1 sampai 4.'; return; }
+		if (!mulaiMidTargetValid) {
+			errorMessage = `Mid ${nilai} atau sesudahnya sudah berjalan. Pilih titik mulai sebelum Mid yang sudah digunakan.`;
+			return;
+		}
+		const dilewati = yearMidRows.filter((mid) => Number(mid.urutan) < nilai);
+		const sempatBerjalan = dilewati.filter((mid) => mid.status !== 'rencana');
+		const pesanKonfirmasi = nilai === 1
+			? `Mulai tahun ${tahun.nama} dari Mid 1?`
+			: `Mulai tahun ${tahun.nama} dari Mid ${nilai}? Mid 1-${nilai - 1} akan dilewati dan tidak perlu diisi, dibuka, atau disetujui.${sempatBerjalan.length ? ` Status ${sempatBerjalan.map((mid) => mid.nama).join(', ')} yang sempat berjalan akan direset.` : ''}`;
+		if (!confirm(pesanKonfirmasi)) return;
+		mulaiMidBusy = true;
+		try {
+			await api(`/master/tahun/${tahun.id}/mulai-mid`, { method: 'POST', body: { mulai_mid: nilai } });
+			notice = nilai === 1
+				? `Tahun ${tahun.nama} dimulai dari Mid 1.`
+				: `Tahun ${tahun.nama} dimulai dari Mid ${nilai}. Mid 1-${nilai - 1} dilewati.`;
+			errorMessage = '';
+			await muat();
+			await muatMidTahun(tahun.id);
+			const pilihan = yearMidRows.find((mid) => mid.status === 'terbuka')
+				|| yearMidRows.find((mid) => Number(mid.urutan) >= nilai)
+				|| yearMidRows[0];
+			midTabId = pilihan?.id || '';
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Titik mulai Mid belum dapat disimpan.';
+		} finally {
+			mulaiMidBusy = false;
+		}
 	}
 
 	async function simpanTanggalMid(mid: any) {
@@ -479,11 +535,11 @@
 								<span class={"rounded-full px-2 py-0.5 text-[10px] font-semibold " + (year.status === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : year.status === 'Ditutup' ? 'bg-cream text-muted' : 'bg-amber-100 text-amber-800')}>{year.status}</span>
 								{#if year.status === 'Aktif' && berjalan?.tahun?.id === year.id && berjalan?.aktif}<span class="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">Mid aktif: {berjalan.aktif.nama}</span>{/if}
 							</span>
-							<span class="academic-year-meta">{year.jumlah_santri} santri · {year.jumlah_kelompok} kelompok · Mid disetujui {year.mid_selesai || 0}/{year.jumlah_mid || 4}</span>
+							<span class="academic-year-meta">{year.jumlah_santri} santri · {year.jumlah_kelompok} kelompok · Mid disetujui {year.mid_selesai || 0}/{year.mid_target || year.jumlah_mid || 4}{#if Number(year.mulai_mid || 1) > 1} · mulai Mid {year.mulai_mid}{/if}</span>
 						</button>
 						<div class="academic-year-actions">
 							{#if year.status === 'Persiapan'}<Button type="button" variant="secondary" size="sm" disabled={years.some((item) => item.status === 'Aktif')} title={years.some((item) => item.status === 'Aktif') ? 'Tutup tahun aktif terlebih dahulu.' : 'Aktifkan tahun ajaran'} onclick={() => aktifkanTahun(year.id)}>Aktifkan</Button>{/if}
-							{#if user.peran.includes('super_admin') && year.status === 'Aktif'}<Button type="button" variant="secondary" size="sm" disabled={Number(year.jumlah_mid || 0) !== 4 || Number(year.mid_selesai || 0) < 4} title={Number(year.mid_selesai || 0) < 4 ? 'Tutup lalu setujui semua 4 Mid terlebih dahulu.' : 'Tutup tahun ajaran'} onclick={() => tutupTahun(year.id, year.nama)}>Tutup tahun</Button>{/if}
+							{#if user.peran.includes('super_admin') && year.status === 'Aktif'}<Button type="button" variant="secondary" size="sm" disabled={Number(year.mid_target || 0) < 1 || Number(year.mid_selesai || 0) < Number(year.mid_target || 0)} title={Number(year.mid_selesai || 0) < Number(year.mid_target || 0) ? `Tutup lalu setujui Mid mulai Mid ${year.mulai_mid || 1} (${year.mid_selesai || 0}/${year.mid_target || 0}).` : 'Tutup tahun ajaran'} onclick={() => tutupTahun(year.id, year.nama)}>Tutup tahun</Button>{/if}
 							{#if user.peran.includes('super_admin') && year.status === 'Ditutup'}<Button type="button" variant="secondary" size="sm" disabled={years.some((item) => item.status === 'Aktif')} title={years.some((item) => item.status === 'Aktif') ? 'Tutup tahun aktif terlebih dahulu.' : 'Buka kembali arsip tahun'} onclick={() => bukaTahun(year.id, year.nama)}>Buka kembali</Button>{/if}
 							{#if user.peran.includes('super_admin')}<Button type="button" variant="secondary" size="sm" onclick={() => mintaHapusTahun(year)}>Hapus tahun</Button>{/if}
 						</div>
@@ -606,6 +662,7 @@
 						<p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tahun ajaran</p>
 						<h3 class="mt-1 text-lg font-semibold text-ink">{selectedYear?.nama || '-'}</h3>
 						<p class="mt-1 text-xs text-muted">Mid 1-2 = Semester 1, Mid 3-4 = Semester 2. Mid berikutnya hanya dapat dibuka setelah Mid sebelumnya ditutup dan disetujui.</p>
+						{#if mulaiMidTerpilih > 1}<p class="mt-1 text-xs font-semibold text-amber-700">Tahun ini dimulai dari Mid {mulaiMidTerpilih}; Mid 1-{mulaiMidTerpilih - 1} dilewati.</p>{/if}
 					</div>
 					{#if selectedMidAktif}<span class="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">Mid aktif: {selectedMidAktif.nama}</span>{:else}<span class="rounded-full bg-cream px-2.5 py-1 text-[11px] text-muted">Belum ada Mid aktif</span>{/if}
 				</div>
@@ -618,21 +675,45 @@
 				{:else if !yearMidRows.length}
 					<p class="mt-3 rounded-lg bg-cream p-3 text-xs text-muted">Belum ada periode Mid. Aktifkan tahun ajaran untuk menyiapkan Mid 1-4.</p>
 				{:else}
+					{#if selectedYearIsActive && user.peran.includes('super_admin') && yearMidRows.length > 0}
+						<div class="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-cream/60 p-3">
+							<label class="text-[11px] font-medium text-muted">Mulai dari Mid
+								<select bind:value={mulaiMidInput} disabled={mulaiMidBusy} class="mt-1 block rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink">
+									{#each [1, 2, 3, 4] as nomor}
+										<option value={nomor}>Mid {nomor}</option>
+									{/each}
+								</select>
+							</label>
+							<Button type="button" size="sm" onclick={simpanMulaiMid} disabled={mulaiMidBusy || !mulaiMidTargetValid || Number(mulaiMidInput) === mulaiMidTerpilih}>{mulaiMidBusy ? 'Menyimpan...' : 'Simpan titik mulai'}</Button>
+							<p class="w-full text-[10px] text-muted">Khusus Super Admin. Mid sebelum titik mulai dilewati (tidak perlu diisi, dibuka, atau disetujui). Tahun ajaran baru selalu mulai Mid 1.</p>
+							{#if titikMulaiTerkunci}<p class="w-full text-[10px] text-amber-700">Titik mulai terkunci karena Mid pada titik mulai sudah berjalan.</p>
+							{:else if !mulaiMidTargetValid}<p class="w-full text-[10px] text-amber-700">Mid {mulaiMidInput} atau sesudahnya sudah berjalan; titik mulai tidak dapat melewati Mid yang sudah digunakan.</p>{/if}
+						</div>
+					{:else if selectedYearIsActive && mulaiMidTerpilih > 1}
+						<p class="mt-3 rounded-lg bg-cream p-3 text-xs text-muted">Tahun ini dimulai dari Mid {mulaiMidTerpilih}. Titik mulai hanya dapat diatur Super Admin sebelum Mid pertama dibuka.</p>
+					{/if}
 					<div class="mid-tabs" role="tablist" aria-label="Pilih periode Mid">
 						{#each yearMidRows as mid}
 							<button type="button" role="tab" id={"mid-tab-" + mid.id} aria-selected={mid.id === midTabId} aria-controls={"mid-panel-" + mid.id} tabindex={mid.id === midTabId ? 0 : -1} class="mid-tab" class:aktif={mid.id === midTabId} onclick={() => (midTabId = mid.id)}>
 								<span>{mid.nama}</span>
-								<span class={"rounded-full px-1.5 py-0.5 text-[9px] font-semibold " + (mid.status === 'terbuka' ? 'bg-emerald-100 text-emerald-800' : mid.status === 'terkunci' ? 'bg-amber-100 text-amber-800' : mid.status === 'disetujui' ? 'bg-sky-100 text-sky-800' : 'bg-cream text-muted')}>{labelStatusMid[mid.status] || mid.status}</span>
+								<span class={"rounded-full px-1.5 py-0.5 text-[9px] font-semibold " + (Number(mid.urutan) < mulaiMidTerpilih ? 'bg-slate-100 text-slate-500' : mid.status === 'terbuka' ? 'bg-emerald-100 text-emerald-800' : mid.status === 'terkunci' ? 'bg-amber-100 text-amber-800' : mid.status === 'disetujui' ? 'bg-sky-100 text-sky-800' : 'bg-cream text-muted')}>{Number(mid.urutan) < mulaiMidTerpilih ? 'Dilewati' : (labelStatusMid[mid.status] || mid.status)}</span>
 							</button>
 						{/each}
 					</div>
-					{#each yearMidRows as mid, index}
-						{@const sebelumnya = index > 0 ? yearMidRows[index - 1] : null}
-						{@const sesudah = yearMidRows.slice(index + 1).find((item) => item.status !== 'rencana')}
+					{#each yearMidRows as mid}
+						{@const dilewati = Number(mid.urutan) < mulaiMidTerpilih}
+						{@const sebelumnya = yearMidRows.filter((item) => Number(item.urutan) >= mulaiMidTerpilih && Number(item.urutan) < Number(mid.urutan)).pop() || null}
+						{@const sesudah = yearMidRows.find((item) => Number(item.urutan) > Number(mid.urutan) && item.status !== 'rencana')}
 						{@const urutanTerkunci = Boolean(sebelumnya && sebelumnya.status !== 'disetujui')}
 						{@const batasMid = rentangNama(mid.tahun_ajaran || selectedYear?.nama || '')}
 						{#if mid.id === midTabId}
 							<div role="tabpanel" id={"mid-panel-" + mid.id} aria-labelledby={"mid-tab-" + mid.id} class="mid-panel">
+								{#if dilewati}
+									<div class="rounded-xl border border-line bg-cream/60 p-3">
+										<h4 class="text-sm font-semibold text-ink">{mid.nama} dilewati</h4>
+										<p class="mt-1 text-[11px] text-muted">Tahun ajaran {selectedYear?.nama} dimulai dari Mid {mulaiMidTerpilih}. Mid ini tidak perlu diisi tanggal, dibuka, atau disetujui.</p>
+									</div>
+								{:else}
 								<div><h4 class="text-sm font-semibold text-ink">{mid.nama}</h4><p class="mt-0.5 text-[11px] text-muted">Semester {mid.semester} - {selectedYear?.nama}</p></div>
 								<div class="mt-3 grid gap-2 sm:grid-cols-2">
 									<label class="text-[11px] font-medium text-muted">Mulai<DateField bind:value={mid.tanggal_mulai} min={batasMid?.min} max={batasMid?.max} disabled={mid.status !== 'rencana' || !selectedYearIsActive} /></label>
@@ -663,6 +744,7 @@
 									{/if}
 								</div>
 								<p class="mt-2 text-[10px] text-muted">{mid.tanggal_mulai ? (mid.tanggal_selesai ? `${formatTanggal(mid.tanggal_mulai)} – ${formatTanggal(mid.tanggal_selesai)}` : `Sejak ${formatTanggal(mid.tanggal_mulai)} (belum ditutup)`) : 'Tanggal mulai belum diatur.'}</p>
+								{/if}
 							</div>
 						{/if}
 					{/each}

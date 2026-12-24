@@ -7,7 +7,7 @@ import { programKelompokCocok, pesanProgramKelompok } from '../lib/data-induk.js
 import { pasangPeran, pasangPengaturanAwal, pasangAdminAwal, pasangWilayahAwal } from '../db/fondasi.js';
 import { pasangAkunSistem, adaAkunSistem } from '../db/akun-sistem.js';
 import { siapkanPeriodeTahun } from './periode.js';
-import { galatTanggalTahunAjaran, tahunAktif, tahunDipakai, pastikanTahun, rentangTahunAjaran } from '../lib/tahun.js';
+import { galatTanggalTahunAjaran, mulaiMidTahun, tahunAktif, tahunDipakai, pastikanTahun, rentangTahunAjaran } from '../lib/tahun.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { MENU_KONFIGURASI, PERAN_MATRIKS } from '#lib/menu-akses.js';
@@ -86,13 +86,18 @@ function nomorBerikut(tahunId) {
 // ---------------- Tahun ajaran ----------------
 masterRouter.get('/tahun', asyncHandler((req, res) => {
   const daftar = all('SELECT * FROM tahun_ajaran ORDER BY mulai DESC');
-  const denganHitung = daftar.map((t) => ({
-    ...t,
-    jumlah_santri: (get('SELECT COUNT(*) n FROM santri WHERE tahun_id=? AND terhapus=0', [t.id])).n,
-    jumlah_kelompok: (get('SELECT COUNT(*) n FROM kelompok WHERE tahun_id=? AND terhapus=0', [t.id])).n,
-    jumlah_mid: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid'", [t.id])).n,
-    mid_selesai: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid' AND status='disetujui'", [t.id])).n,
-  }));
+  const denganHitung = daftar.map((t) => {
+    const mulai = mulaiMidTahun(t);
+    return {
+      ...t,
+      mulai_mid: mulai,
+      mid_target: 5 - mulai,
+      jumlah_santri: (get('SELECT COUNT(*) n FROM santri WHERE tahun_id=? AND terhapus=0', [t.id])).n,
+      jumlah_kelompok: (get('SELECT COUNT(*) n FROM kelompok WHERE tahun_id=? AND terhapus=0', [t.id])).n,
+      jumlah_mid: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid'", [t.id])).n,
+      mid_selesai: (get("SELECT COUNT(*) n FROM periode WHERE tahun_id=? AND jenis='mid' AND urutan>=? AND status='disetujui'", [t.id, mulai])).n,
+    };
+  });
   return sukses(res, denganHitung);
 }));
 
@@ -142,9 +147,10 @@ masterRouter.post('/tahun/:id/aktifkan', peran('admin', 'sekretaris', 'super_adm
           OR EXISTS (SELECT 1 FROM kelompok k WHERE k.tahun_id=ta.id AND k.terhapus=0))
       ORDER BY ta.mulai DESC LIMIT 1`, [t.id, t.mulai]);
   if (sumber) {
-    const midsSumber = all("SELECT status FROM periode WHERE tahun_id=? AND jenis='mid'", [sumber.id]);
-    if (midsSumber.length !== 4 || midsSumber.some((mid) => mid.status !== 'disetujui'))
-      return gagal(res, 409, `Tahun sebelumnya ${sumber.nama} belum menutup dan menyetujui seluruh Mid. Super Admin perlu membukanya kembali, menutup lalu menyetujui 4 Mid, lalu menutupnya.`);
+    const mulaiSumber = mulaiMidTahun(sumber);
+    const midsSumber = all("SELECT status FROM periode WHERE tahun_id=? AND jenis='mid' AND urutan>=? ORDER BY urutan", [sumber.id, mulaiSumber]);
+    if (midsSumber.length !== 5 - mulaiSumber || midsSumber.some((mid) => mid.status !== 'disetujui'))
+      return gagal(res, 409, `Tahun sebelumnya ${sumber.nama} belum menutup dan menyetujui seluruh Mid (mulai Mid ${mulaiSumber}). Super Admin perlu membukanya kembali, menutup lalu menyetujui seluruh Mid tersebut, lalu menutupnya.`);
   }
   let dataDisalin = { kelompok: 0, santri: 0, dari: null };
   transaksi(() => {
@@ -164,16 +170,67 @@ masterRouter.post('/tahun/:id/tutup', peran('super_admin'), asyncHandler((req, r
   if (!t) return gagal(res, 404, 'Tahun tidak ditemukan.');
   if (t.status === 'Ditutup') return gagal(res, 400, 'Tahun sudah ditutup.');
   if (t.status !== 'Aktif') return gagal(res, 400, 'Hanya tahun ajaran aktif yang dapat ditutup.');
-  const mids = all("SELECT id,nama,status FROM periode WHERE tahun_id=? AND jenis='mid' ORDER BY urutan", [t.id]);
+  const mulai = mulaiMidTahun(t);
+  const target = 5 - mulai;
+  const mids = all("SELECT id,nama,urutan,status FROM periode WHERE tahun_id=? AND jenis='mid' AND urutan>=? ORDER BY urutan", [t.id, mulai]);
   const belumSelesai = mids.filter((mid) => mid.status !== 'disetujui');
-  if (mids.length !== 4 || belumSelesai.length)
-    return gagal(res, 409, `Tahun belum dapat ditutup. Tutup lalu setujui semua 4 Mid terlebih dahulu (${mids.filter((mid) => mid.status === 'disetujui').length}/4 disetujui).`);
+  if (mids.length !== target || belumSelesai.length)
+    return gagal(res, 409, `Tahun belum dapat ditutup. Tutup lalu setujui seluruh Mid (mulai Mid ${mulai}) terlebih dahulu (${mids.filter((mid) => mid.status === 'disetujui').length}/${target} disetujui).`);
   transaksi(() => {
     run("UPDATE tahun_ajaran SET status='Ditutup', ditutup_pada=?, ditutup_oleh=?, catatan=?, updated_at=? WHERE id=?",
       [now().slice(0, 10), req.user.nama, body(req).catatan || null, now(), t.id]);
     log({ tabel: 'tahun_ajaran', ref_id: t.id, aksi: 'tutup', oleh: req.user.username });
   });
   return sukses(res, null, 'Tahun ditutup. Data menjadi arsip baca-saja.');
+}));
+
+/** Titik mulai Mid tahun aktif (khusus Super Admin); Mid sebelum titik mulai dilewati. */
+masterRouter.post('/tahun/:id/mulai-mid', peran('super_admin'), asyncHandler((req, res) => {
+  const t = get('SELECT * FROM tahun_ajaran WHERE id=?', [req.params.id]);
+  if (!t) return gagal(res, 404, 'Tahun tidak ditemukan.');
+  if (t.status !== 'Aktif') return gagal(res, 409, 'Titik mulai Mid hanya dapat diatur pada tahun ajaran aktif.');
+  const nilai = Number(body(req).mulai_mid);
+  if (![1, 2, 3, 4].includes(nilai)) return gagal(res, 400, 'Titik mulai Mid harus 1 sampai 4.');
+  const mids = all("SELECT id,nama,status,urutan FROM periode WHERE tahun_id=? AND jenis='mid' ORDER BY urutan", [t.id]);
+  if (!mids.length) return gagal(res, 409, 'Periode Mid tahun ini belum disiapkan.');
+  const mulaiLama = mulaiMidTahun(t);
+  if (mulaiLama > 1 && nilai !== mulaiLama) {
+    const berjalan = mids.find((mid) => mid.urutan >= mulaiLama && mid.status !== 'rencana');
+    if (berjalan) {
+      const label = berjalan.status === 'terbuka' ? 'sedang aktif' : berjalan.status === 'terkunci' ? 'sudah ditutup' : 'sudah disetujui';
+      return gagal(res, 409, `Titik mulai Mid terkunci karena ${berjalan.nama} ${label}. Titik mulai hanya dapat diubah sebelum Mid pada titik mulai berjalan.`);
+    }
+  }
+  const sudahDimulai = mids.find((mid) => mid.urutan >= nilai && mid.status !== 'rencana');
+  if (sudahDimulai) {
+    const label = sudahDimulai.status === 'terbuka' ? 'sedang aktif' : sudahDimulai.status === 'terkunci' ? 'sudah ditutup' : 'sudah disetujui';
+    return gagal(res, 409, `Titik mulai Mid ${nilai} tidak dapat dipakai karena ${sudahDimulai.nama} ${label}. Pilih titik mulai sebelum ${sudahDimulai.nama} atau selesaikan Mid tersebut terlebih dahulu.`);
+  }
+  const dilewati = mids.filter((mid) => mid.urutan < nilai);
+  const perluReset = dilewati.filter((mid) => mid.status !== 'rencana');
+  transaksi(() => {
+    run('UPDATE tahun_ajaran SET mulai_mid=?, updated_at=? WHERE id=?', [nilai, now(), t.id]);
+    if (dilewati.length) {
+      const slot = dilewati.map(() => '?').join(',');
+      const ids = dilewati.map((mid) => mid.id);
+      // Mid yang dilewati tidak boleh tetap terbuka/terkunci dan tidak memakai rentang tanggal.
+      run(`DELETE FROM sesi WHERE periode_id IN (${slot})`, ids);
+      run(`UPDATE periode SET status='rencana', tanggal_mulai='', tanggal_selesai='', sesi_acuan=0,
+             dibuka_oleh=NULL, dibuka_pada=NULL, dikunci_oleh=NULL, dikunci_pada=NULL, catatan=NULL, updated_at=?
+           WHERE id IN (${slot})`, [now(), ...ids]);
+    }
+    log({
+      tabel: 'tahun_ajaran', ref_id: t.id, aksi: 'mulai_mid',
+      detail: {
+        dari: mulaiLama, ke: nilai,
+        dilewati: dilewati.map((mid) => mid.nama),
+        direset: perluReset.map((mid) => ({ nama: mid.nama, status: mid.status })),
+      },
+      oleh: req.user.username,
+    });
+  });
+  return sukses(res, get('SELECT * FROM tahun_ajaran WHERE id=?', [t.id]),
+    nilai === 1 ? `Tahun ${t.nama} dimulai dari Mid 1.` : `Tahun ${t.nama} dimulai dari Mid ${nilai}. Mid 1-${nilai - 1} dilewati${perluReset.length ? ' dan status Mid yang sempat berjalan direset' : ''}.`);
 }));
 
 masterRouter.post('/tahun/:id/buka', peran('super_admin'), asyncHandler((req, res) => {

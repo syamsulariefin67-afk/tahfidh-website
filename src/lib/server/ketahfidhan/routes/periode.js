@@ -3,7 +3,7 @@ import { all, get, run, now, transaksi, log } from '../db/index.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { getSesiConfig, sesiUntukTanggal, idSesiAktif, NAMA_HARI } from '../lib/sesi.js';
-import { galatTanggalTahunAjaran, tahunAktif } from '../lib/tahun.js';
+import { galatTanggalTahunAjaran, mulaiMidTahun, tahunAktif } from '../lib/tahun.js';
 import { butuhMenu } from '../lib/akses-menu.js';
 
 export const periodeRouter = Router();
@@ -141,9 +141,9 @@ periodeRouter.get('/', asyncHandler((req, res) => {
 
 periodeRouter.get('/berjalan', asyncHandler((req, res) => {
   const tahun = tahunAktif();
-  if (!tahun) return sukses(res, { tahun: null, mids: [], semester: [], aktif: null });
+  if (!tahun) return sukses(res, { tahun: null, mids: [], semester: [], aktif: null, mulai_mid: 1 });
   const data = siapkanPeriodeTahun(tahun);
-  return sukses(res, { ...data, aktif: data.mids.find((m) => m.status === 'terbuka') || null });
+  return sukses(res, { ...data, mulai_mid: mulaiMidTahun(tahun), aktif: data.mids.find((m) => m.status === 'terbuka') || null });
 }));
 
 periodeRouter.get('/:id/detail', asyncHandler((req, res) => {
@@ -233,8 +233,12 @@ periodeRouter.post('/:id/buka', peran('admin', 'sekretaris', 'super_admin'), asy
   const galatTanggal = galatTanggalPeriode(p, p.tanggal_mulai, p.tanggal_selesai);
   if (galatTanggal) return gagal(res, 400, galatTanggal);
   if (p.jenis === 'mid') {
+    const tahunPeriode = tahunDariPeriode(p);
+    const mulai = mulaiMidTahun(tahunPeriode);
+    if (Number(p.urutan) < mulai)
+      return gagal(res, 409, `${p.nama} dilewati. Tahun ajaran ${tahunPeriode?.nama || ''} dimulai dari Mid ${mulai}.`);
     const sebelumnya = get(`SELECT id,nama,status FROM periode
-        WHERE tahun_id=? AND jenis='mid' AND urutan<? ORDER BY urutan DESC LIMIT 1`, [p.tahun_id, p.urutan]);
+        WHERE tahun_id=? AND jenis='mid' AND urutan<? AND urutan>=? ORDER BY urutan DESC LIMIT 1`, [p.tahun_id, p.urutan, mulai]);
     if (sebelumnya && sebelumnya.status !== 'disetujui')
       return gagal(res, 409, `${sebelumnya.nama} belum ditutup dan disetujui. Tutup lalu setujui ${sebelumnya.nama} terlebih dahulu sebelum membuka ${p.nama}.`);
   }

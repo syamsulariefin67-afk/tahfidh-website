@@ -149,6 +149,7 @@ export function migrasi() {
 			run('DROP TABLE IF EXISTS koreksi_posisi');
 		}
 
+		pastikanKolom('tahun_ajaran', 'mulai_mid', 'INT NOT NULL DEFAULT 1');
 		const adaSesiMalam = pastikanKolom('kalender_efektif', 'sesi_malam', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('sessi', 'peran_aktif', 'VARCHAR(32) NULL');
 		pastikanKolom('akun', 'sistem', 'TINYINT NOT NULL DEFAULT 0');
