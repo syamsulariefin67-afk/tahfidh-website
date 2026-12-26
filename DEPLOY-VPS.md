@@ -457,7 +457,7 @@ mysql -e "SHOW GRANTS FOR '${DB_USER}'@'127.0.0.1';"
 Lalu buka browser:
 
 1. `https://DOMAIN/login`
-2. Login dengan `SUPERADMIN_USERNAME` / `SUPERADMIN_PASSWORD`.
+2. Login dengan NIA akun sistem (`SYS-0001` Super Admin, `PGBD-0001` Admin, `SYS-0002` Sekretaris) dan sandi masing-masing. Variabel `*_USERNAME` di `.env` hanya menjadi penanda internal, bukan untuk login.
 3. Ganti sandi bila diminta.
 4. Pastikan DevTools → Application → Cookies menunjukkan cookie `ktf_sessi`
    dengan `HttpOnly` dan `Secure`.

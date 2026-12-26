@@ -31,7 +31,7 @@ function bentukOrang(baris, peranOrang, akun) {
 
 function denganPeran(baris) {
   const peranOrang = (all('SELECT peran_kode FROM orang_peran WHERE orang_id = ? ORDER BY peran_kode', [baris.id])).map((x) => x.peran_kode);
-  const akun = get('SELECT id, username, locked, must_change_password, failed_attempts, sistem FROM akun WHERE orang_id = ?', [baris.id]);
+  const akun = get('SELECT id, locked, must_change_password, failed_attempts, sistem FROM akun WHERE orang_id = ?', [baris.id]);
   return bentukOrang(baris, peranOrang, akun);
 }
 
@@ -51,7 +51,7 @@ function semuaOrang() {
     petaPeran.get(r.orang_id).push(r.peran_kode);
   }
   const petaAkun = new Map(
-    all('SELECT id, orang_id, username, locked, must_change_password, failed_attempts, sistem FROM akun')
+    all('SELECT id, orang_id, locked, must_change_password, failed_attempts, sistem FROM akun')
       .map((a) => [a.orang_id, a])
   );
   return baris.map((o) => bentukOrang(o, petaPeran.get(o.id) || [], petaAkun.get(o.id)));
@@ -91,7 +91,7 @@ function buatAkun(orangId, nama, { dipakai, hash } = {}) {
   return username;
 }
 
-const kredensial = (o) => ({ id: o.id, nama: o.nama, username: o.akun?.username || '', sandi: 'password123' });
+const kredensial = (o) => ({ id: o.id, nia: o.id, nama: o.nama, sandi: 'password123' });
 
 orangRouter.get('/', asyncHandler((req, res) => {
   const { grup, q, status, akun } = req.query;
@@ -103,22 +103,23 @@ orangRouter.get('/', asyncHandler((req, res) => {
   if (akun === 'sudah') daftar = daftar.filter((o) => !o.sandiAwal);
   if (q) {
     const s = String(q).toLowerCase();
-    daftar = daftar.filter((o) => `${o.nama} ${o.id} ${o.akun?.username || ''}`.toLowerCase().includes(s));
+    daftar = daftar.filter((o) => `${o.nama} ${o.id}`.toLowerCase().includes(s));
   }
-  // Sandi terkini hanya untuk pengelola akun; peran lain tidak menerimanya.
+  // Sandi awal hanya untuk akun yang belum mengganti sandi; sandi yang sudah
+  // diganti pengguna tidak pernah dikirim ke tampilan, termasuk ke admin.
   if (req.user.peran.some((p) => ['admin', 'super_admin'].includes(p))) {
-    const petaSandi = new Map(all('SELECT orang_id, sandi_terlihat FROM akun').map((a) => [a.orang_id, a.sandi_terlihat]));
+    const petaSandi = new Map(all('SELECT orang_id, sandi_terlihat FROM akun WHERE must_change_password = 1').map((a) => [a.orang_id, a.sandi_terlihat]));
     daftar = daftar.map((o) => (o.akun ? { ...o, akun: { ...o.akun, sandi_terlihat: petaSandi.get(o.id) ?? null } } : o));
   }
   return sukses(res, daftar);
 }));
 
 orangRouter.get('/ekspor/akun', peran('admin', 'super_admin'), asyncHandler((req, res) => {
-  const baris = [['NIA', 'Username', 'Sandi', 'Nama', 'Peran', 'Status', 'Email', 'Telepon']];
-  const petaSandi = new Map(all('SELECT orang_id, sandi_terlihat FROM akun').map((a) => [a.orang_id, a.sandi_terlihat]));
+  const baris = [['NIA', 'Nama', 'Peran', 'Status', 'Email', 'Telepon', 'Sandi awal']];
+  const petaSandi = new Map(all('SELECT orang_id, sandi_terlihat FROM akun WHERE must_change_password = 1').map((a) => [a.orang_id, a.sandi_terlihat]));
   for (const o of orangTerlihat()) {
-    baris.push([o.id, o.akun?.username || '', petaSandi.get(o.id) || '', o.nama,
-      o.peran.map((p) => labelPeran[p] || p).join(', '), o.status, o.email || '', o.telepon || '']);
+    baris.push([o.id, o.nama, o.peran.map((p) => labelPeran[p] || p).join(', '), o.status, o.email || '', o.telepon || '',
+      o.sandiAwal ? (petaSandi.get(o.id) || 'password123') : '']);
   }
   return sukses(res, { csv: '\uFEFF' + keCsv(baris), jumlah: baris.length - 1, nama: 'akun-ketahfidhan.csv' });
 }));
@@ -261,12 +262,11 @@ orangRouter.post('/', peran('admin', 'super_admin'), asyncHandler((req, res) => 
   if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) return gagal(res, 400, 'Format email tidak valid.');
   const e = validasiPeranBaru(b.peran || [], null, b.status);
   if (e) return gagal(res, 400, e);
-  let username;
   transaksi(() => {
     run('INSERT INTO orang (id,nama,email,telepon,status,tanda_tangan,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',
       [id, b.nama.trim(), b.email || null, b.telepon || null, b.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif', b.tanda_tangan || null, now(), now()]);
     for (const p of b.peran) run('INSERT INTO orang_peran (orang_id, peran_kode) VALUES (?, ?)', [id, p]);
-    username = buatAkun(id, b.nama.trim());
+    buatAkun(id, b.nama.trim());
     log({ tabel: 'orang', ref_id: id, aksi: 'tambah', detail: { nama: b.nama, peran: b.peran }, oleh: req.user.username });
   });
   const o = denganPeran(get('SELECT * FROM orang WHERE id = ?', [id]));
@@ -296,58 +296,6 @@ orangRouter.put('/:id', peran('admin', 'super_admin'), asyncHandler((req, res) =
     log({ tabel: 'orang', ref_id: lama.id, aksi: 'ubah', oleh: req.user.username });
   });
   return sukses(res, denganPeran(get('SELECT * FROM orang WHERE id = ?', [lama.id])), 'Data berhasil disimpan.');
-}));
-
-/**
- * Ubah username akun milik satu orang tanpa mengubah nama tampilan, peran,
- * atau sandi. Akun sistem (Super Admin/Admin/Sekretaris) dikecualikan karena
- * username-nya diselaraskan dari .env oleh `npm run akun:sistem`.
- */
-const POLA_USERNAME = /^[a-z0-9][a-z0-9._-]{2,63}$/;
-
-orangRouter.put('/:id/username', peran('admin', 'super_admin'), asyncHandler((req, res) => {
-  const b = body(req);
-  const akun = get(
-    `SELECT a.id, a.username, a.sistem, o.nama
-       FROM akun a JOIN orang o ON o.id = a.orang_id
-      WHERE a.orang_id = ?`,
-    [req.params.id]
-  );
-  if (!akun) return gagal(res, 404, 'Pengguna ini belum memiliki akun.');
-  if (akun.sistem)
-    return gagal(res, 400, 'Username akun sistem diatur lewat .env (SUPERADMIN_USERNAME, ADMIN_USERNAME, SEKRETARIS_USERNAME), lalu jalankan npm run akun:sistem.');
-
-  const username = String(b.username || '').trim().toLowerCase();
-  if (!username) return gagal(res, 400, 'Username wajib diisi.');
-  if (!POLA_USERNAME.test(username))
-    return gagal(res, 400, 'Username 3–64 karakter, diawali huruf/angka, hanya boleh huruf kecil, angka, titik, garis bawah, atau tanda hubung.');
-
-  const bentrok = get(
-    `SELECT o.nama FROM akun a JOIN orang o ON o.id = a.orang_id
-      WHERE LOWER(a.username) = ? AND a.orang_id <> ? LIMIT 1`,
-    [username, req.params.id]
-  );
-  if (bentrok) return gagal(res, 409, `Username "${username}" sudah dipakai oleh ${bentrok.nama}.`);
-
-  if (username === String(akun.username || '').toLowerCase())
-    return sukses(res, { username: akun.username, sebelumnya: akun.username, nama: akun.nama }, 'Username tidak berubah.');
-
-  const alasan = String(b.alasan || '').trim() || null;
-  run('UPDATE akun SET username = ?, updated_at = ? WHERE id = ?', [username, now(), akun.id]);
-  log({
-    tabel: 'akun',
-    ref_id: String(akun.id),
-    aksi: 'ubah_username',
-    detail: { nama: akun.nama, sebelum: akun.username, sesudah: username },
-    alasan,
-    oleh: req.user.username
-  });
-
-  return sukses(
-    res,
-    { username, sebelumnya: akun.username, nama: akun.nama },
-    `Username ${akun.nama} diubah dari "${akun.username}" menjadi "${username}".`
-  );
 }));
 
 /** Impor CSV toleran: NIA;Nama;Peran;Status;Email;Telepon (pemisah ; , tab). */
@@ -409,8 +357,8 @@ orangRouter.post('/import', peran('admin', 'super_admin'), asyncHandler((req, re
           run('INSERT INTO orang (id,nama,email,telepon,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
             [item.id, item.nama, item.email || null, item.telepon || null, item.status, now(), now()]);
           for (const p of item.peran) run('INSERT INTO orang_peran (orang_id,peran_kode) VALUES (?,?)', [item.id, p]);
-          const username = buatAkun(item.id, item.nama, { dipakai: dipakaiUsername, hash: hashAwal });
-          dibuat.push({ id: item.id, nama: item.nama, username, sandi: 'password123' });
+          buatAkun(item.id, item.nama, { dipakai: dipakaiUsername, hash: hashAwal });
+          dibuat.push({ id: item.id, nia: item.id, nama: item.nama, sandi: 'password123' });
         }
       }
       if (valid.length) {

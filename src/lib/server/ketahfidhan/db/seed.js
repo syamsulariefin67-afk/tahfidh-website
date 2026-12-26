@@ -13,11 +13,11 @@ export function seed() {
   pasangWilayahAwal();
   if (adaAkunSistem()) {
     const hasil = pasangAkunSistem();
-    const akun = hasil.filter((item) => item.username).map((item) => `${item.username} (${item.peran})`);
+    const akun = hasil.filter((item) => item.username).map((item) => `${item.orangId} (${item.peran})`);
     console.log(`Seed selesai. Akun sistem: ${akun.length ? akun.join(', ') : 'tidak ada yang dikonfigurasi'}.`);
   } else {
     pasangAdminAwal();
-    console.log('Seed selesai. Username: admin · sandi awal: password123 (wajib diganti saat login pertama).');
+    console.log('Seed selesai. Login NIA: PGBD-0001 · sandi awal: password123 (wajib diganti saat login pertama).');
   }
 }
 

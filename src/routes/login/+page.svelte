@@ -4,7 +4,7 @@
 	import { api } from '#lib/api.js';
 	import { bacaAkunDiingat, hapusAkunDiingat, simpanAkunDiingat } from '#lib/ingat-akun.js';
 	import './login.css';
-	let username = $state('');
+	let nia = $state('');
 	let password = $state('');
 	let ingat = $state(false);
 	let lihat = $state(false);
@@ -12,13 +12,13 @@
 	let err = $state('');
 	let loading = $state(false);
 	let temaLogo = $state<'terang' | 'gelap'>('terang');
-	let saranAkun = $state<{ username: string; password: string } | null>(null);
+	let saranAkun = $state<{ nia: string; password: string } | null>(null);
 	let popoverAkun = $state(false);
 	let wadahUsername: HTMLDivElement;
 	let itemAkun: HTMLButtonElement;
 	let inputSandi: HTMLInputElement;
 
-	// "Ingat saya" menyimpan akun di perangkat ini agar kolom username dan
+	// "Ingat saya" menyimpan akun di perangkat ini agar kolom NIA dan
 	// sandi terisi otomatis. Login tetap hanya terjadi saat tombol Masuk ditekan.
 	function ubahIngat(event: Event) {
 		// Saat pilihan dilepas, akun yang tersimpan langsung dilupakan.
@@ -51,7 +51,7 @@
 
 	function pakaiAkunTersimpan() {
 		if (!saranAkun) return;
-		username = saranAkun.username;
+		nia = saranAkun.nia;
 		password = saranAkun.password;
 		popoverAkun = false;
 		inputSandi?.focus();
@@ -65,7 +65,7 @@
 		}
 		const tersimpan = bacaAkunDiingat();
 		if (tersimpan) {
-			username = tersimpan.username;
+			nia = tersimpan.nia;
 			password = tersimpan.password;
 			ingat = true;
 			saranAkun = tersimpan;
@@ -85,11 +85,11 @@
 		try {
 			const data = await api('/auth/login', {
 				method: 'POST',
-				body: { username: username.trim(), password }
+				body: { nia: nia.trim(), password }
 			});
 			if (ingat) {
-				simpanAkunDiingat(username, password);
-				saranAkun = { username: username.trim(), password };
+				simpanAkunDiingat(nia.trim(), password);
+				saranAkun = { nia: nia.trim(), password };
 			} else {
 				hapusAkunDiingat();
 				saranAkun = null;
@@ -121,19 +121,18 @@
 			{#if info}<div class="login-message info" role="status">{info}</div>{/if}
 
 			<form onsubmit={masuk} autocomplete="off">
-				<!-- Istilah "akun" dipakai sengaja (bukan "username") agar Chrome
-				     tidak menampilkan popover autofill alamat/email bawaan browser. -->
-				<label class="sr-only" for="login-akun">Akun pengguna</label>
+				<!-- Login memakai NIA, bukan username atau email. -->
+				<label class="sr-only" for="login-nia">NIA pengguna</label>
 				<div class="login-field-wrap" bind:this={wadahUsername} onfocusout={tutupSaranAkun}>
 					<div class="login-field">
 						<svg viewBox="0 0 24 24" aria-hidden="true">
 							<path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" />
 						</svg>
 						<input
-							id="login-akun"
-							name="akun"
-							bind:value={username}
-							placeholder="Akun"
+							id="login-nia"
+							name="nia"
+							bind:value={nia}
+							placeholder="NIA"
 							autocomplete="off"
 							autocapitalize="none"
 							spellcheck="false"
@@ -150,8 +149,8 @@
 						<div class="akun-popover" id="saran-akun" role="listbox" aria-label="Akun tersimpan">
 							<p class="akun-popover-label">Akun tersimpan</p>
 							<button type="button" class="akun-item" role="option" aria-selected="false" bind:this={itemAkun} onclick={pakaiAkunTersimpan}>
-								<span class="akun-avatar" aria-hidden="true">{saranAkun.username.slice(0, 1).toUpperCase()}</span>
-								<span class="akun-copy"><strong>{saranAkun.username}</strong><small>•••••••• · sandi tersimpan</small></span>
+								<span class="akun-avatar" aria-hidden="true">{saranAkun.nia.slice(0, 1).toUpperCase()}</span>
+								<span class="akun-copy"><strong>{saranAkun.nia}</strong><small>•••••••• · sandi tersimpan</small></span>
 								<span class="akun-pakai">Gunakan</span>
 							</button>
 						</div>
@@ -200,7 +199,7 @@
 				</div>
 
 				<div class="login-options">
-					<label class="remember-option" title="Username dan sandi disimpan di perangkat ini agar terisi otomatis">
+					<label class="remember-option" title="NIA dan sandi disimpan di perangkat ini agar terisi otomatis">
 						<input type="checkbox" checked={ingat} onchange={ubahIngat} /><span>Ingat saya</span>
 					</label>
 					<button
@@ -221,7 +220,7 @@
 					type="button"
 					class="text-action"
 					onclick={() =>
-						(info = 'Gunakan username dan kata sandi yang diberikan oleh pengelola Tahfidh App.')}
+						(info = 'Gunakan NIA dan kata sandi yang diberikan oleh pengelola Tahfidh App.')}
 				>
 					Panduan akses
 				</button>

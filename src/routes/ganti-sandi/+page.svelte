@@ -30,7 +30,7 @@
 		loading = true;
 		try {
 			await api('/auth/ganti-sandi', { method: 'POST', body: { sandi_lama: current, sandi_baru: next } });
-			perbaruiSandiDiingat(data.username, next);
+			perbaruiSandiDiingat(data.nia, next);
 			await goto('/app/beranda');
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Sandi belum dapat disimpan.';
@@ -48,13 +48,13 @@
 			<div class="login-heading">
 				<p class="login-kicker">SISTEM KETAHFIDHAN</p>
 				<h1>Ganti Sandi</h1>
-				<p>Halo, {data.nama || data.username}</p>
+				<p>Halo, {data.nama || data.nia}</p>
 			</div>
 			<div class="login-message info">Sandi awal wajib diganti sebelum membuka menu.</div>
 			{#if errorMessage}<div role="alert" class="login-message error">{errorMessage}</div>{/if}
 			<form class="ganti-form" onsubmit={simpan}>
 				<div class="ganti-field"><label for="sandi-lama">Sandi lama</label><input id="sandi-lama" type="password" bind:value={current} autocomplete="current-password" required /></div>
-				<div class="ganti-field"><label for="sandi-baru">Sandi baru</label><input id="sandi-baru" type="password" bind:value={next} minlength="8" autocomplete="new-password" required /><p class="ganti-hint">Minimal 8 karakter, bukan password123, bukan username.</p></div>
+				<div class="ganti-field"><label for="sandi-baru">Sandi baru</label><input id="sandi-baru" type="password" bind:value={next} minlength="8" autocomplete="new-password" required /><p class="ganti-hint">Minimal 8 karakter, bukan password123, bukan NIA.</p></div>
 				<div class="ganti-field"><label for="ulangi-sandi">Ulangi sandi baru</label><input id="ulangi-sandi" type="password" bind:value={repeat} minlength="8" autocomplete="new-password" required /></div>
 				<button class="login-submit ganti-submit" disabled={loading}>{loading ? 'Menyimpan…' : 'Simpan Sandi'}</button>
 			</form>

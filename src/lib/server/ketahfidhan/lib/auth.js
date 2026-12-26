@@ -23,10 +23,10 @@ export function cocokSandi(sandi, tersimpan) {
   }
 }
 
-export function validasiSandiBaru(sandi, username) {
+export function validasiSandiBaru(sandi, nia) {
   if (!sandi || String(sandi).length < MIN_PANJANG) return `Sandi minimal ${MIN_PANJANG} karakter.`;
   if (sandi === SANDI_AWAL) return `Sandi tidak boleh ${SANDI_AWAL}.`;
-  if (username && String(sandi).toLowerCase() === String(username).toLowerCase()) return 'Sandi tidak boleh sama dengan username.';
+  if (nia && String(sandi).toLowerCase() === String(nia).toLowerCase()) return 'Sandi tidak boleh sama dengan NIA.';
   return null;
 }
 

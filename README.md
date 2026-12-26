@@ -20,6 +20,8 @@ Konfigurasi bawaan memakai `root` tanpa sandi, host `127.0.0.1`, port `3306`, da
 
 `npm run seed` hanya diperlukan untuk menyiapkan fondasi dan akun awal pada database kosong. Jangan jalankan seed setelah impor kecuali memang ingin menambahkan akun administrator bawaan.
 
+Login memakai NIA (`orang.id`), bukan username atau email. Akun sistem bawaan: Super Admin `SYS-0001`, Admin `PGBD-0001`, dan Sekretaris `SYS-0002`. Sandi awal akun yang baru dibuat atau direset adalah `password123` dan wajib diganti saat login pertama; setelah diganti, sandi tidak lagi ditampilkan di aplikasi.
+
 ## Halaman
 
 Halaman aplikasi tersedia sebagai route SvelteKit: Beranda, Asatidz (termasuk tab Staf BMTK), Santri, Kelompok Tasmi', Setoran Harian, Roling, Rekap BMTK, Alihkan, Koreksi Posisi, Pengaturan, Akun Saya, Kalender Pendidikan, UHQ, UHQ Non-Formal, Target UHQ, Hasil UHQ, Rubrik Mid, Target Santri, Hasil & Raport, dan Evaluasi. Tautan lama Pantau Input diarahkan ke Rekap BMTK.

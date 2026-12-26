@@ -23,10 +23,10 @@
 	let error = $state('');
 	let notice = $state('');
 	let loading = $state(true);
-	let usernameForm = $state<any>(null);
-	let usernameValue = $state('');
-	let usernameBusy = $state(false);
 	const admin = $derived(user.peran.includes('admin') || user.peran.includes('super_admin'));
+	const sandiLabel = (row: any) => row.sandiAwal
+		? (admin ? (row.akun?.sandi_terlihat || 'password123') : 'Sandi awal (wajib diganti)')
+		: 'Sudah diganti';
 	const roles = [
 		['muhaffidh', 'Muhaffidh', 'Asatidz'], ['mursyid', 'Mursyid', 'Asatidz'], ['mudir_aam', 'Mudir Aam', 'Asatidz'], ['mudir_ketahfidhan', 'Mudir Ketahfidhan', 'Asatidz'],
 		['admin', 'Admin', 'Staf BMTK'], ['sekretaris', 'Sekretaris', 'Staf BMTK'], ['operator', 'Operator', 'Staf BMTK'], ['super_admin', 'Super Admin', 'Sistem']
@@ -59,25 +59,6 @@
 	function changeGroup(value: string) { group = value; roleFilter = 'all'; page = 1; }
 	async function save(event: SubmitEvent) { event.preventDefault(); error = ''; const baru = Boolean(form._baru); try { const result = await api(baru ? '/orang' : `/orang/${form.id}`, { method: baru ? 'POST' : 'PUT', body: form }); form = null; await load(); if (result?.kredensial) credentials = [result.kredensial]; else notice = 'Perubahan disimpan.'; } catch (e) { error = e instanceof Error ? e.message : 'Data gagal disimpan.'; } }
 	async function reset(row: any) { if (!confirm(`Reset sandi ${row.nama} ke password123?`)) return; try { credentials = [await api(`/auth/reset-sandi/${row.id}`, { method: 'POST', body: { alasan: 'Reset dari Data Induk' } })]; await load(); } catch (e) { error = e instanceof Error ? e.message : 'Reset gagal.'; } }
-	function bukaUsername(row: any) { error = ''; notice = ''; usernameValue = row.akun?.username || ''; usernameForm = row; }
-	async function simpanUsername(event: SubmitEvent) {
-		event.preventDefault();
-		if (!usernameForm || usernameBusy) return;
-		usernameBusy = true;
-		error = '';
-		try {
-			const hasil = await api(`/orang/${usernameForm.id}/username`, { method: 'PUT', body: { username: usernameValue } });
-			notice = hasil.sebelumnya === hasil.username
-				? `Username ${usernameForm.nama} tidak berubah (${hasil.username}).`
-				: `Username ${usernameForm.nama} diubah: ${hasil.sebelumnya} → ${hasil.username}.`;
-			usernameForm = null;
-			await load();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Username gagal disimpan.';
-		} finally {
-			usernameBusy = false;
-		}
-	}
 	async function ubahStatusForm() {
 		if (!form?.id) return;
 		if (form.id === user.orang_id) { error = 'Tidak dapat menonaktifkan akun sendiri.'; return; }
@@ -113,7 +94,7 @@
 </script>
 
 <div class="people-page">
-	<div class="heading"><div><h2>{judul || (group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK')}</h2><p>Satu orang, satu NIA, satu akun. NIA berasal dari data induk dan tidak dibuat otomatis oleh sistem.</p></div><div class="actions"><Button variant="secondary" onclick={() => importOpen = true}>Impor</Button><Button variant="secondary" onclick={exportAccounts}>Ekspor</Button>{#if admin}{#if group === 'pengguna'}<button class="danger" onclick={() => { hapusOpen = true; error = ''; notice = ''; }}>Hapus data</button>{/if}<Button onclick={() => form = { id: '', _baru: true, _edit: false, nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</Button>{/if}</div></div>
+	<div class="heading"><div><h2>{judul || (group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK')}</h2><p>Satu orang, satu NIA, satu akun. NIA berasal dari data induk dan tidak dibuat otomatis oleh sistem. Login memakai NIA.</p></div><div class="actions"><Button variant="secondary" onclick={() => importOpen = true}>Impor</Button><Button variant="secondary" onclick={exportAccounts}>Ekspor</Button>{#if admin}{#if group === 'pengguna'}<button class="danger" onclick={() => { hapusOpen = true; error = ''; notice = ''; }}>Hapus data</button>{/if}<Button onclick={() => form = { id: '', _baru: true, _edit: false, nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</Button>{/if}</div></div>
 	{#if error}<div class="message error" role="alert">{error} <button class="close-message" onclick={() => error = ''}>×</button></div>{/if}{#if notice}<div class="message info" role="status">{notice}<button class="close-message" onclick={() => notice = ''}>×</button></div>{/if}
 	<div class="stats">{#each stats as [value, label]}<div class="stat"><div class="stat-label">{label}</div><div class="stat-value">{value}</div></div>{/each}</div>
 	{#if group !== 'pengguna'}<div class="tabs"><button class:active={group === 'asatidz'} onclick={() => changeGroup('asatidz')}>Asatidz</button><button class:active={group === 'staf'} onclick={() => changeGroup('staf')}>Staf BMTK</button></div>{/if}
@@ -125,7 +106,7 @@
 				</select>
 			{/if}
 			<select aria-label="Filter status" bind:value={status} onchange={resetHalaman}><option value="">Semua status</option><option>Aktif</option><option>Nonaktif</option></select>
-			<SearchField bind:value={query} ariaLabel="Cari nama, NIA, atau username" placeholder="Cari nama, NIA, atau username…" oninput={resetHalaman} />
+			<SearchField bind:value={query} ariaLabel="Cari nama atau NIA" placeholder="Cari nama atau NIA…" oninput={resetHalaman} />
 		</div>
 		<div class="people-cards" aria-label="Daftar pengguna">
 			{#each pageRows as row}
@@ -137,14 +118,13 @@
 					<div class="person-card-roles">{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</div>
 					<dl class="person-card-grid">
 						<div><dt>Kontak</dt><dd>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</dd></div>
-						<div><dt>Akun</dt><dd>{row.akun?.username || '—'}</dd></div>
-						<div><dt>Sandi</dt><dd>{admin ? (row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')) : (row.sandiAwal ? 'Sandi awal' : '••••••')}</dd></div>
+						<div><dt>Login</dt><dd>NIA {row.id}</dd></div>
+						<div><dt>Sandi</dt><dd>{sandiLabel(row)}</dd></div>
 						{#if row.tanda_tangan}<div><dt>Tanda tangan</dt><dd>tersimpan</dd></div>{/if}
 					</dl>
 					{#if admin}
 						<div class="person-card-actions">
 							<Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button>
-							<Button variant="secondary" size="sm" onclick={() => bukaUsername(row)}>Username</Button>
 							<Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset sandi</Button>
 						</div>
 					{/if}
@@ -154,7 +134,7 @@
 			{/each}
 		</div>
 		<div class="table-scroll" use:paginasiDinamis={{ onSize: aturPageSize, data: displayed.length }}><table class:penuh={pageRows.length >= pageSize}><thead><tr><th>NIA</th><th>Nama</th><th>Peran</th><th>Status</th><th>Kontak</th><th>Akun</th><th>Aksi</th></tr></thead><tbody>
-			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>{row.akun?.username || '—'}</strong><span>Sandi: {admin ? (row.akun?.sandi_terlihat || (row.sandiAwal ? 'password123' : '—')) : (row.sandiAwal ? 'Sandi awal' : '••••••')}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => bukaUsername(row)}>Username</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
+			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>NIA {row.id}</strong><span>Sandi: {sandiLabel(row)}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
 		</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-3 py-2 text-xs"><span class="muted">Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0} - {Math.min(page * pageSize, displayed.length)} dari {displayed.length}</span><div class="actions"><button class="secondary small" disabled={page <= 1} onclick={() => page--}>Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span><button class="secondary small" disabled={page >= pageCount} onclick={() => page++}>Berikutnya</button></div></div>
 	</div>
 </div>
@@ -178,15 +158,7 @@
 		{#if error}<p class="message error" role="alert">{error}</p>{/if}<div class="modal-actions">{#if form._edit}<button type="button" class="danger status-form" onclick={ubahStatusForm}>{form.status === 'Aktif' ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}</button>{/if}<Button type="submit">Simpan</Button></div>
 	</form></div></div>
 {/if}
-{#if usernameForm}
-	<div class="backdrop dialog-latar" role="presentation"><div class="modal dialog-panel" role="dialog" aria-modal="true" aria-labelledby="username-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => usernameForm = null}>×</button><h3 id="username-title">Ubah username · {usernameForm.nama}</h3><form onsubmit={simpanUsername}>
-		<div class="form-grid"><label>Username<input value={usernameValue} required minlength="3" maxlength="64" pattern="[a-z0-9][a-z0-9._-]{2,63}" placeholder="contoh: fulan" oninput={(event) => { usernameValue = event.currentTarget.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''); }} /><small>3–64 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung. Dipakai untuk login.</small></label></div>
-		<p class="muted">Username saat ini: <strong>{usernameForm.akun?.username || '—'}</strong>. Nama tampilan, peran, dan sandi tidak berubah. Perubahan dicatat di Log Perubahan.</p>
-		{#if error}<p class="message error" role="alert">{error}</p>{/if}
-		<div class="modal-actions"><Button variant="secondary" type="button" onclick={() => usernameForm = null}>Batal</Button><Button type="submit" disabled={usernameBusy}>{usernameBusy ? 'Menyimpan…' : 'Simpan'}</Button></div>
-	</form></div></div>
-{/if}
-{#if credentials.length}<div class="backdrop top dialog-latar" role="presentation"><div class="modal dialog-panel" role="dialog" aria-modal="true" aria-labelledby="credentials-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => credentials = []}>×</button><h3 id="credentials-title">Akun dibuat / sandi direset</h3>{#each credentials as account}<div class="credential"><strong class="muted">{account.nama}</strong>{#each [['Username', account.username], ['Sandi awal', account.sandi]] as [label, value]}<div class="credential-row"><span class="muted">{label}: <strong>{value}</strong></span><Button variant="secondary" size="sm" onclick={() => copy(value)}>Salin</Button></div>{/each}</div>{/each}<p class="muted">Sandi awal berlaku untuk semua dan wajib diganti saat pertama masuk.</p></div></div>{/if}
+{#if credentials.length}<div class="backdrop top dialog-latar" role="presentation"><div class="modal dialog-panel" role="dialog" aria-modal="true" aria-labelledby="credentials-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => credentials = []}>×</button><h3 id="credentials-title">Akun dibuat / sandi direset</h3>{#each credentials as account}<div class="credential"><strong class="muted">{account.nama}</strong>{#each [['NIA', account.nia || account.id], ['Sandi awal', account.sandi]] as [label, value]}<div class="credential-row"><span class="muted">{label}: <strong>{value}</strong></span><Button variant="secondary" size="sm" onclick={() => copy(value)}>Salin</Button></div>{/each}</div>{/each}<p class="muted">Sandi awal berlaku untuk semua dan wajib diganti saat pertama masuk.</p></div></div>{/if}
 {#if exportData}<div class="backdrop dialog-latar" role="presentation"><div class="modal wide dialog-panel" role="dialog" aria-modal="true" aria-labelledby="export-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => exportData = null}>×</button><h3 id="export-title">Ekspor Akun</h3><pre>{exportData.csv.split(/\r?\n/).slice(0, 8).join('\n')}{exportData.csv.split(/\r?\n/).length > 8 ? '\n…' : ''}</pre><div class="modal-actions"><Button variant="secondary" onclick={() => copy(exportData.csv)}>Salin CSV</Button><Button onclick={() => unduhCsv(exportData.nama, exportData.csv)}>Unduh .csv</Button></div></div></div>{/if}
 
 <style>

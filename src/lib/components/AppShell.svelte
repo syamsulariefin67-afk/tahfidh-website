@@ -5,7 +5,7 @@
 	import { api } from '#lib/api.js';
 	import { MENU_GROUPS, PERAN_LABEL, idMenuBawaan } from '#lib/menu-akses.js';
 
-	let { user, children }: { user: { id: number; nama: string; username: string; foto_versi?: string | null; peran: string[]; semua_peran?: string[]; menu_akses?: string[] }; children: () => unknown } = $props();
+	let { user, children }: { user: { id: number; nama: string; orang_id?: string; foto_versi?: string | null; peran: string[]; semua_peran?: string[]; menu_akses?: string[] }; children: () => unknown } = $props();
 	let sidebarOpen = $state(false);
 	// Halaman pertama setelah login tampil dengan sidebar tersembunyi.
 	let sidebarCollapsed = $state(true);
@@ -25,7 +25,7 @@
 	const visibleGroups = $derived(MENU_GROUPS
 		.map((group) => ({ ...group, items: group.items.filter((item) => menuAkses.has(item.id) && !item.segera) }))
 		.filter((group) => group.items.length));
-	const initials = $derived((user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
+	const initials = $derived((user.nama || user.orang_id || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase());
 	const fotoUrl = $derived(user.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(user.foto_versi)}` : '');
 	const sidebarExpanded = $derived(drawerLayout ? sidebarOpen : !sidebarCollapsed);
 
@@ -135,12 +135,12 @@
 		<div class="account-area">
 			<button type="button" class="account-trigger" aria-label="Menu akun" aria-expanded={accountOpen} onclick={() => (accountOpen = !accountOpen)}>
 				<span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span>
-				<span class="account-copy"><strong>{user.nama || user.username}</strong><small>{user.username}</small></span>
+				<span class="account-copy"><strong>{user.nama || user.orang_id}</strong><small>{user.orang_id}</small></span>
 				<span class="account-chevron" aria-hidden="true">{accountOpen ? '▴' : '▾'}</span>
 			</button>
 			{#if accountOpen}
 				<div class="account-menu" role="menu" aria-label="Menu akun">
-					<div class="account-menu-heading"><span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span><span><strong>{user.nama || user.username}</strong><small>{user.username}{peranAktif ? ` · ${labelPeran(peranAktif)}` : ''}</small></span></div>
+					<div class="account-menu-heading"><span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span><span><strong>{user.nama || user.orang_id}</strong><small>{user.orang_id}{peranAktif ? ` · ${labelPeran(peranAktif)}` : ''}</small></span></div>
 					{#if semuaPeran.length > 1}
 						<div class="menu-divider"></div>
 						<div class="role-switch" role="group" aria-label="Pilih peran aktif">

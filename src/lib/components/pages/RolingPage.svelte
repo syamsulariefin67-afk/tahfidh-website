@@ -8,7 +8,7 @@
 	import { formatBulan, formatTanggal, formatTanggalSingkat, hariIniJakarta } from '#lib/tanggal.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 
-	let { user }: { user: { orang_id?: string; nama?: string; username?: string; peran: string[] } } = $props();
+	let { user }: { user: { orang_id?: string; nama?: string; peran: string[] } } = $props();
 
 	const today = hariIniJakarta();
 	const sessionOrder = ['pagi', 'sore', 'malam'];

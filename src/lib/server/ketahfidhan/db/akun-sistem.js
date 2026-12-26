@@ -3,7 +3,9 @@
  *
  * Kredensial dibaca dari .env (file ini tidak di-commit) sehingga bisa diubah
  * tanpa menyentuh kode. Jalankan `npm run akun:sistem` setiap kali nilai di
- * .env diubah; perintah itu menyamakan username, sandi, peran, dan status.
+ * .env diubah; perintah itu menyamakan sandi, peran, dan status. Login memakai
+ * NIA (orang.id): Super Admin SYS-0001, Admin PGBD-0001, Sekretaris SYS-0002.
+ * Kolom username hanya diisi sebagai penanda internal dan tidak dipakai login.
  */
 import { get, run, now, migrasi, tutup, transaksi } from './index.js';
 import { hashSandi } from '../lib/auth.js';
@@ -39,9 +41,9 @@ function siapkanOrang(item) {
 function simpanAkun(item, username, sandi) {
   const lama = get('SELECT id FROM akun WHERE orang_id = ?', [item.orangId]);
   if (lama) {
-    run(`UPDATE akun SET username=?, password_hash=?, sandi_terlihat=?, must_change_password=0,
+    run(`UPDATE akun SET username=?, password_hash=?, sandi_terlihat=NULL, must_change_password=0,
            locked=0, failed_attempts=0, sistem=1, updated_at=? WHERE id=?`,
-      [username, hashSandi(sandi), sandi, now(), lama.id]);
+      [username, hashSandi(sandi), now(), lama.id]);
     return 'diperbarui';
   }
   const bentrok = get(`SELECT a.username, o.nama FROM akun a JOIN orang o ON o.id=a.orang_id
@@ -50,7 +52,7 @@ function simpanAkun(item, username, sandi) {
     throw new Error(`Username "${username}" sudah dipakai oleh ${bentrok.nama}. Hapus atau ubah akun itu dulu.`);
   }
   run(`INSERT INTO akun (orang_id, username, password_hash, sandi_terlihat, must_change_password, failed_attempts, locked, sistem, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 0, 0, 0, 1, ?, ?)`, [item.orangId, username, hashSandi(sandi), sandi, now(), now()]);
+       VALUES (?, ?, ?, NULL, 0, 0, 0, 1, ?, ?)`, [item.orangId, username, hashSandi(sandi), now(), now()]);
   return 'dibuat';
 }
 
@@ -82,7 +84,7 @@ if (process.argv[1] && process.argv[1].endsWith('akun-sistem.js')) {
     const hasil = transaksi(() => pasangAkunSistem());
     for (const item of hasil) {
       const label = item.peran === 'super_admin' ? 'Super Admin' : item.peran === 'admin' ? 'Admin' : 'Sekretaris';
-      console.log(`${label}: ${item.status}${item.username ? ` (${item.username})` : ''}${item.alasan ? ` — ${item.alasan}` : ''}`);
+      console.log(`${label}: ${item.status} (NIA ${item.orangId})${item.alasan ? ` - ${item.alasan}` : ''}`);
     }
   } finally {
     tutup();

@@ -154,6 +154,8 @@ export function migrasi() {
 		pastikanKolom('sessi', 'peran_aktif', 'VARCHAR(32) NULL');
 		pastikanKolom('akun', 'sistem', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('akun', 'sandi_terlihat', 'VARCHAR(255) NULL');
+		// Sandi yang sudah diganti pengguna tidak disimpan dalam teks biasa.
+		run('UPDATE akun SET sandi_terlihat = NULL WHERE must_change_password = 0 AND sandi_terlihat IS NOT NULL');
 		pastikanKolom('santri', 'terhapus', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('kelompok', 'terhapus', 'TINYINT NOT NULL DEFAULT 0');
 		run("UPDATE akun SET sandi_terlihat='password123' WHERE must_change_password=1 AND sandi_terlihat IS NULL");

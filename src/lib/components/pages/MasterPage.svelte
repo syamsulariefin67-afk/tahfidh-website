@@ -10,6 +10,7 @@
 	import KonfirmasiHapus from '../ui/KonfirmasiHapus.svelte';
 	import DateField from '../ui/DateField.svelte';
 	import { formatTanggalSingkat } from '#lib/tanggal.js';
+	import { perbaruiSandiDiingat } from '#lib/ingat-akun.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { module, user } = $props();
 	let rows = $state<any[]>([]);
@@ -65,7 +66,7 @@
 	let fotoError = $state('');
 	let fotoInput = $state<HTMLInputElement | null>(null);
 	const fotoAkunUrl = $derived(profile.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(profile.foto_versi)}` : '');
-	const inisialAkun = $derived((profile.nama || user.nama || user.username || '?').trim().split(/\s+/).slice(0, 2).map((bagian: string) => bagian[0]).join('').toUpperCase());
+	const inisialAkun = $derived((profile.nama || user.nama || user.orang_id || '?').trim().split(/\s+/).slice(0, 2).map((bagian: string) => bagian[0]).join('').toUpperCase());
 	const pengaturanLanjutanEnabled = false;
 
 	const roleOptions = [
@@ -324,7 +325,7 @@
 
 	async function resetSandi(row: any) {
 		if (!confirm(`Reset sandi ${row.nama} ke password123?`)) return;
-		try { const result = await api(`/auth/reset-sandi/${row.id}`, { method: 'POST', body: { alasan: 'Reset dari Data Induk' } }); notice = `Sandi ${result.nama} direset. Username: ${result.username}; sandi awal: ${result.sandi}.`; await muat(); }
+		try { const result = await api(`/auth/reset-sandi/${row.id}`, { method: 'POST', body: { alasan: 'Reset dari Data Induk' } }); notice = `Sandi ${result.nama} direset. NIA: ${result.id}; sandi awal: ${result.sandi}.`; await muat(); }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Sandi belum dapat direset.'; }
 	}
 
@@ -580,7 +581,7 @@
 	async function gantiSandi(event: SubmitEvent) {
 		event.preventDefault();
 		if (passwordForm.next !== passwordForm.repeat) { errorMessage = 'Ulangan sandi baru belum sama.'; return; }
-		try { await api('/auth/ganti-sandi', { method: 'POST', body: { sandi_lama: passwordForm.current, sandi_baru: passwordForm.next } }); passwordForm = { current: '', next: '', repeat: '' }; notice = 'Sandi berhasil diganti.'; }
+		try { await api('/auth/ganti-sandi', { method: 'POST', body: { sandi_lama: passwordForm.current, sandi_baru: passwordForm.next } }); perbaruiSandiDiingat(user.orang_id, passwordForm.next); profile = { ...profile, sandiAwal: false }; passwordForm = { current: '', next: '', repeat: '' }; notice = 'Sandi berhasil diganti.'; }
 		catch (error) { errorMessage = error instanceof Error ? error.message : 'Sandi belum dapat diganti.'; }
 	}
 
@@ -596,7 +597,7 @@
 	}
 
 	function columns() {
-		if (module === 'asatidz' || module === 'staf') return [['id', 'ID'], ['nama', 'Nama'], ['peran', 'Peran'], ['status', 'Status'], ['email', 'Kontak'], ['akun.username', 'Akun']];
+		if (module === 'asatidz' || module === 'staf') return [['id', 'ID'], ['nama', 'Nama'], ['peran', 'Peran'], ['status', 'Status'], ['email', 'Kontak']];
 		if (module === 'santri') return [['nis', 'NIS'], ['nama', 'Nama'], ['kelas_program', 'Kelas / Program'], ['nomor_kelompok', 'Kelompok'], ['nama_mursyid', 'Mursyid'], ['posisi_kini_k', 'Data Hafalan'], ['roling_posisi', 'Rolling Santri'], ['status', 'Status']];
 		if (module === 'kelompok') return [['nama', 'Kelompok'], ['tingkat_tampil', 'Kelas'], ['program', 'Program'], ['nama_muhaffidh', 'Muhaffidh'], ['nama_mursyid', 'Mursyid'], ['wilayah', 'Wilayah'], ['jumlah_santri', 'Santri'], ['aktif', 'Status']];
 		return [['id', 'ID'], ['nama_penerima', 'Penerima'], ['mulai', 'Mulai'], ['selesai', 'Selesai'], ['sesi', 'Sesi'], ['status', 'Status']];
@@ -676,7 +677,7 @@
 	<section class="mb-4 rounded-xl border border-line bg-white p-4" aria-label="Kredensial akun baru">
 		<div class="flex items-center justify-between"><h3 class="font-semibold">Kredensial akun baru</h3><button type="button" onclick={() => credentials = []}>Tutup</button></div>
 		<p class="mt-1 text-sm text-muted">Simpan dan sampaikan kredensial ini kepada pemilik akun.</p>
-		{#each credentials as account}<p class="mt-2 text-sm"><strong>{account.nama}</strong> · Username: {account.username} · Sandi: {account.sandi}</p>{/each}
+		{#each credentials as account}<p class="mt-2 text-sm"><strong>{account.nama}</strong> · NIA: {account.id} · Sandi: {account.sandi}</p>{/each}
 	</section>
 {/if}
 
@@ -953,7 +954,6 @@
 				{#if peranAkun && peranAkun !== (profile.nama || user.nama)}<p class="akun-peran">{peranAkun}</p>{/if}
 				<dl class="akun-data akun-data-tengah">
 					<div><dt>ID / NIA</dt><dd>{profile.id || '—'}</dd></div>
-					<div><dt>Username</dt><dd>{profile.akun?.username || user.username}</dd></div>
 					<div><dt>Status</dt><dd>{profile.status || '—'}{#if profile.sandiAwal} (sandi awal){/if}</dd></div>
 				</dl>
 			</div>
@@ -1103,7 +1103,7 @@
 						<dl class="master-card-grid">
 							<div><dt>Peran</dt><dd>{row.peran?.join(', ') || '—'}</dd></div>
 							<div><dt>Kontak</dt><dd>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</dd></div>
-							<div><dt>Akun</dt><dd>{row.akun?.username || '—'}</dd></div>
+							<div><dt>Login</dt><dd>NIA {row.id}</dd></div>
 						</dl>
 						<footer class="master-card-actions">
 							<Button variant="secondary" size="sm" onclick={() => ubahStatus(row)}>{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</Button>

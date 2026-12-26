@@ -65,9 +65,9 @@ function sesiUHQ(uhqId, tanggal) {
 function detailUhq(id, tanggal = null) {
   const u = get('SELECT * FROM uhq WHERE id = ?', [id]);
   if (!u) return null;
-  const kelompok = all(`SELECT uk.*, o.nama AS nama_penguji, p.username AS username_penguji
+  const kelompok = all(`SELECT uk.*, o.nama AS nama_penguji, uk.penguji_id AS nia_penguji
                           FROM uhq_kelompok uk LEFT JOIN orang o ON o.id=uk.penguji_id
-                          LEFT JOIN akun p ON p.orang_id=uk.penguji_id WHERE uk.uhq_id=? ORDER BY uk.kode`, [id]);
+                          WHERE uk.uhq_id=? ORDER BY uk.kode`, [id]);
   for (const k of kelompok) {
     k.peserta = all(`SELECT up.*, s.nama, s.program, h.nilai_uhq, h.nilai_proses, h.gabungan, h.status
                        FROM uhq_peserta up JOIN santri s ON s.nis=up.nis

@@ -7,18 +7,18 @@ export function bacaAkunDiingat() {
 		const mentah = localStorage.getItem(KUNCI);
 		if (!mentah) return null;
 		const data = JSON.parse(mentah);
-		if (typeof data?.username !== 'string' || typeof data?.password !== 'string') return null;
-		if (!data.username.trim() || !data.password) return null;
-		return { username: data.username, password: data.password };
+		if (typeof data?.nia !== 'string' || typeof data?.password !== 'string') return null;
+		if (!data.nia.trim() || !data.password) return null;
+		return { nia: data.nia, password: data.password };
 	} catch {
 		return null;
 	}
 }
 
-export function simpanAkunDiingat(username, password) {
+export function simpanAkunDiingat(nia, password) {
 	if (typeof localStorage === 'undefined') return;
 	try {
-		localStorage.setItem(KUNCI, JSON.stringify({ username: String(username).trim(), password: String(password) }));
+		localStorage.setItem(KUNCI, JSON.stringify({ nia: String(nia).trim(), password: String(password) }));
 	} catch {
 		// Penyimpanan browser tidak tersedia; login tetap berjalan.
 	}
@@ -34,9 +34,9 @@ export function hapusAkunDiingat() {
 }
 
 /** Samakan sandi tersimpan setelah pengguna mengganti sandinya. */
-export function perbaruiSandiDiingat(username, passwordBaru) {
+export function perbaruiSandiDiingat(nia, passwordBaru) {
 	const tersimpan = bacaAkunDiingat();
 	if (!tersimpan) return;
-	if (tersimpan.username.trim().toLowerCase() !== String(username || '').trim().toLowerCase()) return;
-	simpanAkunDiingat(tersimpan.username, passwordBaru);
+	if (tersimpan.nia.trim().toLowerCase() !== String(nia || '').trim().toLowerCase()) return;
+	simpanAkunDiingat(tersimpan.nia, passwordBaru);
 }

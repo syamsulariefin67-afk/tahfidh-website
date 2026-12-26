@@ -19,7 +19,6 @@ export function load({ cookies, url }) {
 			user: {
 				id: akun.id,
 				orang_id: akun.orang_id,
-				username: akun.username,
 				nama: akun.nama,
 				email: akun.email,
 				telepon: akun.telepon,

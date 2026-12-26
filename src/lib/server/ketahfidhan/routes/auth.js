@@ -24,21 +24,17 @@ function setCookie(res, token) {
 }
 
 authRouter.post('/login', asyncHandler((req, res) => {
-  const { username, password } = body(req);
-  const kunci = String(username || '').trim();
-  let akun = get(
+  const { nia, username, password } = body(req);
+  // Login hanya memakai NIA (= orang.id). Field `username` lama tetap
+  // diterima sebagai nama field pengganti agar klien lama tidak error,
+  // tetapi nilainya tetap dicari sebagai NIA, bukan username akun.
+  const kunci = String(nia ?? username ?? '').trim();
+  const akun = get(
     `SELECT a.*, o.nama, o.email, o.status AS orang_status FROM akun a
-       JOIN orang o ON o.id = a.orang_id WHERE a.username = ?`,
+       JOIN orang o ON o.id = a.orang_id WHERE lower(a.orang_id) = lower(?)`,
     [kunci]
   );
-  if (!akun) {
-    akun = get(
-      `SELECT a.*, o.nama, o.email, o.status AS orang_status FROM akun a
-         JOIN orang o ON o.id = a.orang_id WHERE lower(o.email) = lower(?) LIMIT 1`,
-      [kunci]
-    );
-  }
-  if (!akun) return gagal(res, 401, 'Username atau sandi salah.');
+  if (!akun) return gagal(res, 401, 'NIA atau sandi salah.');
   if (akun.locked) return gagal(res, 423, 'Akun terkunci. Hubungi admin.');
   if (akun.orang_status !== 'Aktif') return gagal(res, 403, 'Akun nonaktif.');
   if (!cocokSandi(password, akun.password_hash)) {
@@ -47,7 +43,7 @@ authRouter.post('/login', asyncHandler((req, res) => {
     run('UPDATE akun SET failed_attempts = ?, locked = ?, updated_at = ? WHERE id = ?',
       [gagalBeruntun, kunci, now(), akun.id]);
     if (kunci) log({ tabel: 'akun', ref_id: akun.id, aksi: 'kunci_akun', alasan: 'Gagal login beruntun', oleh: akun.username });
-    return gagal(res, 401, kunci ? 'Akun terkunci setelah 5 kali gagal. Hubungi admin.' : 'Username atau sandi salah.');
+    return gagal(res, 401, kunci ? 'Akun terkunci setelah 5 kali gagal. Hubungi admin.' : 'NIA atau sandi salah.');
   }
   run('UPDATE akun SET failed_attempts = 0, last_login = ?, updated_at = ? WHERE id = ?', [now(), now(), akun.id]);
   const daftarPeran = semuaPeran(akun.id);
@@ -56,7 +52,7 @@ authRouter.post('/login', asyncHandler((req, res) => {
   setCookie(res, token);
   return sukses(res, {
     user: {
-      id: akun.id, orang_id: akun.orang_id, username: akun.username,
+      id: akun.id, orang_id: akun.orang_id,
       nama: akun.nama, must_change_password: !!akun.must_change_password,
       peran: peranAwal ? [peranAwal] : [],
       semua_peran: daftarPeran,
@@ -76,7 +72,7 @@ authRouter.get('/me', asyncHandler((req, res) => {
   if (!akun) return gagal(res, 401, 'Belum login.');
   const peranAktif = peranEfektif(akun);
   return sukses(res, {
-    id: akun.id, orang_id: akun.orang_id, username: akun.username,
+    id: akun.id, orang_id: akun.orang_id,
     nama: akun.nama, email: akun.email, telepon: akun.telepon,
     must_change_password: !!akun.must_change_password,
     peran: peranAktif,
@@ -103,10 +99,12 @@ authRouter.post('/ganti-sandi', asyncHandler((req, res) => {
   if (!akun) return gagal(res, 401, 'Belum login.');
   const { sandi_lama, sandi_baru } = body(req);
   if (!cocokSandi(sandi_lama, akun.password_hash)) return gagal(res, 400, 'Sandi lama salah.');
-  const err = validasiSandiBaru(sandi_baru, akun.username);
+  const err = validasiSandiBaru(sandi_baru, akun.orang_id);
   if (err) return gagal(res, 400, err);
-  run('UPDATE akun SET password_hash = ?, sandi_terlihat = ?, must_change_password = 0, failed_attempts = 0, updated_at = ? WHERE id = ?',
-    [hashSandi(sandi_baru), sandi_baru, now(), akun.id]);
+  // Sandi yang sudah diganti pengguna tidak pernah disimpan dalam bentuk teks
+  // biasa; sandi_terlihat hanya boleh berisi sandi awal sebelum wajib ganti.
+  run('UPDATE akun SET password_hash = ?, sandi_terlihat = NULL, must_change_password = 0, failed_attempts = 0, updated_at = ? WHERE id = ?',
+    [hashSandi(sandi_baru), now(), akun.id]);
   log({ tabel: 'akun', ref_id: akun.id, aksi: 'ganti_sandi', oleh: akun.username });
   return sukses(res, null, 'Sandi berhasil diganti.');
 }));
@@ -118,7 +116,7 @@ authRouter.post('/reset-sandi/:orangId', wajibLogin, peran('admin', 'super_admin
     [sandiAwalHash(), now(), akun.id]);
   log({ tabel: 'akun', ref_id: akun.id, aksi: 'reset_sandi', alasan: req.body?.alasan || null, oleh: req.user?.username });
   const orang = get('SELECT nama FROM orang WHERE id = ?', [req.params.orangId]);
-  return sukses(res, { id: req.params.orangId, nama: orang?.nama || '', username: akun.username, sandi: 'password123' }, 'Sandi dikembalikan ke password123 dan wajib diganti.');
+  return sukses(res, { id: req.params.orangId, nama: orang?.nama || '', nia: req.params.orangId, sandi: 'password123' }, 'Sandi dikembalikan ke password123 dan wajib diganti.');
 }));
 
 authRouter.post('/buka-kunci/:orangId', wajibLogin, peran('admin', 'super_admin'), asyncHandler((req, res) => {
