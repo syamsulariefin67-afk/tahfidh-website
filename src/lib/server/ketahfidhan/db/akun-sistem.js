@@ -4,23 +4,24 @@
  * Kredensial dibaca dari .env (file ini tidak di-commit) sehingga bisa diubah
  * tanpa menyentuh kode. Jalankan `npm run akun:sistem` setiap kali nilai di
  * .env diubah; perintah itu menyamakan sandi, peran, dan status. Login memakai
- * NIA (orang.id): Super Admin SYS-0001, Admin PGBD-0001, Sekretaris SYS-0002.
- * Kolom username hanya diisi sebagai penanda internal dan tidak dipakai login.
+ * NIA (orang.id): Super Admin 99000001, Admin 88000001, Sekretaris 77000001.
+ * Kolom username hanya diisi sebagai penanda internal dan alternatif login
+ * khusus akun sistem; pengguna biasa selalu login dengan NIA.
  */
 import { get, run, now, migrasi, tutup, transaksi } from './index.js';
 import { hashSandi } from '../lib/auth.js';
 
 const AKUN_SISTEM = [
   {
-    peran: 'super_admin', orangId: 'SYS-0001', nama: 'Super Admin',
+    peran: 'super_admin', orangId: '99000001', nama: 'Super Admin',
     usernameEnv: 'SUPERADMIN_USERNAME', sandiEnv: 'SUPERADMIN_PASSWORD',
   },
   {
-    peran: 'admin', orangId: 'PGBD-0001', nama: 'Administrator',
+    peran: 'admin', orangId: '88000001', nama: 'Administrator',
     usernameEnv: 'ADMIN_USERNAME', sandiEnv: 'ADMIN_PASSWORD',
   },
   {
-    peran: 'sekretaris', orangId: 'SYS-0002', nama: 'Sekretaris BMTK',
+    peran: 'sekretaris', orangId: '77000001', nama: 'Sekretaris BMTK',
     usernameEnv: 'SEKRETARIS_USERNAME', sandiEnv: 'SEKRETARIS_PASSWORD',
   },
 ];

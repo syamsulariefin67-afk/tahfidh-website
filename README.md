@@ -20,7 +20,7 @@ Konfigurasi bawaan memakai `root` tanpa sandi, host `127.0.0.1`, port `3306`, da
 
 `npm run seed` hanya diperlukan untuk menyiapkan fondasi dan akun awal pada database kosong. Jangan jalankan seed setelah impor kecuali memang ingin menambahkan akun administrator bawaan.
 
-Login memakai NIA (`orang.id`), bukan username atau email. Akun sistem bawaan: Super Admin `SYS-0001`, Admin `PGBD-0001`, dan Sekretaris `SYS-0002`. Sandi awal akun yang baru dibuat atau direset adalah `password123` dan wajib diganti saat login pertama; setelah diganti, sandi tidak lagi ditampilkan di aplikasi.
+Login pengguna memakai NIA (`orang.id`), bukan username atau email. Akun sistem bawaan: Super Admin `99000001` (username `Sup.Admin`), Admin `88000001` (username `Admin`), dan Sekretaris `77000001` (username `Sekretaris`); khusus akun sistem, login boleh memakai NIA atau username tersebut. Sandi awal akun yang baru dibuat atau direset adalah `password123` dan wajib diganti saat login pertama; setelah diganti, sandi tidak lagi ditampilkan di aplikasi.
 
 ## Halaman
 

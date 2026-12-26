@@ -55,12 +55,12 @@ export function pasangWilayahAwal() {
 
 export function pasangAdminAwal() {
   run(`INSERT OR IGNORE INTO orang (id, nama, email, telepon, status, created_at, updated_at)
-       VALUES ('PGBD-0001', 'Administrator', NULL, NULL, 'Aktif', ?, ?)`, [now(), now()]);
+       VALUES ('88000001', 'Administrator', NULL, NULL, 'Aktif', ?, ?)`, [now(), now()]);
   for (const p of ['super_admin', 'admin']) {
-    run('INSERT OR IGNORE INTO orang_peran (orang_id, peran_kode) VALUES (?, ?)', ['PGBD-0001', p]);
+    run('INSERT OR IGNORE INTO orang_peran (orang_id, peran_kode) VALUES (?, ?)', ['88000001', p]);
   }
-  if (!get('SELECT id FROM akun WHERE orang_id = ?', ['PGBD-0001'])) {
+  if (!get('SELECT id FROM akun WHERE orang_id = ?', ['88000001'])) {
     run(`INSERT INTO akun (orang_id, username, password_hash, sandi_terlihat, must_change_password, created_at, updated_at)
-         VALUES ('PGBD-0001', 'admin', ?, 'password123', 1, ?, ?)`, [sandiAwalHash(), now(), now()]);
+         VALUES ('88000001', 'Admin', ?, 'password123', 1, ?, ?)`, [sandiAwalHash(), now(), now()]);
   }
 }

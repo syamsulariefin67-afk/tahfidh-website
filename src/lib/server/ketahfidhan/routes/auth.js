@@ -25,14 +25,18 @@ function setCookie(res, token) {
 
 authRouter.post('/login', asyncHandler((req, res) => {
   const { nia, username, password } = body(req);
-  // Login hanya memakai NIA (= orang.id). Field `username` lama tetap
-  // diterima sebagai nama field pengganti agar klien lama tidak error,
-  // tetapi nilainya tetap dicari sebagai NIA, bukan username akun.
+  // Pengguna biasa hanya bisa login dengan NIA (= orang.id). Akun sistem
+  // boleh memakai username atau NIA. Field `username` lama tetap diterima
+  // sebagai nama field pengganti agar klien lama tidak error.
   const kunci = String(nia ?? username ?? '').trim();
   const akun = get(
     `SELECT a.*, o.nama, o.email, o.status AS orang_status FROM akun a
-       JOIN orang o ON o.id = a.orang_id WHERE lower(a.orang_id) = lower(?)`,
-    [kunci]
+       JOIN orang o ON o.id = a.orang_id
+      WHERE lower(a.orang_id) = lower(?)
+         OR (a.sistem = 1 AND lower(a.username) = lower(?))
+      ORDER BY (lower(a.orang_id) = lower(?)) DESC
+      LIMIT 1`,
+    [kunci, kunci, kunci]
   );
   if (!akun) return gagal(res, 401, 'NIA atau sandi salah.');
   if (akun.locked) return gagal(res, 423, 'Akun terkunci. Hubungi admin.');

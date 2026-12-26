@@ -17,7 +17,7 @@ export function seed() {
     console.log(`Seed selesai. Akun sistem: ${akun.length ? akun.join(', ') : 'tidak ada yang dikonfigurasi'}.`);
   } else {
     pasangAdminAwal();
-    console.log('Seed selesai. Login NIA: PGBD-0001 · sandi awal: password123 (wajib diganti saat login pertama).');
+    console.log('Seed selesai. Login NIA: 88000001 · sandi awal: password123 (wajib diganti saat login pertama).');
   }
 }
 

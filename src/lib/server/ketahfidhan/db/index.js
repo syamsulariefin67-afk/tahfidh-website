@@ -137,6 +137,45 @@ function pastikanCollationTabel(tabel, acuan = 'kelompok.id') {
 	}
 }
 
+/**
+ * NIA akun sistem berubah dari kode lama ke kode numerik. Pindahkan seluruh
+ * referensi (akun, peran, dan tabel lain yang merujuk orang.id) lalu ganti
+ * primary key-nya. Aman dijalankan berulang: dilewati bila NIA lama sudah
+ * tidak ada atau NIA baru sudah terpakai.
+ */
+function gantiNiaAkunSistem() {
+	const peta = [
+		['SYS-0001', '99000001'],
+		['PGBD-0001', '88000001'],
+		['SYS-0002', '77000001'],
+	];
+	const perlu = peta.filter(([lama, baru]) =>
+		get('SELECT 1 AS ada FROM orang WHERE id = ?', [lama])
+		&& get('SELECT 1 AS ada FROM akun WHERE orang_id = ?', [lama])
+		&& !get('SELECT 1 AS ada FROM orang WHERE id = ?', [baru])
+	);
+	if (!perlu.length) return;
+	const rujukan = all(
+		`SELECT table_name AS tabel, column_name AS kolom
+		   FROM information_schema.key_column_usage
+		  WHERE table_schema = DATABASE() AND referenced_table_name = 'orang'
+		    AND NOT (table_name = 'orang' AND column_name = 'id')`
+	);
+	run('SET FOREIGN_KEY_CHECKS = 0');
+	try {
+		transaksi(() => {
+			for (const [lama, baru] of perlu) {
+				for (const { tabel, kolom } of rujukan) {
+					run(`UPDATE \`${tabel}\` SET \`${kolom}\` = ? WHERE \`${kolom}\` = ?`, [baru, lama]);
+				}
+				run('UPDATE orang SET id = ? WHERE id = ?', [baru, lama]);
+			}
+		});
+	} finally {
+		run('SET FOREIGN_KEY_CHECKS = 1');
+	}
+}
+
 export function migrasi() {
 	if (initialized) return;
 	const conn = pastikanKoneksi();
@@ -154,6 +193,7 @@ export function migrasi() {
 		pastikanKolom('sessi', 'peran_aktif', 'VARCHAR(32) NULL');
 		pastikanKolom('akun', 'sistem', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('akun', 'sandi_terlihat', 'VARCHAR(255) NULL');
+		gantiNiaAkunSistem();
 		// Sandi yang sudah diganti pengguna tidak disimpan dalam teks biasa.
 		run('UPDATE akun SET sandi_terlihat = NULL WHERE must_change_password = 0 AND sandi_terlihat IS NOT NULL');
 		pastikanKolom('santri', 'terhapus', 'TINYINT NOT NULL DEFAULT 0');

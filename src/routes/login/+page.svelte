@@ -87,9 +87,10 @@
 				method: 'POST',
 				body: { nia: nia.trim(), password }
 			});
+			const kunciDiingat = String(data.user?.orang_id || nia.trim());
 			if (ingat) {
-				simpanAkunDiingat(nia.trim(), password);
-				saranAkun = { nia: nia.trim(), password };
+				simpanAkunDiingat(kunciDiingat, password);
+				saranAkun = { nia: kunciDiingat, password };
 			} else {
 				hapusAkunDiingat();
 				saranAkun = null;
