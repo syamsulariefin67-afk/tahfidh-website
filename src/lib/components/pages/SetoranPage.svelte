@@ -2,7 +2,7 @@
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
 	import { api } from '#lib/api.js';
-	import { pesanRentangMurojaah } from '#lib/murojaah.js';
+	import { uraikanRentangMurojaah, gabungRentangMurojaah, pesanRentangMurojaah } from '#lib/murojaah.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
@@ -19,7 +19,22 @@
 	const attendance = ['H', 'A', 'I', 'S'];
 	const labelHadir: Record<string, string> = { H: 'Hadir', A: 'Alpa', I: 'Izin', S: 'Sakit' };
 	type Tone = 'green' | 'red' | 'amber' | 'blue' | 'neutral';
-	type InputBaris = { hadir: string; ziyadah: string; murajaah: string };
+	type InputBaris = {
+		hadir: string;
+		ziyadah: string;
+		murajaahJuzAwal: string | number | null;
+		murajaahHalAwal: string | number | null;
+		murajaahJuzAkhir: string | number | null;
+		murajaahHalAkhir: string | number | null;
+	};
+	const inputBarisKosong = (): InputBaris => ({
+		hadir: '',
+		ziyadah: '',
+		murajaahJuzAwal: '',
+		murajaahHalAwal: '',
+		murajaahJuzAkhir: '',
+		murajaahHalAkhir: ''
+	});
 
 	let rows = $state<any[]>([]);
 	let page = $state(1);
@@ -48,7 +63,7 @@
 	const noticeTimers: ReturnType<typeof setTimeout>[] = [];
 	const scheduledRejectIds = new Set<number>();
 	let inputStudent = $state<any>(null);
-	let inputForm = $state<InputBaris>({ hadir: '', ziyadah: '', murajaah: '' });
+	let inputForm = $state<InputBaris>(inputBarisKosong());
 	let inputSesi = $state('');
 	let inputRef = $state<{ ada: boolean; posisi: number }>({ ada: false, posisi: 0 });
 	let inputSaving = $state(false);
@@ -381,10 +396,14 @@
 		inputRef = acuanSesi(row, sesi);
 		inputSesi = sesi;
 		const ziyadahTersimpan = Number(row[`ziyadah_${sesi}`]);
+		const rentang = uraikanRentangMurojaah(row[`murajaah_${sesi}`] || '');
 		inputForm = {
 			hadir: sudah ? (row[`hadir_${sesi}`] || 'H') : '',
 			ziyadah: sudah && ziyadahTersimpan > 0 ? String(ziyadahTersimpan) : '',
-			murajaah: row[`murajaah_${sesi}`] || ''
+			murajaahJuzAwal: rentang.juzAwal,
+			murajaahHalAwal: rentang.halAwal,
+			murajaahJuzAkhir: rentang.juzAkhir,
+			murajaahHalAkhir: rentang.halAkhir
 		};
 		inputStudent = row;
 	}
@@ -392,7 +411,7 @@
 	function tutupInput() {
 		if (inputSaving) return;
 		inputStudent = null;
-		inputForm = { hadir: '', ziyadah: '', murajaah: '' };
+		inputForm = inputBarisKosong();
 		inputError = '';
 	}
 
@@ -414,7 +433,14 @@
 		inputError = '';
 		try {
 			if (!attendance.includes(inputForm.hadir)) throw new Error(`Pilih presensi sesi ${namaSesi(sesi)} untuk ${student.nama}.`);
-			const murajaah = String(inputForm.murajaah || '').trim();
+			const rentang = gabungRentangMurojaah(
+				inputForm.murajaahJuzAwal,
+				inputForm.murajaahHalAwal,
+				inputForm.murajaahJuzAkhir,
+				inputForm.murajaahHalAkhir
+			);
+			if (rentang.galat) throw new Error(rentang.galat);
+			const murajaah = rentang.teks;
 			const murajaahGalat = pesanRentangMurojaah(murajaah, Number(student.posisi_kini_k || 0));
 			if (murajaahGalat) throw new Error(murajaahGalat);
 			let ziyadah: number | null = null;
@@ -658,8 +684,36 @@
 				{/if}
 				<div class="setoran-label sm:col-span-2">
 					<span id="setoran-murajaah-label">Muroja'ah</span>
-					<input bind:value={inputForm.murajaah} placeholder="1.01 - 1.05" class="field setoran-field" aria-labelledby="setoran-murajaah-label" />
-					<span class="setoran-hint">Kosongkan bila tidak ada setoran; ditampilkan sebagai -.</span>
+					<div class="setoran-rentang" role="group" aria-labelledby="setoran-murajaah-label">
+						<div class="setoran-rentang-sisi">
+							<span id="setoran-murojaah-awal" class="setoran-rentang-judul">Awal</span>
+							<div class="setoran-rentang-isian">
+								<div class="setoran-rentang-kolom">
+									<span id="setoran-murojaah-juz-awal" class="setoran-rentang-sub">Juz</span>
+									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="1" bind:value={inputForm.murajaahJuzAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-juz-awal" />
+								</div>
+								<div class="setoran-rentang-kolom">
+									<span id="setoran-murojaah-hal-awal" class="setoran-rentang-sub">Halaman</span>
+									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="01" bind:value={inputForm.murajaahHalAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-hal-awal" />
+								</div>
+							</div>
+						</div>
+						<span class="setoran-rentang-dash" aria-hidden="true">–</span>
+						<div class="setoran-rentang-sisi">
+							<span id="setoran-murojaah-akhir" class="setoran-rentang-judul">Akhir</span>
+							<div class="setoran-rentang-isian">
+								<div class="setoran-rentang-kolom">
+									<span id="setoran-murojaah-juz-akhir" class="setoran-rentang-sub">Juz</span>
+									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="1" bind:value={inputForm.murajaahJuzAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-juz-akhir" />
+								</div>
+								<div class="setoran-rentang-kolom">
+									<span id="setoran-murojaah-hal-akhir" class="setoran-rentang-sub">Halaman</span>
+									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="05" bind:value={inputForm.murajaahHalAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-hal-akhir" />
+								</div>
+							</div>
+						</div>
+					</div>
+					<span class="setoran-hint">Kosongkan semua kotak bila tidak ada setoran; ditampilkan sebagai -.</span>
 				</div>
 			</div>
 
@@ -1161,6 +1215,68 @@
 		font-weight: 400;
 		line-height: 1.35;
 		color: var(--color-muted);
+	}
+	.setoran-dialog .setoran-rentang {
+		display: flex;
+		align-items: flex-end;
+		gap: 10px;
+	}
+	.setoran-dialog .setoran-rentang-sisi {
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
+		gap: 4px;
+		min-width: 0;
+	}
+	.setoran-dialog .setoran-rentang-judul {
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: .05em;
+		line-height: 1.2;
+		text-transform: uppercase;
+		color: #007a29;
+	}
+	.setoran-dialog .setoran-rentang-isian {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+		gap: 8px;
+	}
+	.setoran-dialog .setoran-rentang-kolom {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+	}
+	.setoran-dialog .setoran-rentang-sub {
+		font-size: 11px;
+		font-weight: 500;
+		line-height: 1.2;
+		color: var(--color-muted);
+	}
+	.setoran-dialog .setoran-rentang-field {
+		min-width: 0;
+		padding-left: 8px !important;
+		padding-right: 2px !important;
+	}
+	.setoran-dialog .setoran-rentang-dash {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		justify-content: center;
+		height: var(--ds-control-height);
+		font-size: 16px;
+		font-weight: 700;
+		color: var(--color-muted);
+	}
+	@media (max-width: 479px) {
+		.setoran-dialog .setoran-rentang {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 8px;
+		}
+		.setoran-dialog .setoran-rentang-dash {
+			display: none;
+		}
 	}
 	.setoran-dialog .setoran-info {
 		display: grid;

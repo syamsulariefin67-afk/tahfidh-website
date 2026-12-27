@@ -25,6 +25,38 @@ export function formatPosisiHalaman(nilai) {
 }
 
 /**
+ * Uraikan teks rentang murojaah "Juz.Hal - Juz.Hal" menjadi empat bagian
+ * (juz awal, halaman awal, juz akhir, halaman akhir) untuk kotak isian.
+ * Teks yang tidak dikenali menghasilkan keempat bagian kosong.
+ */
+export function uraikanRentangMurojaah(teks) {
+	const kosong = { juzAwal: '', halAwal: '', juzAkhir: '', halAkhir: '' };
+	const cocok = String(teks ?? '').trim().match(/^(\d{1,2})\.(\d{1,2})\s*-\s*(\d{1,2})\.(\d{1,2})$/);
+	if (!cocok) return kosong;
+	return {
+		juzAwal: String(Number(cocok[1])),
+		halAwal: String(Number(cocok[2])),
+		juzAkhir: String(Number(cocok[3])),
+		halAkhir: String(Number(cocok[4]))
+	};
+}
+
+/**
+ * Gabungkan empat kotak isian menjadi teks rentang "Juz.Hal - Juz.Hal".
+ * Semua kotak kosong berarti tidak ada murojaah; bila hanya sebagian terisi
+ * dianggap belum lengkap dan dikembalikan pesan galatnya.
+ */
+export function gabungRentangMurojaah(juzAwal, halAwal, juzAkhir, halAkhir) {
+	const bagian = [juzAwal, halAwal, juzAkhir, halAkhir].map((nilai) => String(nilai ?? '').trim());
+	if (bagian.every((nilai) => !nilai)) return { teks: '', galat: '' };
+	if (bagian.some((nilai) => !nilai))
+		return { teks: '', galat: 'Lengkapi keempat kotak murojaah (Juz dan Halaman awal sampai akhir), atau kosongkan semuanya.' };
+	const [ja, ha, jk, hk] = bagian;
+	const teks = `${ja}.${ha.padStart(2, '0')} - ${jk}.${hk.padStart(2, '0')}`;
+	return { teks, galat: '' };
+}
+
+/**
  * Periksa teks rentang murojaah "Juz.Hal - Juz.Hal".
  * Rentang harus maju menurut urutan hafalan, misalnya 30.19 - 1.05 valid,
  * sedangkan 30.11 - 30.09 terbalik dan ditolak.
