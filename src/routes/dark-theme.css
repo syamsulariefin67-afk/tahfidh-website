@@ -14,6 +14,11 @@ html[data-tema='gelap'] {
 	--color-line: #2a3d31;
 	--shadow-sm: 0 1px 2px rgb(0 0 0 / 0.22);
 	--shadow-md: 0 2px 6px rgb(0 0 0 / 0.28), 0 10px 28px rgb(0 0 0 / 0.16);
+	--ds-field-bg: #101c16;
+	--ds-field-text: #e9f1ec;
+	--ds-field-disabled-bg: #1a2620;
+	--ds-field-disabled-text: #87968c;
+	--ds-field-disabled-border: #2f4236;
 }
 
 html[data-tema='gelap'] body {
@@ -129,9 +134,12 @@ html[data-tema='gelap'] .halaman :is(input, select, textarea)::placeholder {
 	color: #8d9f93 !important;
 }
 
-html[data-tema='gelap'] .halaman :is(input, select, textarea):disabled {
-	background-color: #18251d !important;
-	color: #9aa99f !important;
+html[data-tema='gelap'] .halaman :is(input, select, textarea):is(:disabled, [readonly]) {
+	background-color: var(--ds-field-disabled-bg) !important;
+	color: var(--ds-field-disabled-text) !important;
+	border-color: var(--ds-field-disabled-border) !important;
+	-webkit-text-fill-color: var(--ds-field-disabled-text) !important;
+	opacity: 1 !important;
 }
 
 html[data-tema='gelap'] .halaman .search-field .search-field-trigger {

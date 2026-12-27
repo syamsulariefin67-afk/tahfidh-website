@@ -213,10 +213,10 @@
 		height: var(--ds-control-height, 38px);
 		border: 1px solid var(--color-line);
 		border-radius: var(--ds-radius-control, 0);
-		background: var(--color-paper);
+		background: var(--ds-field-bg);
 		padding: 8px 58px 8px var(--ds-control-padding-x, 12px);
 		font: inherit;
-		color: var(--color-ink);
+		color: var(--ds-field-text);
 		text-overflow: ellipsis;
 	}
 
@@ -232,8 +232,15 @@
 
 	.group-picker-input:disabled {
 		cursor: not-allowed;
-		background: var(--color-sand);
-		opacity: 0.75;
+		background: var(--ds-field-disabled-bg);
+		border-color: var(--ds-field-disabled-border);
+		color: var(--ds-field-disabled-text);
+		-webkit-text-fill-color: var(--ds-field-disabled-text);
+		opacity: 1;
+	}
+
+	.group-picker.disabled .group-picker-ikon {
+		color: var(--ds-field-disabled-text);
 	}
 
 	.group-picker-ikon {

@@ -76,10 +76,10 @@
 		height: var(--ds-control-height, 38px);
 		border: 1px solid var(--color-line);
 		border-radius: var(--ds-radius-control, 8px);
-		background: var(--color-paper);
+		background: var(--ds-field-bg);
 		padding: 0 36px 0 12px;
 		font: inherit;
-		color: var(--color-ink);
+		color: var(--ds-field-text);
 		cursor: pointer;
 	}
 
@@ -114,8 +114,14 @@
 
 	.date-field.disabled .date-field-tampilan {
 		cursor: not-allowed;
-		background: var(--color-sand);
-		opacity: 0.75;
+		background: var(--ds-field-disabled-bg);
+		border-color: var(--ds-field-disabled-border);
+		color: var(--ds-field-disabled-text);
+		opacity: 1;
+	}
+
+	.date-field.disabled .date-field-ikon {
+		color: var(--ds-field-disabled-text);
 	}
 
 	.date-field.disabled .date-field-native {

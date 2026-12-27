@@ -60,6 +60,12 @@
 	--ds-surface-raised: var(--color-cream);
 	--ds-text: var(--color-ink);
 	--ds-text-muted: var(--color-muted);
+	/* Kolom isian aktif terang dengan teks hitam; kolom terkunci redup abu-abu. */
+	--ds-field-bg: #ffffff;
+	--ds-field-text: #111827;
+	--ds-field-disabled-bg: #eef1ef;
+	--ds-field-disabled-text: #737d77;
+	--ds-field-disabled-border: #d5ddd8;
 }
 
 @media (max-width: 1023px) {
@@ -509,6 +515,36 @@
 }
 
 .halaman :is(input, select, textarea):disabled {
+	cursor: not-allowed;
+}
+
+/* Kolom isian yang dapat diedit: latar terang dan teks hitam.
+   Kekhususan sengaja rendah (:where) agar gaya khusus komponen tetap menang. */
+.halaman :where(
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.group-picker-input):not(.date-field-native),
+	select,
+	textarea
+):where(:not(:disabled):not([readonly])) {
+	background-color: var(--ds-field-bg) !important;
+	color: var(--ds-field-text) !important;
+}
+
+/* Kolom yang tidak boleh diedit (nonaktif atau hanya baca): latar dan teks abu-abu. */
+.halaman :where(
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.group-picker-input):not(.date-field-native),
+	select,
+	textarea
+):where(:disabled, [readonly]) {
+	background-color: var(--ds-field-disabled-bg) !important;
+	color: var(--ds-field-disabled-text) !important;
+	border-color: var(--ds-field-disabled-border) !important;
+	-webkit-text-fill-color: var(--ds-field-disabled-text) !important;
+	opacity: 1 !important;
+	cursor: not-allowed !important;
+}
+
+.halaman :is(input[type='checkbox'], input[type='radio']):disabled {
+	opacity: 0.5;
 	cursor: not-allowed;
 }
 

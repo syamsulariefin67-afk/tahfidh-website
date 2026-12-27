@@ -1182,7 +1182,7 @@
 		--setoran-field-bg: #ffffff;
 		--setoran-field-border: #b9cec2;
 		--setoran-field-hover: #7fa992;
-		--setoran-field-text: #14251c;
+		--setoran-field-text: #111827;
 		--ds-border: 1px solid var(--setoran-field-border);
 	}
 	.setoran-dialog .setoran-eyebrow {
@@ -1215,10 +1215,20 @@
 	.setoran-dialog .setoran-field:hover {
 		--ds-border: 1px solid var(--setoran-field-hover);
 	}
-	.setoran-dialog .setoran-field:focus {
+	.setoran-dialog .setoran-field:focus,
+	.setoran-dialog .setoran-field:focus-visible {
 		--ds-border: 1px solid #009933;
 		outline: none;
 		box-shadow: 0 0 0 4px rgb(0 153 51 / .14) !important;
+	}
+	.setoran-dialog .setoran-field:disabled,
+	.setoran-dialog .setoran-field[readonly] {
+		background: var(--ds-field-disabled-bg) !important;
+		color: var(--ds-field-disabled-text) !important;
+		border-color: var(--ds-field-disabled-border) !important;
+		-webkit-text-fill-color: var(--ds-field-disabled-text) !important;
+		opacity: 1 !important;
+		cursor: not-allowed !important;
 	}
 	.setoran-dialog .setoran-field::placeholder {
 		color: #93a59a;
