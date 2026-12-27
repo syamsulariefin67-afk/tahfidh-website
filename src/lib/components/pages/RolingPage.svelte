@@ -61,6 +61,7 @@
 	const canEdit = $derived(user.peran.some((role) => ['mursyid', 'admin', 'super_admin'].includes(role)));
 	const tanggalAktif = $derived(kalender ? Boolean(kalender.efektif) && sesiAktif.length > 0 : true);
 	const availableSessions = $derived(sesiAktif.map((id) => ({ id, nama: namaSesi(id) })));
+	const placeholderSesi = $derived(availableSessions.length || !kalender || tanggalAktif ? 'Pilih sesi' : 'Tidak ada sesi');
 	const kelompokAktif = $derived(groups.find((group) => String(group.id) === String(groupId)) || null);
 	const visible = $derived(groupId ? students.filter((student) => String(student.kelompok_id) === String(groupId)) : []);
 	const rollingBaruCount = $derived(visible.filter((student) => Number(student.rolling_baru) > 0).length);
@@ -171,12 +172,9 @@
 			students = Array.isArray(result.santri) ? result.santri : [];
 			kalender = result.kalender || null;
 			sesiAktif = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
-			// Server sudah memilih sesi aktif pertama bila sesi belum/tidak valid,
-			// sehingga data dan pilihan sesi langsung sinkron dalam satu permintaan.
-			const sesiServer = String(result.sesi || '');
-			if (!sesiAktif.includes(selectedSession)) {
-				selectedSession = sesiServer && sesiAktif.includes(sesiServer) ? sesiServer : (sesiAktif[0] || '');
-			}
+			// Sesi dipilih sendiri oleh pengguna; kosongkan bila sesi lama tidak
+			// tersedia pada tanggal yang baru dimuat.
+			if (!sesiAktif.includes(selectedSession)) selectedSession = '';
 		} catch (e) {
 			if (seq !== muatSeq) return;
 			error = e instanceof Error ? e.message : 'Data rolling belum dapat dimuat.';
@@ -480,11 +478,8 @@
 	</label>
 	<label class="text-sm font-medium">Sesi
 		<select bind:value={selectedSession} onchange={async () => { page = 1; await muatData(); }} disabled={!availableSessions.length} class="field mt-1.5">
-			{#if !availableSessions.length}
-				<option value="">{loading ? 'Memuat sesi…' : 'Tidak ada sesi'}</option>
-			{:else}
-				{#each availableSessions as s}<option value={s.id}>{s.nama}</option>{/each}
-			{/if}
+			<option value="">{placeholderSesi}</option>
+			{#each availableSessions as s}<option value={s.id}>{s.nama}</option>{/each}
 		</select>
 	</label>
 	<div class="roling-search-field text-sm font-medium">
@@ -560,8 +555,8 @@
 		</div>
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
-			<span><strong class="text-ink">{kelompokAktif?.nama || 'Kelompok'}</strong> · {kelompokAktif?.nama_muhaffidh || 'Belum ada muhaffidh'} · Sesi {namaSesi(selectedSession)} · {formatBulan(date)}</span>
-			<span><strong class="text-ink">{rollingBaruCount}</strong> dari {visible.length} santri sudah memiliki rolling baru pada sesi ini.</span>
+			<span><strong class="text-ink">{kelompokAktif?.nama || 'Kelompok'}</strong> · {kelompokAktif?.nama_muhaffidh || 'Belum ada muhaffidh'} · {selectedSession ? `Sesi ${namaSesi(selectedSession)}` : 'Sesi belum dipilih'} · {formatBulan(date)}</span>
+			<span>{#if selectedSession}<strong class="text-ink">{rollingBaruCount}</strong> dari {visible.length} santri sudah memiliki rolling baru pada sesi ini.{:else}Pilih sesi terlebih dahulu untuk mengisi rolling.{/if}</span>
 		</div>
 
 		<div class="roling-cards" aria-label="Daftar santri rolling">
@@ -810,7 +805,7 @@
 
 <style>
 	.field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
-	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-muted); }
+	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-ink); }
 	.roling-search-field { position:relative; min-width:0; }
 	.roling-search-input { display:block !important; width:100% !important; min-width:0 !important; }
 	.roling-search-results { position:absolute; z-index:30; left:0; right:0; top:calc(100% + 4px); max-height:260px; overflow:auto; border:1px solid var(--color-line); border-radius:0; background:var(--color-paper); box-shadow:0 14px 30px rgba(20,35,27,.16); }

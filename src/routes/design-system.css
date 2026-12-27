@@ -416,6 +416,12 @@
 	color: var(--color-muted);
 }
 
+/* Judul kolom untuk isian yang dapat diedit memakai warna teks utama (terang/gelap
+   mengikuti tema) agar kontras dengan latar kolom. Judul kolom nonaktif tetap redup. */
+.halaman label:not(:has(input[type='checkbox'])):not(:has(input[type='radio'])):not(:has(:disabled, [readonly])) {
+	color: var(--color-ink);
+}
+
 .halaman label > :is(input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea) {
 	display: block;
 	width: 100%;
