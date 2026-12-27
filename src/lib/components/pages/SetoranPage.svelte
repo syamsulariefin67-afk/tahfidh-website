@@ -632,30 +632,35 @@
 			{#if isKhotiminGroup}<p class="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">Kelompok Khatimin: cukup isi presensi dan muroja'ah; ziyadah tidak diwajibkan.</p>{/if}
 
 			<div class="mt-4 grid gap-4 sm:grid-cols-2">
-				<label class="setoran-label">Presensi
-					<select required bind:value={inputForm.hadir} class="field setoran-field">
+				<!-- Memakai div, bukan label: klik di teks/keterangan tidak boleh mengaktifkan kolom isian. -->
+				<div class="setoran-label">
+					<span id="setoran-presensi-label">Presensi</span>
+					<select required bind:value={inputForm.hadir} class="field setoran-field" aria-labelledby="setoran-presensi-label">
 						<option value="">Pilih presensi</option>
 						<option value="H">H · Hadir</option>
 						<option value="A">A · Alpa</option>
 						<option value="I">I · Izin</option>
 						<option value="S">S · Sakit</option>
 					</select>
-				</label>
+				</div>
 				{#if isKhotiminGroup}
-					<label class="setoran-label">Ziyadah
-						<input value="-" disabled class="field setoran-field" />
+					<div class="setoran-label">
+						<span id="setoran-ziyadah-label">Ziyadah</span>
+						<input value="-" disabled class="field setoran-field" aria-labelledby="setoran-ziyadah-label" />
 						<span class="setoran-hint">Tidak berlaku untuk kelompok Khatimin.</span>
-					</label>
+					</div>
 				{:else}
-					<label class="setoran-label">Ziyadah (halaman)
-						<input type="number" min="0" step="1" inputmode="numeric" bind:value={inputForm.ziyadah} placeholder="-" class="field setoran-field" />
+					<div class="setoran-label">
+						<span id="setoran-ziyadah-label">Ziyadah (halaman)</span>
+						<input type="number" min="0" step="1" inputmode="numeric" bind:value={inputForm.ziyadah} placeholder="-" class="field setoran-field" aria-labelledby="setoran-ziyadah-label" />
 						<span class="setoran-hint">Kosongkan bila tidak ada setoran; ditampilkan sebagai -.</span>
-					</label>
+					</div>
 				{/if}
-				<label class="setoran-label sm:col-span-2">Muroja'ah
-					<input bind:value={inputForm.murajaah} placeholder="1.01 - 1.05" class="field setoran-field" />
+				<div class="setoran-label sm:col-span-2">
+					<span id="setoran-murajaah-label">Muroja'ah</span>
+					<input bind:value={inputForm.murajaah} placeholder="1.01 - 1.05" class="field setoran-field" aria-labelledby="setoran-murajaah-label" />
 					<span class="setoran-hint">Kosongkan bila tidak ada setoran; ditampilkan sebagai -.</span>
-				</label>
+				</div>
 			</div>
 
 			<p class="setoran-note"><strong>Presensi saja boleh disimpan.</strong> Ziyadah dan muroja'ah boleh dikosongkan. Bila target mingguan tidak terpenuhi, kekurangan tersebut tetap tercatat pada Rekap BMTK.</p>
@@ -1127,9 +1132,10 @@
 		display: flex;
 		flex-direction: column;
 		gap: 5px;
-		font-size: 12.5px;
+		font-size: var(--ds-font-label);
 		font-weight: 600;
-		color: var(--color-ink);
+		line-height: 1.3;
+		color: var(--color-muted);
 	}
 	.setoran-dialog .setoran-field {
 		width: 100%;
