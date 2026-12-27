@@ -993,6 +993,9 @@ operasionalRouter.get('/roling/santri', asyncHandler((req, res) => {
                     rs.fashohah AS sesi_fashohah,
                     rs.tajwid AS sesi_tajwid,
                     rs.catatan AS sesi_catatan,
+                    rs.catatan_kelancaran AS sesi_catatan_kelancaran,
+                    rs.catatan_fashohah AS sesi_catatan_fashohah,
+                    rs.catatan_tajwid AS sesi_catatan_tajwid,
                     CASE WHEN rs.id IS NULL THEN 0 ELSE 1 END AS sudah_input
              FROM santri s
              LEFT JOIN kelompok k ON k.id = s.kelompok_id
@@ -1094,29 +1097,53 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
     kualitas = kualitasRoling(b);
     if (kualitas === null) return gagal(res, 400, 'Nilai Kelancaran/Fashohah/Tajwid harus salah satu: Baik Sekali (9.9), Baik (8), Cukup (6), Kurang (4), Kurang Sekali (2).');
   }
+  // Catatan opsional: catatan per penilaian + catatan lainnya (kolom `catatan`).
+  // Field yang tidak dikirim klien lama dibiarkan undefined agar nilai lama tidak terhapus saat update.
+  const CATATAN_MAKS = 300;
+  const labelCatatan = {
+    catatan: 'lainnya',
+    catatan_kelancaran: 'Kelancaran',
+    catatan_fashohah: 'Fashohah',
+    catatan_tajwid: 'Tajwid'
+  };
+  const catatanMasuk = {};
+  for (const kolom of Object.keys(labelCatatan)) {
+    if (b[kolom] === undefined) { catatanMasuk[kolom] = undefined; continue; }
+    const teks = String(b[kolom] ?? '').trim();
+    if (teks.length > CATATAN_MAKS)
+      return gagal(res, 400, `Catatan ${labelCatatan[kolom]} maksimal ${CATATAN_MAKS} karakter.`);
+    catatanMasuk[kolom] = teks || null;
+  }
   const mursyidId = req.user.peran.includes('mursyid') ? req.user.orang_id : (b.mursyid_id || req.user.orang_id);
   const periodeId = midTerbukaUntukTanggal(b.tanggal)?.id || null;
   // Satu rolling per (nis, tanggal, sesi). Input ulang menimpa baris yang sama,
   // bukan menambah baris baru.
   const lama = sesi
-    ? get('SELECT id FROM roling WHERE nis = ? AND tanggal = ? AND sesi = ? ORDER BY id DESC LIMIT 1',
+    ? get('SELECT * FROM roling WHERE nis = ? AND tanggal = ? AND sesi = ? ORDER BY id DESC LIMIT 1',
         [b.nis, b.tanggal, sesi])
     : null;
+  const nilaiCatatan = (kolom) => (catatanMasuk[kolom] === undefined ? (lama?.[kolom] ?? null) : catatanMasuk[kolom]);
+  const catatanLama = nilaiCatatan('catatan');
+  const catatanKelancaran = nilaiCatatan('catatan_kelancaran');
+  const catatanFashohah = nilaiCatatan('catatan_fashohah');
+  const catatanTajwid = nilaiCatatan('catatan_tajwid');
   let id;
   let aksi;
   if (lama) {
     run(`UPDATE roling SET periode_id=?, mursyid_id=?, posisi_dari=?, posisi_sampai=?, hasil=?,
-           kelancaran=?, fashohah=?, tajwid=?, kualitas=?, catatan=? WHERE id=?`,
+           kelancaran=?, fashohah=?, tajwid=?, kualitas=?, catatan=?,
+           catatan_kelancaran=?, catatan_fashohah=?, catatan_tajwid=? WHERE id=?`,
       [periodeId, mursyidId, posisiDari, posisiSampai, hasil,
        lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas,
-       b.catatan || null, lama.id]);
+       catatanLama, catatanKelancaran, catatanFashohah, catatanTajwid, lama.id]);
     id = lama.id;
     aksi = adalahAwal ? 'ubah_awal' : 'ubah';
   } else {
-    id = (run(`INSERT INTO roling (tanggal, periode_id, nis, mursyid_id, sesi, posisi_dari, posisi_sampai, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id = (run(`INSERT INTO roling (tanggal, periode_id, nis, mursyid_id, sesi, posisi_dari, posisi_sampai, hasil, kelancaran, fashohah, tajwid, kualitas, catatan, catatan_kelancaran, catatan_fashohah, catatan_tajwid, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [b.tanggal, periodeId, b.nis, mursyidId, sesi || null, posisiDari, posisiSampai,
-       hasil, lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas, b.catatan || null, now()])).lastInsertRowid;
+       hasil, lulus ? b.kelancaran : '', lulus ? b.fashohah : '', lulus ? b.tajwid : '', kualitas,
+       catatanLama, catatanKelancaran, catatanFashohah, catatanTajwid, now()])).lastInsertRowid;
     aksi = adalahAwal ? 'tambah_awal' : 'tambah';
   }
   // Posisi kini mengikuti roling terakhir.

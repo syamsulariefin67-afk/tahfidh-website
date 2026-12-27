@@ -278,7 +278,10 @@
 			kelancaran: sudah ? (student.sesi_kelancaran || '') : '',
 			fashohah: sudah ? (student.sesi_fashohah || '') : '',
 			tajwid: sudah ? (student.sesi_tajwid || '') : '',
-			catatan: sudah ? (student.sesi_catatan || '') : ''
+			catatan: sudah ? (student.sesi_catatan || '') : '',
+			catatan_kelancaran: sudah ? (student.sesi_catatan_kelancaran || '') : '',
+			catatan_fashohah: sudah ? (student.sesi_catatan_fashohah || '') : '',
+			catatan_tajwid: sudah ? (student.sesi_catatan_tajwid || '') : ''
 		};
 	}
 
@@ -312,7 +315,10 @@
 					kelancaran: hasilEfektif === 'Lulus' ? detail.kelancaran : '',
 					fashohah: hasilEfektif === 'Lulus' ? detail.fashohah : '',
 					tajwid: hasilEfektif === 'Lulus' ? detail.tajwid : '',
-					catatan: detail.catatan || null
+					catatan: detail.catatan || '',
+					catatan_kelancaran: detail.catatan_kelancaran || '',
+					catatan_fashohah: detail.catatan_fashohah || '',
+					catatan_tajwid: detail.catatan_tajwid || ''
 				}
 			});
 			const nama = detail.nama;
@@ -696,9 +702,9 @@
 						<option>Tidak Lulus</option>
 					</select>
 				</div>
-				{#if hasilEfektif === 'Lulus'}
-					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-3">
-						{#each [['kelancaran', 'Kelancaran'], ['fashohah', 'Fashohah'], ['tajwid', 'Tajwid']] as [key, label]}
+				{#each [['kelancaran', 'Kelancaran'], ['fashohah', 'Fashohah'], ['tajwid', 'Tajwid']] as [key, label]}
+					<div class="roll-kategori sm:col-span-2" class:tanpa-nilai={hasilEfektif !== 'Lulus'}>
+						{#if hasilEfektif === 'Lulus'}
 							<div class="roll-field">
 								<span id={`roll-${key}-label`}>{label}</span>
 								<select bind:value={detail[key]} required class="field" aria-labelledby={`roll-${key}-label`}>
@@ -708,14 +714,26 @@
 									{/each}
 								</select>
 							</div>
-						{/each}
+						{/if}
+						<div class="roll-field">
+							<span id={`roll-catatan-${key}-label`}>Catatan {label} <em class="roll-opsional">(opsional)</em></span>
+							<input
+								type="text"
+								bind:value={detail[`catatan_${key}`]}
+								maxlength="300"
+								placeholder={`Tulis catatan ${label.toLowerCase()} bila perlu...`}
+								class="field"
+								aria-labelledby={`roll-catatan-${key}-label`}
+							/>
+						</div>
 					</div>
-				{:else}
-					<p class="rounded-lg bg-cream p-3 text-xs text-muted sm:col-span-2">Hasil tidak lulus tidak memerlukan penilaian dan tidak mengubah rolling baru.</p>
+				{/each}
+				{#if hasilEfektif !== 'Lulus'}
+					<p class="rounded-lg bg-cream p-3 text-xs text-muted sm:col-span-2">Hasil tidak lulus tidak memerlukan nilai dan tidak mengubah rolling baru. Catatan per aspek tetap boleh diisi.</p>
 				{/if}
 				<div class="roll-field sm:col-span-2">
-					<span id="roll-catatan-label">Catatan</span>
-					<textarea bind:value={detail.catatan} rows="2" placeholder="Catatan rolling (opsional)" class="field" aria-labelledby="roll-catatan-label"></textarea>
+					<span id="roll-catatan-label">Catatan lainnya <em class="roll-opsional">(opsional)</em></span>
+					<textarea bind:value={detail.catatan} rows="2" maxlength="300" placeholder="Catatan umum di luar ketiga penilaian..." class="field" aria-labelledby="roll-catatan-label"></textarea>
 				</div>
 			</div>
 
@@ -758,7 +776,19 @@
 						<div><span>Hasil</span><strong>{history.rolling.hasil || '—'}</strong></div>
 						<div><span>Kualitas</span><strong>{history.rolling.kualitas ?? '—'}</strong></div>
 					</div>
-					<p class="history-note">Mursyid: {history.rolling.nama_mursyid || '—'}{history.rolling.catatan ? ` · ${history.rolling.catatan}` : ''}</p>
+					<p class="history-note">Mursyid: {history.rolling.nama_mursyid || '—'}</p>
+					{#if history.rolling.catatan_kelancaran || history.rolling.catatan_fashohah || history.rolling.catatan_tajwid || history.rolling.catatan}
+						<div class="history-notes">
+							{#each [['kelancaran', 'Kelancaran'], ['fashohah', 'Fashohah'], ['tajwid', 'Tajwid']] as [key, label]}
+								{#if history.rolling[`catatan_${key}`]}
+									<p><strong>{label}{history.rolling[key] ? ` (${history.rolling[key]})` : ''}:</strong> {history.rolling[`catatan_${key}`]}</p>
+								{/if}
+							{/each}
+							{#if history.rolling.catatan}
+								<p><strong>Catatan lainnya:</strong> {history.rolling.catatan}</p>
+							{/if}
+						</div>
+					{/if}
 				{:else}
 					<p class="history-empty">Belum ada rolling sebelumnya.</p>
 				{/if}
@@ -809,6 +839,11 @@
 	.roling-controls select option { color:var(--ds-field-text); }
 	.roling-controls select option[value=''] { color:var(--color-muted); }
 	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-ink); }
+	.roll-opsional { font-style:normal; font-weight:500; color:var(--color-muted); }
+	.roll-kategori { display:grid; gap:10px 12px; }
+	@media (min-width:640px) {
+		.roll-kategori:not(.tanpa-nilai) { grid-template-columns:minmax(0, 11rem) minmax(0, 1fr); align-items:end; }
+	}
 	.roling-search-field { position:relative; min-width:0; }
 	.roling-search-input { display:block !important; width:100% !important; min-width:0 !important; }
 	.roling-search-results { position:absolute; z-index:30; left:0; right:0; top:calc(100% + 4px); max-height:260px; overflow:auto; border:1px solid var(--color-line); border-radius:0; background:var(--color-paper); box-shadow:0 14px 30px rgba(20,35,27,.16); }
@@ -875,6 +910,9 @@
 	.history-rolling span { display:block; color:var(--color-muted); font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
 	.history-rolling strong { display:block; margin-top:2px; font-size:13px; color:var(--color-ink); }
 	.history-note { margin-top:6px; color:var(--color-muted); font-size:11.5px; line-height:1.45; }
+	.history-notes { display:grid; gap:4px; margin-top:8px; padding:9px 10px; border:1px solid var(--color-line); background:var(--color-cream, #f7f5ef); }
+	.history-notes p { margin:0; color:var(--color-muted); font-size:11.5px; line-height:1.45; overflow-wrap:anywhere; }
+	.history-notes strong { color:var(--color-ink); font-weight:600; }
 	.history-empty { margin-top:8px; color:var(--color-muted); font-size:13px; }
 	.history-day { margin-top:8px; padding:10px; border:1px solid var(--color-line); border-radius:9px; }
 	.history-day.is-empty { opacity:.7; }

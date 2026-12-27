@@ -219,6 +219,9 @@ export function migrasi() {
 		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'sesi', 'VARCHAR(16) NULL');
+		pastikanKolom('roling', 'catatan_kelancaran', 'TEXT NULL');
+		pastikanKolom('roling', 'catatan_fashohah', 'TEXT NULL');
+		pastikanKolom('roling', 'catatan_tajwid', 'TEXT NULL');
 		// Nilai rubrik seperti "Baik Sekali" butuh lebih dari 4 karakter.
 		const panjangPenilaian = get(
 			`SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.columns

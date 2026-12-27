@@ -19,6 +19,9 @@ export const KOLOM_ROLLING = new Set([
   'hasil',
   'kualitas',
   'catatan',
+  'catatan_kelancaran',
+  'catatan_fashohah',
+  'catatan_tajwid',
 ]);
 
 const FILTER_LULUS = "(r.hasil IS NULL OR r.hasil <> 'Tidak Lulus')";
