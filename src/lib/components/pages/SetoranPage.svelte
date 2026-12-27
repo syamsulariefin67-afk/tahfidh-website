@@ -701,7 +701,7 @@
 									<span id="setoran-murojaah-hal-awal" class="setoran-rentang-sub">Halaman</span>
 									<select bind:value={inputForm.murajaahHalAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-hal-awal">
 										<option value="">-</option>
-										{#each pilihanHalaman as halaman}<option value={String(halaman)}>{halaman}</option>{/each}
+										{#each pilihanHalaman as halaman}<option value={String(halaman)}>{String(halaman).padStart(2, '0')}</option>{/each}
 									</select>
 								</div>
 							</div>
@@ -721,7 +721,7 @@
 									<span id="setoran-murojaah-hal-akhir" class="setoran-rentang-sub">Halaman</span>
 									<select bind:value={inputForm.murajaahHalAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-hal-akhir">
 										<option value="">-</option>
-										{#each pilihanHalaman as halaman}<option value={String(halaman)}>{halaman}</option>{/each}
+										{#each pilihanHalaman as halaman}<option value={String(halaman)}>{String(halaman).padStart(2, '0')}</option>{/each}
 									</select>
 								</div>
 							</div>
