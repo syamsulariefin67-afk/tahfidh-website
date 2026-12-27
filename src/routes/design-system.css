@@ -428,6 +428,12 @@
 	margin-top: 6px !important;
 }
 
+/* Teks contoh/petunjuk di dalam kolom isian selalu abu-abu yang sama. */
+.halaman :is(input:not([type='checkbox']):not([type='radio']), textarea)::placeholder {
+	color: var(--color-muted) !important;
+	opacity: 1 !important;
+}
+
 .halaman .search-field {
 	display: inline-flex;
 	min-width: 36px;

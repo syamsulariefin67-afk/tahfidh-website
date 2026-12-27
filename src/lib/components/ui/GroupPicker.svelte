@@ -215,7 +215,11 @@
 		border-radius: var(--ds-radius-control, 0);
 		background: var(--ds-field-bg);
 		padding: 8px 58px 8px var(--ds-control-padding-x, 12px);
-		font: inherit;
+		font-family: inherit;
+		font-size: var(--ds-font-body, 13px);
+		font-weight: 500;
+		letter-spacing: normal;
+		line-height: var(--ds-line-height-control, 1.2);
 		color: var(--ds-field-text);
 		text-overflow: ellipsis;
 	}

@@ -477,7 +477,7 @@
 		</div>
 	</label>
 	<label class="text-sm font-medium">Sesi
-		<select bind:value={selectedSession} onchange={async () => { page = 1; await muatData(); }} disabled={!availableSessions.length} class="field mt-1.5">
+		<select bind:value={selectedSession} onchange={async () => { page = 1; await muatData(); }} disabled={!availableSessions.length} class="field mt-1.5" class:is-placeholder={!selectedSession}>
 			<option value="">{placeholderSesi}</option>
 			{#each availableSessions as s}<option value={s.id}>{s.nama}</option>{/each}
 		</select>
@@ -805,6 +805,9 @@
 
 <style>
 	.field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
+	.roling-controls select.is-placeholder:not(:disabled) { color:var(--color-muted) !important; }
+	.roling-controls select option { color:var(--ds-field-text); }
+	.roling-controls select option[value=''] { color:var(--color-muted); }
 	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-ink); }
 	.roling-search-field { position:relative; min-width:0; }
 	.roling-search-input { display:block !important; width:100% !important; min-width:0 !important; }
