@@ -690,11 +690,11 @@
 							<div class="setoran-rentang-isian">
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-juz-awal" class="setoran-rentang-sub">Juz</span>
-									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="1" bind:value={inputForm.murajaahJuzAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-juz-awal" />
+									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahJuzAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-juz-awal" />
 								</div>
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-hal-awal" class="setoran-rentang-sub">Halaman</span>
-									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="01" bind:value={inputForm.murajaahHalAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-hal-awal" />
+									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahHalAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-hal-awal" />
 								</div>
 							</div>
 						</div>
@@ -704,11 +704,11 @@
 							<div class="setoran-rentang-isian">
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-juz-akhir" class="setoran-rentang-sub">Juz</span>
-									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="1" bind:value={inputForm.murajaahJuzAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-juz-akhir" />
+									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahJuzAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-juz-akhir" />
 								</div>
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-hal-akhir" class="setoran-rentang-sub">Halaman</span>
-									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="05" bind:value={inputForm.murajaahHalAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-hal-akhir" />
+									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahHalAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-hal-akhir" />
 								</div>
 							</div>
 						</div>
