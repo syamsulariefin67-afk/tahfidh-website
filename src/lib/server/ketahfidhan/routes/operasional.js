@@ -9,6 +9,7 @@ import { kelompokKhotimin } from '../lib/data-induk.js';
 import { getSesiConfig, sesiUntukTanggal, NAMA_HARI } from '../lib/sesi.js';
 import { subqueryRollingTerbaru, rollingTerakhirSebelum, rollingTerbaruPada, rollingAcuan } from '../lib/rolling.js';
 import { pesanRentangMurojaah } from '#lib/murojaah.js';
+import { halamanDariPosisiRolling, halamanTargetRollingSah } from '#lib/rolling.js';
 
 export const operasionalRouter = Router();
 const HADIR = ['H','A','I','S'];
@@ -1072,9 +1073,16 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
     if (!dasar) return gagal(res, 400, `Santri ${santri.nama} belum memiliki acuan rolling. Lengkapi rolling awal melalui Setoran Harian.`);
     if (posisiSampai < 1 || posisiSampai > 600)
       return gagal(res, 400, 'Posisi rolling tujuan tidak valid (Juz 1–30, halaman 1–20).');
-    const selisih = posisiSampai - dasar;
-    if (![5, 10, 15, 20].includes(selisih))
-      return gagal(res, 400, `Rolling ${santri.nama} harus 5, 10, 15, atau 20 halaman dari posisi ${posisiRingkas(dasar)}. Posisi tujuan ${posisiRingkas(posisiSampai)} berjarak ${selisih} halaman.`);
+    const tujuan = halamanDariPosisiRolling(posisiSampai);
+    if (!tujuan || !halamanTargetRollingSah(tujuan.halaman))
+      return gagal(res, 400, `Target rolling harus berada di halaman 5, 10, 15, atau 20. Posisi tujuan ${posisiRingkas(posisiSampai)} tidak termasuk titik target.`);
+    if (posisiSampai <= dasar)
+      return gagal(res, 400, `Target rolling harus melewati posisi acuan ${posisiRingkas(dasar)}. Posisi tujuan ${posisiRingkas(posisiSampai)} tidak melewati acuan.`);
+    const hafalan = Number(santri.posisi_kini_k) || 0;
+    if (!hafalan)
+      return gagal(res, 400, `Hafalan ${santri.nama} belum tersedia. Rolling belum dapat disimpan.`);
+    if (posisiSampai > hafalan)
+      return gagal(res, 400, `Target rolling ${posisiRingkas(posisiSampai)} melebihi hafalan ${santri.nama} saat ini (${posisiRingkas(hafalan)}). Pilih target yang sudah dihafal dan berada di halaman 5, 10, 15, atau 20.`);
     posisiDari = dasar;
   }
 

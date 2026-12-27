@@ -7,6 +7,14 @@
 	import GroupPicker from '../ui/GroupPicker.svelte';
 	import { formatBulan, formatTanggal, formatTanggalSingkat, hariIniJakarta } from '#lib/tanggal.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
+	import {
+		daftarTargetRolling,
+		halamanDariPosisiRolling as halamanDariPosisi,
+		halamanTargetRollingSah,
+		posisiHalamanRolling as posisiHalaman,
+		targetRollingBerikutnya,
+		targetRollingSah
+	} from '#lib/rolling.js';
 
 	let { user }: { user: { orang_id?: string; nama?: string; peran: string[] } } = $props();
 
@@ -92,9 +100,24 @@
 		return true;
 	}).slice(0, 4));
 
+	const posisiAcuan = $derived(detail ? Number(detail.acuan || 0) : 0);
+	const posisiHafalan = $derived(detail ? Number(detail.posisi_kini_k || 0) : 0);
 	const targetPosisi = $derived(detail ? posisiHalaman(detail.juz, detail.halaman) : 0);
-	const selisihTarget = $derived(detail ? targetPosisi - Number(detail.acuan || 0) : 0);
-	const targetValid = $derived([5, 10, 15, 20].includes(selisihTarget));
+	const selisihTarget = $derived(detail ? targetPosisi - posisiAcuan : 0);
+	const targetTersedia = $derived(detail ? daftarTargetRolling(posisiAcuan, posisiHafalan) : []);
+	const targetValid = $derived(Boolean(detail) && targetRollingSah(detail.juz, detail.halaman, posisiAcuan, posisiHafalan));
+	const targetBerikutnya = $derived(detail ? targetRollingBerikutnya(posisiAcuan) : null);
+	const alasanTarget = $derived.by(() => {
+		if (!detail) return '';
+		if (!targetPosisi || !halamanTargetRollingSah(detail.halaman))
+			return 'Titik target rolling harus berada di halaman 5, 10, 15, atau 20.';
+		if (targetPosisi <= posisiAcuan)
+			return `Target rolling harus melewati posisi acuan ${formatPosisi(posisiAcuan)}.`;
+		if (!posisiHafalan) return 'Hafalan santri belum tersedia.';
+		if (targetPosisi > posisiHafalan)
+			return `Target ${formatPosisi(targetPosisi)} melebihi hafalan santri saat ini (${formatPosisi(posisiHafalan)}).`;
+		return '';
+	});
 	const hasilEfektif = $derived(detail ? String(detail.hasil || '') || 'Lulus' : 'Lulus');
 	const penilaianLengkap = $derived(!detail || hasilEfektif !== 'Lulus'
 		|| Boolean(detail.kelancaran && detail.fashohah && detail.tajwid));
@@ -194,27 +217,29 @@
 		return `${Math.min(29, Math.floor((rest - 1) / 20) + 1)}.${String(((rest - 1) % 20) + 1).padStart(2, '0')}`;
 	}
 
-	function posisiHalaman(juz: unknown, halaman: unknown) {
-		const j = Number(juz);
-		const h = Number(halaman);
-		if (!j || !h) return 0;
-		return j === 30 ? h : 21 + (j - 1) * 20 + h - 1;
+	function juzAdaTarget(juz: unknown) {
+		return targetTersedia.some((item) => item.juz === Number(juz));
 	}
 
-	function halamanDariPosisi(value: unknown) {
-		const n = Math.max(0, Math.min(600, Math.round(Number(value) || 0)));
-		if (n <= 20) return { juz: 30, halaman: Math.max(1, n) };
-		const rest = n - 20;
-		return { juz: Math.min(29, Math.floor((rest - 1) / 20) + 1), halaman: ((rest - 1) % 20) + 1 };
+	function halamanAdaTarget(juz: unknown, halaman: unknown) {
+		return targetTersedia.some((item) => item.juz === Number(juz) && item.halaman === Number(halaman));
 	}
 
-	/** Pilih juz/halaman awal yang menghasilkan jarak 5/10/15/20 halaman dari acuan. */
-	function targetAwal(acuan: number) {
-		// Pilih jarak terkecil yang masih di dalam 600 halaman, lalu konversi
-		// posisi itu ke juz/halaman. Jangan mengunci pilihan pada halaman 5/10/15/20
-		// karena halaman juz tujuan bisa bernilai lain (mis. 7).
-		const langkah = [5, 10, 15, 20].find((n) => acuan + n <= 600) ?? 20;
-		return halamanDariPosisi(Math.min(acuan + langkah, 600));
+	function ubahJuz() {
+		if (!detail) return;
+		const juz = Number(detail.juz);
+		if (halamanAdaTarget(juz, detail.halaman)) return;
+		const pilihan = targetTersedia.find((item) => item.juz === juz);
+		if (pilihan) detail.halaman = String(pilihan.halaman);
+	}
+
+	/** Target awal: simpanan yang masih sah, target sah terdekat, atau batas berikutnya. */
+	function targetAwal(acuan: number, hafalan: number) {
+		const tersedia = daftarTargetRolling(acuan, hafalan);
+		if (tersedia.length) return tersedia[0];
+		return targetRollingBerikutnya(acuan)
+			|| halamanDariPosisi(Math.max(1, Math.min(600, acuan || 1)))
+			|| { juz: 1, halaman: 5 };
 	}
 
 	function openDetail(student: any) {
@@ -229,13 +254,17 @@
 			return;
 		}
 		const sudah = Number(student.sudah_input) === 1;
+		const hafalan = Number(student.posisi_kini_k || 0);
 		// Mode edit memakai isian tersimpan sesi ini; mode baru melanjutkan rolling sebelumnya.
 		const acuan = sudah
 			? Number(student.sesi_posisi_dari || 0)
 			: Number(student.rolling_acuan || student.posisi_kini_k || 0);
-		const bagian = sudah && Number(student.sesi_posisi_sampai)
+		const tersimpan = sudah && Number(student.sesi_posisi_sampai)
 			? halamanDariPosisi(Number(student.sesi_posisi_sampai))
-			: acuan ? targetAwal(acuan) : { juz: 1, halaman: 5 };
+			: null;
+		const bagian = tersimpan && targetRollingSah(tersimpan.juz, tersimpan.halaman, acuan, hafalan)
+			? tersimpan
+			: targetAwal(acuan, hafalan);
 		detail = {
 			...student,
 			acuan,
@@ -261,7 +290,7 @@
 					? `Santri ${detail.nama} terdata di mursyid ${detail.nama_mursyid || 'lain'}, bukan di akun Anda. Input rolling tidak dapat dilakukan.`
 					: dateLocked
 						? 'Tanggal ini terkunci. Ajukan izin edit rolling terlebih dahulu.'
-						: 'Posisi rolling belum valid.';
+						: alasanTarget || 'Posisi rolling belum valid.';
 			return;
 		}
 		saving = true;
@@ -408,7 +437,7 @@
 
 <div class="mb-5">
 	<h2 class="text-xl font-semibold text-white">Roling Mursyid</h2>
-	<p class="mt-1 text-sm text-white">Pilih tanggal, kelompok, sesi, atau cari santri. Rolling baru diisi dari rolling terakhir yang lulus; minimal 5 halaman dan kelipatan 5/10/15/20.</p>
+	<p class="mt-1 text-sm text-white">Pilih tanggal, kelompok, sesi, atau cari santri. Target rolling harus berada di halaman 5, 10, 15, atau 20, melewati rolling terakhir yang lulus, dan tidak melebihi hafalan santri saat ini.</p>
 </div>
 
 {#if error}<div role="alert" class="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>{/if}
@@ -631,25 +660,30 @@
 
 			{#if !Number(detail.acuan)}
 				<p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Santri ini belum memiliki acuan rolling. Lengkapi rolling awal melalui Setoran Harian terlebih dahulu.</p>
+			{:else if !targetTersedia.length}
+				<p role="alert" class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+					Belum ada target rolling yang sah. Target harus berada di halaman 5, 10, 15, atau 20, melewati acuan {formatPosisi(detail.acuan)}, dan tidak melebihi hafalan santri saat ini ({formatPosisi(detail.posisi_kini_k)}).
+					{#if targetBerikutnya && posisiHafalan < targetBerikutnya.posisi}
+						Target berikutnya setelah acuan yang harus dicapai: {formatPosisi(targetBerikutnya.posisi)}.
+					{/if}
+				</p>
 			{/if}
 
 			<div class="mt-4 grid gap-3 sm:grid-cols-2">
 				<!-- Memakai div, bukan label: klik di teks label tidak boleh mengaktifkan kolom isian. -->
 				<div class="roll-field">
 					<span id="roll-juz-label">Juz</span>
-					<select bind:value={detail.juz} required class="field" aria-labelledby="roll-juz-label">
+					<select bind:value={detail.juz} required class="field" aria-labelledby="roll-juz-label" onchange={ubahJuz}>
 						{#each Array.from({ length: 30 }, (_, i) => i + 1) as juz}
-							<option value={String(juz)}>{juz}</option>
+							<option value={String(juz)} disabled={!juzAdaTarget(juz)}>{juz}</option>
 						{/each}
 					</select>
 				</div>
 				<div class="roll-field">
 					<span id="roll-halaman-label">Halaman</span>
 					<select bind:value={detail.halaman} required class="field" aria-labelledby="roll-halaman-label">
-						<!-- Pilihan utama 5/10/15/20; nilai tujuan saat ini tetap disertakan
-						     bila halaman awal santri bukan kelipatan 5 agar rolling tidak macet. -->
-						{#each Array.from(new Set([5, 10, 15, 20, Number(detail.halaman)])).sort((a, b) => a - b) as halaman}
-							<option value={String(halaman)}>{halaman}</option>
+						{#each [5, 10, 15, 20] as halaman}
+							<option value={String(halaman)} disabled={!halamanAdaTarget(detail.juz, halaman)}>{halaman}</option>
 						{/each}
 					</select>
 				</div>
@@ -688,9 +722,9 @@
 				<div class="roll-target mt-3" class:is-invalid={!targetValid}>
 					<span>Dari <strong>{formatPosisi(detail.acuan)}</strong> ke <strong>{formatPosisi(targetPosisi)}</strong> · jarak <strong>{selisihTarget} halaman</strong></span>
 					{#if targetValid}
-						<span class="roll-target-ok">Sesuai aturan 5/10/15/20 halaman.</span>
+						<span class="roll-target-ok">Sesuai aturan: target di halaman 5/10/15/20 dan tidak melebihi hafalan {formatPosisi(posisiHafalan)}.</span>
 					{:else}
-						<span class="roll-target-bad">Pilih Juz/Halaman dengan jarak 5, 10, 15, atau 20 halaman dari {formatPosisi(detail.acuan)}.</span>
+						<span class="roll-target-bad">{alasanTarget}</span>
 					{/if}
 				</div>
 			{/if}
