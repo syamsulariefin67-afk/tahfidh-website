@@ -44,6 +44,7 @@
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 	let detail = $state<any>(null);
 	let history = $state<any>(null);
+	let muatSeq = 0;
 	let requestOpen = $state(false);
 	let requestReason = $state('');
 	let requestSaving = $state(false);
@@ -141,11 +142,15 @@
 		error = '';
 		try {
 			void batasTahunAktif().then((batas) => { batasTanggal = batas; });
-			[groups, editRequests] = await Promise.all([
+			// Muat kelompok, permintaan izin, dan data sesi berjalan paralel agar
+			// pilihan sesi tidak menunggu permintaan lain selesai.
+			const [hasilGrup, hasilPermintaan] = await Promise.all([
 				api('/master/kelompok'),
-				api('/operasional/permintaan-edit-roling?notifikasi=1').catch(() => [])
+				api('/operasional/permintaan-edit-roling?notifikasi=1').catch(() => []),
+				muatData()
 			]);
-			await muatData();
+			groups = hasilGrup;
+			editRequests = hasilPermintaan;
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Data rolling belum dapat dimuat.';
 		} finally {
@@ -155,27 +160,28 @@
 
 	async function muatData() {
 		if (!date) { students = []; kalender = null; sesiAktif = []; selectedSession = ''; return; }
+		const seq = ++muatSeq;
 		loading = true;
 		error = '';
 		try {
-			const sesiAwal = selectedSession;
 			const kueri = new URLSearchParams({ tanggal: date });
 			if (selectedSession) kueri.set('sesi', selectedSession);
 			const result = await api(`/operasional/roling/santri?${kueri}`);
+			if (seq !== muatSeq) return;
 			students = Array.isArray(result.santri) ? result.santri : [];
 			kalender = result.kalender || null;
 			sesiAktif = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
-			if (!sesiAktif.includes(selectedSession)) selectedSession = sesiAktif[0] || '';
-			// Sesi pertama dipilih otomatis: muat ulang agar status "sudah input"
-			// mengikuti sesi tersebut, bukan data tanpa sesi.
-			if (selectedSession !== sesiAwal && selectedSession) {
-				await muatData();
-				return;
+			// Server sudah memilih sesi aktif pertama bila sesi belum/tidak valid,
+			// sehingga data dan pilihan sesi langsung sinkron dalam satu permintaan.
+			const sesiServer = String(result.sesi || '');
+			if (!sesiAktif.includes(selectedSession)) {
+				selectedSession = sesiServer && sesiAktif.includes(sesiServer) ? sesiServer : (sesiAktif[0] || '');
 			}
 		} catch (e) {
+			if (seq !== muatSeq) return;
 			error = e instanceof Error ? e.message : 'Data rolling belum dapat dimuat.';
 		} finally {
-			loading = false;
+			if (seq === muatSeq) loading = false;
 		}
 	}
 
@@ -475,7 +481,7 @@
 	<label class="text-sm font-medium">Sesi
 		<select bind:value={selectedSession} onchange={async () => { page = 1; await muatData(); }} disabled={!availableSessions.length} class="field mt-1.5">
 			{#if !availableSessions.length}
-				<option value="">Tidak ada sesi</option>
+				<option value="">{loading ? 'Memuat sesi…' : 'Tidak ada sesi'}</option>
 			{:else}
 				{#each availableSessions as s}<option value={s.id}>{s.nama}</option>{/each}
 			{/if}

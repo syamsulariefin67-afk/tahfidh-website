@@ -951,11 +951,12 @@ operasionalRouter.get('/roling/santri', asyncHandler((req, res) => {
     });
   }
   const lulus = "(r.hasil IS NULL OR r.hasil <> 'Tidak Lulus')";
-  // Rolling dicatat per sesi. Bila belum ada sesi dipilih (muat pertama),
-  // hanya baris lama tanpa sesi (NULL) yang dianggap "sudah diinput".
+  // Rolling dicatat per sesi. Bila klien belum mengirim sesi (muat pertama),
+  // langsung pakai sesi aktif pertama agar data yang dikembalikan sudah sesuai
+  // sesi terpilih tanpa perlu permintaan kedua.
   const URUT_SESI = ['pagi', 'sore', 'malam'];
   const diminta = String(req.query.sesi || '').trim();
-  const sesi = jadwal.sesi.includes(diminta) ? diminta : '';
+  const sesi = jadwal.sesi.includes(diminta) ? diminta : (jadwal.sesi[0] || '');
   const posSesi = URUT_SESI.indexOf(sesi);
   const cocokSesi = (alias) => (sesi ? `${alias}.sesi = ?` : `${alias}.sesi IS NULL`);
   const paramSesi = sesi ? [sesi] : [];
