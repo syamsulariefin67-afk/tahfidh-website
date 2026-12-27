@@ -634,46 +634,54 @@
 			{/if}
 
 			<div class="mt-4 grid gap-3 sm:grid-cols-2">
-				<label class="text-sm">Juz
-					<select bind:value={detail.juz} required class="field">
+				<!-- Memakai div, bukan label: klik di teks label tidak boleh mengaktifkan kolom isian. -->
+				<div class="roll-field">
+					<span id="roll-juz-label">Juz</span>
+					<select bind:value={detail.juz} required class="field" aria-labelledby="roll-juz-label">
 						{#each Array.from({ length: 30 }, (_, i) => i + 1) as juz}
-							<option value={String(juz)}>Juz {juz}</option>
+							<option value={String(juz)}>{juz}</option>
 						{/each}
 					</select>
-				</label>
-				<label class="text-sm">Halaman
-					<select bind:value={detail.halaman} required class="field">
-						{#each Array.from({ length: 20 }, (_, i) => i + 1) as halaman}
+				</div>
+				<div class="roll-field">
+					<span id="roll-halaman-label">Halaman</span>
+					<select bind:value={detail.halaman} required class="field" aria-labelledby="roll-halaman-label">
+						<!-- Pilihan utama 5/10/15/20; nilai tujuan saat ini tetap disertakan
+						     bila halaman awal santri bukan kelipatan 5 agar rolling tidak macet. -->
+						{#each Array.from(new Set([5, 10, 15, 20, Number(detail.halaman)])).sort((a, b) => a - b) as halaman}
 							<option value={String(halaman)}>{halaman}</option>
 						{/each}
 					</select>
-				</label>
-				<label class="text-sm sm:col-span-2">Hasil
-					<select bind:value={detail.hasil} class="field">
+				</div>
+				<div class="roll-field sm:col-span-2">
+					<span id="roll-hasil-label">Hasil</span>
+					<select bind:value={detail.hasil} class="field" aria-labelledby="roll-hasil-label">
 						<option value="">Pilih hasil (otomatis Lulus)</option>
 						<option>Lulus</option>
 						<option>Tidak Lulus</option>
 					</select>
-				</label>
+				</div>
 				{#if hasilEfektif === 'Lulus'}
 					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-3">
 						{#each [['kelancaran', 'Kelancaran'], ['fashohah', 'Fashohah'], ['tajwid', 'Tajwid']] as [key, label]}
-							<label class="text-sm">{label}
-								<select bind:value={detail[key]} required class="field">
+							<div class="roll-field">
+								<span id={`roll-${key}-label`}>{label}</span>
+								<select bind:value={detail[key]} required class="field" aria-labelledby={`roll-${key}-label`}>
 									<option value="">Pilih nilai...</option>
 									{#each grades as [value, text]}
 										<option value={value}>{text}</option>
 									{/each}
 								</select>
-							</label>
+							</div>
 						{/each}
 					</div>
 				{:else}
 					<p class="rounded-lg bg-cream p-3 text-xs text-muted sm:col-span-2">Hasil tidak lulus tidak memerlukan penilaian dan tidak mengubah rolling baru.</p>
 				{/if}
-				<label class="text-sm sm:col-span-2">Catatan
-					<textarea bind:value={detail.catatan} rows="2" placeholder="Catatan rolling (opsional)" class="field"></textarea>
-				</label>
+				<div class="roll-field sm:col-span-2">
+					<span id="roll-catatan-label">Catatan</span>
+					<textarea bind:value={detail.catatan} rows="2" placeholder="Catatan rolling (opsional)" class="field" aria-labelledby="roll-catatan-label"></textarea>
+				</div>
 			</div>
 
 			{#if Number(detail.acuan)}
@@ -749,9 +757,9 @@
 			<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (requestOpen = false)}>×</button>
 			<h3 class="text-lg font-semibold text-ink">Ajukan izin edit rolling</h3>
 			<p class="mt-2 text-sm text-muted">Tanggal <strong class="text-ink">{formatTanggal(date)}</strong> · {kelompokAktif?.nama || '—'}</p>
-			<label class="mt-4 block text-sm font-medium">Alasan pengajuan
-				<textarea bind:value={requestReason} required rows="3" placeholder="mis. rolling lupa dicatat pada hari tersebut" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5"></textarea>
-			</label>
+			<div class="mt-4 block text-sm font-medium"><span id="roll-alasan-label">Alasan pengajuan</span>
+				<textarea bind:value={requestReason} required rows="3" placeholder="mis. rolling lupa dicatat pada hari tersebut" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" aria-labelledby="roll-alasan-label"></textarea>
+			</div>
 			<div class="mt-4 flex justify-end gap-2">
 				<Button type="button" variant="secondary" onclick={() => (requestOpen = false)} disabled={requestSaving}>Batal</Button>
 				<Button type="submit" disabled={requestSaving || !requestReason.trim()}>{requestSaving ? 'Mengirim…' : 'Kirim permintaan'}</Button>
@@ -762,6 +770,7 @@
 
 <style>
 	.field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
+	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-muted); }
 	.roling-search-field { position:relative; min-width:0; }
 	.roling-search-input { display:block !important; width:100% !important; min-width:0 !important; }
 	.roling-search-results { position:absolute; z-index:30; left:0; right:0; top:calc(100% + 4px); max-height:260px; overflow:auto; border:1px solid var(--color-line); border-radius:0; background:var(--color-paper); box-shadow:0 14px 30px rgba(20,35,27,.16); }
