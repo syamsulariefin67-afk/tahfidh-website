@@ -18,6 +18,8 @@
 	const sessionNames: Record<string, string> = { pagi: 'Pagi', sore: 'Sore', malam: 'Malam' };
 	const attendance = ['H', 'A', 'I', 'S'];
 	const labelHadir: Record<string, string> = { H: 'Hadir', A: 'Alpa', I: 'Izin', S: 'Sakit' };
+	const pilihanJuz = Array.from({ length: 30 }, (_, i) => i + 1);
+	const pilihanHalaman = Array.from({ length: 20 }, (_, i) => i + 1);
 	type Tone = 'green' | 'red' | 'amber' | 'blue' | 'neutral';
 	type InputBaris = {
 		hadir: string;
@@ -690,11 +692,17 @@
 							<div class="setoran-rentang-isian">
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-juz-awal" class="setoran-rentang-sub">Juz</span>
-									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahJuzAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-juz-awal" />
+									<select bind:value={inputForm.murajaahJuzAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-juz-awal">
+										<option value="">-</option>
+										{#each pilihanJuz as juz}<option value={String(juz)}>{juz}</option>{/each}
+									</select>
 								</div>
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-hal-awal" class="setoran-rentang-sub">Halaman</span>
-									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahHalAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-hal-awal" />
+									<select bind:value={inputForm.murajaahHalAwal} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-awal setoran-murojaah-hal-awal">
+										<option value="">-</option>
+										{#each pilihanHalaman as halaman}<option value={String(halaman)}>{halaman}</option>{/each}
+									</select>
 								</div>
 							</div>
 						</div>
@@ -704,11 +712,17 @@
 							<div class="setoran-rentang-isian">
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-juz-akhir" class="setoran-rentang-sub">Juz</span>
-									<input type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahJuzAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-juz-akhir" />
+									<select bind:value={inputForm.murajaahJuzAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-juz-akhir">
+										<option value="">-</option>
+										{#each pilihanJuz as juz}<option value={String(juz)}>{juz}</option>{/each}
+									</select>
 								</div>
 								<div class="setoran-rentang-kolom">
 									<span id="setoran-murojaah-hal-akhir" class="setoran-rentang-sub">Halaman</span>
-									<input type="number" min="1" max="20" step="1" inputmode="numeric" placeholder="-" bind:value={inputForm.murajaahHalAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-hal-akhir" />
+									<select bind:value={inputForm.murajaahHalAkhir} class="field setoran-field setoran-rentang-field" aria-labelledby="setoran-murojaah-akhir setoran-murojaah-hal-akhir">
+										<option value="">-</option>
+										{#each pilihanHalaman as halaman}<option value={String(halaman)}>{halaman}</option>{/each}
+									</select>
 								</div>
 							</div>
 						</div>
@@ -1255,8 +1269,6 @@
 	}
 	.setoran-dialog .setoran-rentang-field {
 		min-width: 0;
-		padding-left: 8px !important;
-		padding-right: 2px !important;
 	}
 	.setoran-dialog .setoran-rentang-dash {
 		display: flex;
