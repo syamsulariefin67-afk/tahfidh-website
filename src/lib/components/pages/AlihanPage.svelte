@@ -8,7 +8,6 @@
 	import SearchField from '../ui/SearchField.svelte';
 	import { formatTanggalSingkat, hariIniJakarta, tambahHari } from '#lib/tanggal.js';
 	import { labelSesiAlihan, statusWaktuAlihan } from '#lib/alihan.js';
-	import { hitungAngka } from '#lib/actions/number-counter.js';
 	import Skeleton from '../ui/Skeleton.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 
@@ -317,7 +316,7 @@
 		</div>
 
 		<div class="alihan-kelola-foot">
-			<span><span use:hitungAngka={displayed.length}>{displayed.length}</span> kelompok</span>
+			<span>{displayed.length} kelompok</span>
 		</div>
 	</section>
 
@@ -333,7 +332,7 @@
 					{/if}
 				</p>
 			</div>
-			<span class="alihan-count"><span use:hitungAngka={active.length}>{active.length}</span> alihan</span>
+			<span class="alihan-count">{active.length} alihan</span>
 		</div>
 
 		<div class="alihan-pantau-tools">

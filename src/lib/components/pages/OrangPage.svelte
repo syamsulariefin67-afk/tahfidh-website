@@ -7,6 +7,7 @@
 	import KonfirmasiHapus from '../ui/KonfirmasiHapus.svelte';
 	import Skeleton from '../ui/Skeleton.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
+	import { hitungAngka } from '#lib/actions/number-counter.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { user, initialGroup, judul = '' }: { user: any; initialGroup: string; judul?: string } = $props();
 	let group = $state(initialGroup);
@@ -98,7 +99,7 @@
 <div class="people-page">
 	<div class="heading"><div><h2>{judul || (group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK')}</h2><p>Satu orang, satu NIA, satu akun. NIA berasal dari data induk dan tidak dibuat otomatis oleh sistem. Login memakai NIA.</p></div><div class="actions"><Button variant="secondary" onclick={() => importOpen = true}>Impor</Button><Button variant="secondary" onclick={exportAccounts}>Ekspor</Button>{#if admin}{#if group === 'pengguna'}<button class="danger" onclick={() => { hapusOpen = true; error = ''; notice = ''; }}>Hapus data</button>{/if}<Button onclick={() => form = { id: '', _baru: true, _edit: false, nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</Button>{/if}</div></div>
 	{#if error}<div class="message error" role="alert">{error} <button class="close-message" onclick={() => error = ''}>×</button></div>{/if}{#if notice}<div class="message info" role="status">{notice}<button class="close-message" onclick={() => notice = ''}>×</button></div>{/if}
-	<div class="stats">{#each stats as [value, label]}<div class="stat"><div class="stat-label">{label}</div><div class="stat-value">{value}</div></div>{/each}</div>
+	<div class="stats">{#each stats as [value, label]}<div class="stat"><div class="stat-label">{label}</div><div class="stat-value" use:hitungAngka={value}>{value}</div></div>{/each}</div>
 	{#if group !== 'pengguna'}<div class="tabs"><button class:active={group === 'asatidz'} onclick={() => changeGroup('asatidz')}>Asatidz</button><button class:active={group === 'staf'} onclick={() => changeGroup('staf')}>Staf BMTK</button></div>{/if}
 	<div class="table-card">
 		<div class="filters" aria-label="Filter data pengabdi">

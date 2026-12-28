@@ -11,6 +11,7 @@
 	import DateField from '../ui/DateField.svelte';
 	import Skeleton from '../ui/Skeleton.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
+	import { hitungAngka } from '#lib/actions/number-counter.js';
 	import { formatTanggalSingkat } from '#lib/tanggal.js';
 	import { perbaruiSandiDiingat } from '#lib/ingat-akun.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
@@ -685,7 +686,7 @@
 
 {#if ['asatidz', 'staf'].includes(module)}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-		{#each peopleStats as [label, value]}<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>{/each}
+		{#each peopleStats as [label, value]}<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf" use:hitungAngka={value}>{value}</p></div>{/each}
 	</div>
 	<div class="mb-4 flex flex-wrap gap-2 rounded-xl border border-line bg-white p-2" role="tablist" aria-label="Data pengabdi">
 		<Button type="button" role="tab" variant={peopleGroup === 'asatidz' ? 'solid' : 'secondary'} aria-selected={peopleGroup === 'asatidz'} onclick={() => pilihPeopleGroup('asatidz')}>Asatidz</Button>
@@ -696,7 +697,7 @@
 {#if module === 'santri'}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
 		{#each santriStatistik as [label, value]}
-			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>
+			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf" use:hitungAngka={value}>{value}</p></div>
 		{/each}
 	</div>
 {/if}
@@ -803,7 +804,7 @@
 	{/if}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
 		{#each [['Total kelompok', rows.length], ['Aktif', rows.filter((row) => row.aktif).length], ["Tasmi'", rows.filter((row) => row.jenis === "Tasmi'").length], ['Khatimin', rows.filter((row) => row.jenis === 'Khotimin').length], ['Santri ditempatkan', students.filter((row) => row.kelompok_id).length], ['Belum berkelompok', students.filter((row) => !row.kelompok_id).length]] as [label, value]}
-			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf">{value}</p></div>
+			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf" use:hitungAngka={value}>{value}</p></div>
 		{/each}
 	</div>{/if}
 
