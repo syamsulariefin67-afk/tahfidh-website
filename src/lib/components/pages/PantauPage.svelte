@@ -7,16 +7,16 @@
 	import SearchField from '../ui/SearchField.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	import { hariIni } from '#lib/tanggal.js';
-	import { BARIS_PER_HALAMAN, paginasiTinggi } from '#lib/actions/paginasi.js';
 	let { user }: { user: { peran: string[] } } = $props();
+	const NAMA_SESI: Record<string, string> = { pagi: 'Pagi', sore: 'Sore', malam: 'Malam' };
 	let date = $state(hariIni());
+	let sesiFilter = $state('');
 	let data = $state<any>({ kelompok: [], lengkap: [] });
 	let cariInput = $state('');
-	let halamanInput = $state(1);
-	let ukuranInput = $state(BARIS_PER_HALAMAN);
 	let loadingInput = $state(true);
 	let error = $state('');
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
+	const sesiTersedia = $derived<string[]>(Array.isArray(data.kalender?.sesi) ? data.kalender.sesi : []);
 
 	/** Urutkan kelompok secara alami: "Kelompok 2" sebelum "Kelompok 10". */
 	function angkaKelompok(item: any) {
@@ -31,12 +31,6 @@
 		|| String(a.nama || '').localeCompare(String(b.nama || ''), 'id')));
 
 	const inputTampil = $derived(barisInput.filter((item: any) => `${item.kode ?? ''} ${item.nama ?? ''} ${item.nama_muhaffidh ?? ''} ${item.status_input ?? ''}`.toLowerCase().includes(cariInput.trim().toLowerCase())));
-	const inputHalaman = $derived(inputTampil.slice((halamanInput - 1) * ukuranInput, halamanInput * ukuranInput));
-	const inputJumlahHalaman = $derived(Math.max(1, Math.ceil(inputTampil.length / ukuranInput)));
-
-	$effect(() => {
-		if (halamanInput > inputJumlahHalaman) halamanInput = inputJumlahHalaman;
-	});
 
 	onMount(() => {
 		void batasTahunAktif().then((batas) => { batasTanggal = batas; });
@@ -47,13 +41,19 @@
 		loadingInput = true;
 		error = '';
 		try {
-			data = await api(`/operasional/pantau/input?tanggal=${encodeURIComponent(date)}`);
-			halamanInput = 1;
+			const kueri = new URLSearchParams({ tanggal: date });
+			if (sesiFilter) kueri.set('sesi', sesiFilter);
+			data = await api(`/operasional/pantau/input?${kueri}`);
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Pantauan input setoran gagal dimuat.';
 		} finally {
 			loadingInput = false;
 		}
+	}
+
+	function ubahTanggal() {
+		sesiFilter = '';
+		void muatInput();
 	}
 
 </script>
@@ -70,7 +70,7 @@
 		<div class="pantau-card-head">
 			<div class="pantau-card-title">
 				<h3 id="pantau-input-title">Pantau input setoran</h3>
-				<p>Kelompok yang belum dan sudah melengkapi setoran pada tanggal terpilih.</p>
+				<p>{#if sesiFilter}Kelompok yang belum dan sudah melengkapi setoran sesi {NAMA_SESI[sesiFilter] || sesiFilter} pada tanggal terpilih.{:else}Kelompok yang belum dan sudah melengkapi setoran pada tanggal terpilih (semua sesi).{/if}</p>
 			</div>
 			<div class="pantau-counts">
 				<span class="is-warn"><strong>{data.kelompok?.length || 0}</strong> belum</span>
@@ -78,30 +78,34 @@
 			</div>
 		</div>
 		<div class="pantau-controls">
-			<label class="pantau-date">Tanggal<DateField bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={muatInput} /></label>
-			<SearchField bind:value={cariInput} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok / muhaffidh..." oninput={() => (halamanInput = 1)} />
+			<label class="pantau-date">Tanggal<DateField bind:value={date} min={batasTanggal?.min} max={batasTanggal?.max} onchange={ubahTanggal} /></label>
+			<label class="pantau-sesi">Sesi
+				<select bind:value={sesiFilter} onchange={muatInput} disabled={!sesiTersedia.length} class="field pantau-sesi-select" aria-label="Filter sesi setoran">
+					{#if !sesiTersedia.length}
+						<option value="">Tidak ada sesi</option>
+					{:else}
+						<option value="">Semua sesi</option>
+						{#each sesiTersedia as sesi}
+							<option value={sesi}>{NAMA_SESI[sesi] || sesi}</option>
+						{/each}
+					{/if}
+				</select>
+			</label>
+			<SearchField bind:value={cariInput} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok / muhaffidh..." />
 		</div>
 		{#if data.kalender && !data.kalender.efektif}
 			<p class="pantau-libur" role="status">
 				Tidak ada sesi Tasmi' pada tanggal ini{data.kalender.keterangan ? ` (${data.kalender.keterangan})` : ''}. Setoran tidak diharapkan pada hari libur.
 			</p>
 		{/if}
-		<div
-			class="pantau-table"
-			use:paginasiTinggi={{
-				onSize: (n: number) => { ukuranInput = n; if (halamanInput > inputJumlahHalaman) halamanInput = inputJumlahHalaman; },
-				data: inputTampil.length,
-				min: 4,
-				max: 6
-			}}
-		>
+		<div class="pantau-table">
 			<table class="pantau-tabel pantau-input-table">
 				<colgroup><col /><col class="pantau-col-angka" /><col class="pantau-col-angka" /><col class="pantau-col-angka" /><col class="pantau-col-status" /></colgroup>
 				<thead>
 					<tr><th>Kelompok</th><th>Santri</th><th>Sudah</th><th>Belum</th><th>Status</th></tr>
 				</thead>
 				<tbody>
-					{#each inputHalaman as row}
+					{#each inputTampil as row}
 						<tr>
 							<td data-label="Kelompok">
 								<span class="pantau-nama">{row.nama || row.kode}</span>
@@ -118,13 +122,8 @@
 				</tbody>
 			</table>
 		</div>
-		<div data-paginasi class="pantau-pagination">
-			<span>Menampilkan {inputTampil.length ? (halamanInput - 1) * ukuranInput + 1 : 0}–{Math.min(halamanInput * ukuranInput, inputTampil.length)} dari {inputTampil.length}</span>
-			<div>
-				<button type="button" disabled={halamanInput <= 1} onclick={() => halamanInput--}>Sebelumnya</button>
-				<span class="pagination-active" aria-current="page">Halaman {halamanInput} / {inputJumlahHalaman}</span>
-				<button type="button" disabled={halamanInput >= inputJumlahHalaman} onclick={() => halamanInput++}>Berikutnya</button>
-			</div>
+		<div class="pantau-pagination">
+			<span>{inputTampil.length} kelompok</span>
 		</div>
 	</section>
 </div>
@@ -216,6 +215,12 @@
 	}
 	.pantau-controls > label {
 		flex: 0 0 168px;
+	}
+	.pantau-controls > label.pantau-sesi {
+		flex: 0 0 150px;
+	}
+	.pantau-sesi-select {
+		margin-top: 4px;
 	}
 	.pantau-libur {
 		padding: 9px var(--ds-space-4);

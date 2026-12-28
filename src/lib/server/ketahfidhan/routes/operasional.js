@@ -1497,14 +1497,22 @@ operasionalRouter.get('/rekap-bmtk/alpa-detail', asyncHandler((req, res) => {
 operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
   const tanggal = req.query.tanggal || hariIniJakarta();
   const jadwal = jadwalRolling(tanggal);
+  const sesiDiminta = String(req.query.sesi || '').trim();
+  if (sesiDiminta && !['pagi', 'sore', 'malam'].includes(sesiDiminta))
+    return gagal(res, 400, 'Sesi tidak valid (pagi/sore/malam).');
+  if (sesiDiminta && !jadwal.sesi.includes(sesiDiminta))
+    return gagal(res, 400, `Sesi ${sesiDiminta} tidak aktif pada tanggal ${tanggal}.`);
+  // Terisi dihitung per sesi yang dipilih; tanpa sesi = semua sesi.
+  const syaratSesi = sesiDiminta ? `sh.absen_${sesiDiminta} = 1` : '1=1';
   const belum = (all(
     `SELECT k.id, k.kode, k.nama, k.muhaffidh_id, o.nama AS nama_muhaffidh,
             (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id = k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah,
-            (SELECT COUNT(*) FROM setoran_harian sh WHERE sh.kelompok_id = k.id AND sh.tanggal = ?) AS terisi
+            (SELECT COUNT(*) FROM setoran_harian sh WHERE sh.kelompok_id = k.id AND sh.tanggal = ? AND ${syaratSesi}) AS terisi
        FROM kelompok k LEFT JOIN orang o ON o.id = k.muhaffidh_id WHERE k.aktif = 1 AND k.terhapus = 0 ORDER BY k.kode`, [tanggal]
   )).map((k) => ({ ...k, belum: Math.max(0, k.jumlah - k.terisi) }));
   return sukses(res, {
     tanggal,
+    sesi: sesiDiminta || null,
     kalender: { efektif: jadwal.efektif, sesi: jadwal.sesi, keterangan: jadwal.keterangan },
     kelompok: belum.filter((k) => k.belum > 0),
     lengkap: belum.filter((k) => k.belum === 0),
