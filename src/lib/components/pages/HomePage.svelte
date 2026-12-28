@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
 	import { hitungAngka } from '#lib/actions/number-counter.js';
+	import Skeleton from '../ui/Skeleton.svelte';
 	import { formatTanggal, formatTanggalSingkat } from '#lib/tanggal.js';
 	import { MENU_ITEMS, idMenuBawaan } from '#lib/menu-akses.js';
 	let { user } = $props();
@@ -36,6 +37,14 @@
 	// menampilkan ringkasan agar dashboard tidak kosong.
 	const peranMudir = $derived(user.peran.some((role: string) => ['mudir_aam', 'mudir_ketahfidhan'].includes(role)));
 	const tampilRingkasan = (idMenu: string) => peranMudir || aktif(idMenu);
+	const jumlahKartu = $derived(
+		(tampilRingkasan('santri') ? 3 : 0)
+		+ (tampilRingkasan('kelompok') ? 1 : 0)
+		+ (tampilRingkasan('pengguna') ? 2 : 0)
+		+ (tampilRingkasan('setoran') ? 1 : 0)
+		+ (tampilRingkasan('roling') ? 1 : 0)
+		+ (tampilRingkasan('tahun') ? 1 : 0)
+	);
 
 	async function muat() {
 		try {
@@ -107,8 +116,13 @@
 		{#if tampilRingkasan('tahun')}
 			<div class="greeting-year text-right">
 				<p class="text-[11px] uppercase tracking-wide text-muted">Tahun ajaran</p>
-				<p class="mt-1 text-lg font-bold text-ink">{summary?.year?.nama || 'Belum ada'}</p>
-				<p class="mt-1 text-xs font-semibold text-leaf">{summary?.year?.status || '—'}</p>
+				{#if loading}
+					<p class="mt-1 flex justify-end"><Skeleton w={110} h={18} /></p>
+					<p class="mt-1 flex justify-end"><Skeleton w={64} h={10} /></p>
+				{:else}
+					<p class="mt-1 text-lg font-bold text-ink">{summary?.year?.nama || 'Belum ada'}</p>
+					<p class="mt-1 text-xs font-semibold text-leaf">{summary?.year?.status || '—'}</p>
+				{/if}
 			</div>
 		{/if}
 	</div>
@@ -119,7 +133,9 @@
 		<div class="approval-head">
 			<div>
 				<h3>Persetujuan edit setoran &amp; rolling</h3>
-				{#if pendingApprovals.length}
+				{#if loading}
+					<p class="approval-lead"><Skeleton w={220} h={12} /></p>
+				{:else if pendingApprovals.length}
 					<p class="approval-lead"><strong>{pendingApprovals.length} permintaan</strong> menunggu persetujuan Anda.</p>
 				{:else}
 					<p class="approval-lead">Tidak ada permintaan edit yang menunggu.</p>
@@ -145,10 +161,22 @@
 {/if}
 
 {#if errorMessage}<p role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{errorMessage}</p>{/if}
-{#if cards.length}
+{#if loading && jumlahKartu}
+	<section class="stats" aria-label="Memuat ringkasan" aria-busy="true">
+		{#each Array.from({ length: jumlahKartu }) as _}
+			<div class="stat stat-skeleton">
+				<div class="stat-skeleton-copy">
+					<Skeleton w={72} h={10} />
+					<Skeleton w={54} h={22} kelas="mt-2" />
+				</div>
+				<Skeleton w={32} h={32} r={9} />
+			</div>
+		{/each}
+	</section>
+{:else if cards.length}
 	<section class="stats">
 		{#each cards as item}
-			<div class="stat"><div><p>{item.label}</p><strong>{#if loading}—{:else}<span use:hitungAngka={item.value}>{item.value}</span>{/if}</strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
+			<div class="stat"><div><p>{item.label}</p><strong><span use:hitungAngka={item.value}>{item.value}</span></strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
 		{/each}
 	</section>
 {/if}
@@ -178,6 +206,8 @@
 	.greeting :global(p) { font-size:13px; }
 	.stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
 	.stat { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:14px 16px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); }
+	.stat-skeleton { align-items:center; min-height:76px; }
+	.stat-skeleton-copy { flex:1; min-width:0; }
 	.stat p { color:#7b8a81; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
 	.stat strong { display:block; margin-top:4px; color:#009933; font-size:19px; font-weight: 600; }
 	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; font-size:15px; }

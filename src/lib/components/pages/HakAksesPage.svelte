@@ -4,6 +4,7 @@
 	import { api } from '#lib/api.js';
 	import { MENU_GROUPS, MENU_KONFIGURASI, MENU_BAWAAN, PERAN_MATRIKS, PERAN_LABEL } from '#lib/menu-akses.js';
 	import Button from '../ui/Button.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 
 	// Hanya menu yang benar-benar bisa diatur: bukan menu terkunci dan bukan menu segera.
 	const grupMenu = MENU_GROUPS
@@ -121,7 +122,7 @@
 
 		<div class="hak-isi">
 			{#if memuat}
-				<p class="hak-kosong">Memuat hak akses…</p>
+				<div class="hak-kosong"><SkeletonTabel baris={6} kolom={4} /></div>
 			{:else}
 				<div class="hak-tabel">
 					<div class="hak-kepala">

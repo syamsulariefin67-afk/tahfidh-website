@@ -4,6 +4,7 @@
 	import Button from '../ui/Button.svelte';
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import SearchField from '../ui/SearchField.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	import { formatTanggalSingkat } from '#lib/tanggal.js';
 	import { BARIS_PER_HALAMAN, paginasiTinggi } from '#lib/actions/paginasi.js';
 
@@ -220,7 +221,7 @@
 							</td>
 						</tr>
 					{:else}
-						<tr><td colspan="3" class="koreksi-empty">{loading ? 'Memuat permintaan…' : 'Tidak ada permintaan yang menunggu persetujuan.'}</td></tr>
+						<tr><td colspan="3" class="p-4">{#if loading}<SkeletonTabel baris={4} kolom={3} />{:else}<p class="koreksi-empty">Tidak ada permintaan yang menunggu persetujuan.</p>{/if}</td></tr>
 					{/each}
 				</tbody>
 			</table>
@@ -285,7 +286,7 @@
 							<td data-label="Status"><StatusBadge value={row.status === 'disetujui' ? 'Disetujui' : 'Ditolak'} /></td>
 						</tr>
 					{:else}
-						<tr><td colspan="3" class="koreksi-empty">{loading ? 'Memuat riwayat…' : 'Belum ada keputusan edit setoran atau rolling.'}</td></tr>
+						<tr><td colspan="3" class="p-4">{#if loading}<SkeletonTabel baris={4} kolom={3} />{:else}<p class="koreksi-empty">Belum ada keputusan edit setoran atau rolling.</p>{/if}</td></tr>
 					{/each}
 				</tbody>
 			</table>

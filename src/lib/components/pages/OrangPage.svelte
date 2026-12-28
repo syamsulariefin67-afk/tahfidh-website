@@ -5,6 +5,8 @@
 	import Button from '../ui/Button.svelte';
 	import SearchField from '../ui/SearchField.svelte';
 	import KonfirmasiHapus from '../ui/KonfirmasiHapus.svelte';
+	import Skeleton from '../ui/Skeleton.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
 	let { user, initialGroup, judul = '' }: { user: any; initialGroup: string; judul?: string } = $props();
 	let group = $state(initialGroup);
@@ -130,11 +132,21 @@
 					{/if}
 				</article>
 			{:else}
-				<p class="people-cards-empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</p>
+				{#if loading}
+					{#each Array.from({ length: 3 }) as _}
+						<article class="person-card person-card-skeleton" aria-hidden="true">
+							<div class="person-card-skeleton-head"><Skeleton w="55%" h={14} /><Skeleton w={58} h={18} r={999} /></div>
+							<Skeleton w="40%" h={11} />
+							<Skeleton w="100%" h={46} r={8} />
+						</article>
+					{/each}
+				{:else}
+					<p class="people-cards-empty">{query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</p>
+				{/if}
 			{/each}
 		</div>
 		<div class="table-scroll" use:paginasiDinamis={{ onSize: aturPageSize, data: displayed.length }}><table class:penuh={pageRows.length >= pageSize}><thead><tr><th>NIA</th><th>Nama</th><th>Peran</th><th>Status</th><th>Kontak</th><th>Akun</th><th>Aksi</th></tr></thead><tbody>
-			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>NIA {row.id}</strong><span>Sandi: {sandiLabel(row)}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="empty">{loading ? 'Memuat data…' : query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</td></tr>{/each}
+			{#each pageRows as row}<tr><td>{row.id}</td><td><strong>{row.nama}</strong>{#if row.penanda}<div class="muted">{row.penanda}</div>{/if}{#if row.tanda_tangan}<div class="muted">tanda tangan tersimpan</div>{/if}</td><td>{#each row.peran as role}<span class="badge" class:green={role === 'muhaffidh'} class:blue={role === 'mursyid'} class:yellow={['mudir_aam','mudir_ketahfidhan','admin','sekretaris'].includes(role)} class:red={role === 'super_admin'}>{roleLabel(role)}</span>{:else}<span class="badge">tanpa peran</span>{/each}</td><td><span class="badge" class:green={row.status === 'Aktif'} class:red={row.status === 'Nonaktif'}>{row.status}</span></td><td class="kontak-sel" title={[row.email, row.telepon].filter(Boolean).join(' · ')}>{[row.email, row.telepon].filter(Boolean).join(' · ') || '—'}</td><td><div class="akun-sel"><strong>NIA {row.id}</strong><span>Sandi: {sandiLabel(row)}</span></div></td><td>{#if admin}<div class="actions"><Button variant="secondary" size="sm" onclick={() => form = { ...row, peran: [...row.peran], email: row.email || '', telepon: row.telepon || '', _edit: true }}>Edit</Button><Button variant="secondary" size="sm" onclick={() => reset(row)}>Reset</Button></div>{/if}</td></tr>{:else}<tr><td colspan="7" class="p-4">{#if loading}<SkeletonTabel baris={6} kolom={7} />{:else}<p class="p-6 text-center text-muted">{query ? 'Tidak ada hasil pencarian.' : 'Belum ada data. Tambah orang atau impor dari CSV.'}</p>{/if}</td></tr>{/each}
 		</tbody></table></div><div data-paginasi class="flex items-center justify-between border-t border-line px-3 py-2 text-xs"><span class="muted">Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0} - {Math.min(page * pageSize, displayed.length)} dari {displayed.length}</span><div class="actions"><button class="secondary small" disabled={page <= 1} onclick={() => page--}>Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span><button class="secondary small" disabled={page >= pageCount} onclick={() => page++}>Berikutnya</button></div></div>
 	</div>
 </div>

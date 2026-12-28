@@ -9,6 +9,7 @@
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
 	import GroupPicker from '../ui/GroupPicker.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	import { formatTanggal, formatTanggalSingkat, hariIniJakarta } from '#lib/tanggal.js';
 	import { labelSesiAlihan, sesiAlihanMencakup } from '#lib/alihan.js';
 	let { user }: { user: { orang_id: string; peran: string[] } } = $props();
@@ -758,7 +759,7 @@
 	</div>
 {/if}
 
-{#if loading}<section class="rounded-2xl border border-line bg-white p-10 text-center text-sm text-muted">Memuat data setoran…</section>
+{#if loading}<section class="rounded-2xl border border-line bg-white p-5"><SkeletonTabel baris={6} kolom={7} /></section>
 {:else if !groupId}
 	<section class="rounded-2xl border border-line bg-white">
 		<div class="setoran-empty">

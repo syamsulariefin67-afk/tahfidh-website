@@ -1390,3 +1390,42 @@
 		flex: 1 1 100%;
 	}
 }
+
+/* Skeleton loading global (ringan, hanya animasi opacity). */
+.ds-skeleton {
+	display: inline-block;
+	max-width: 100%;
+	vertical-align: middle;
+	background: color-mix(in srgb, var(--color-muted) 20%, transparent);
+	animation: ds-skeleton-pulse 1.35s ease-in-out infinite;
+}
+
+@keyframes ds-skeleton-pulse {
+	0%, 100% { opacity: 0.45; }
+	50% { opacity: 0.9; }
+}
+
+.ds-skeleton-tabel {
+	display: grid;
+	gap: 12px;
+	width: 100%;
+	padding: 6px 0;
+}
+
+.ds-skeleton-baris {
+	display: grid;
+	gap: 12px;
+	align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ds-skeleton { animation: none; opacity: 0.65; }
+}
+
+.master-card-skeleton-head,
+.person-card-skeleton-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}

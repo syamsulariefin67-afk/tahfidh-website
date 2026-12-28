@@ -4,6 +4,7 @@
 	import { tanggalKey } from '#lib/tanggal.js';
 	import Button from '../ui/Button.svelte';
 	import DateField from '../ui/DateField.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 
 	type BarisLog = {
 		id: number;
@@ -381,7 +382,7 @@
 
 		<div class="log-isi">
 			{#if memuat}
-				<p class="log-kosong">Memuat log…</p>
+				<div class="p-4"><SkeletonTabel baris={6} kolom={5} /></div>
 			{:else if !baris.length}
 				<p class="log-kosong">Tidak ada log yang cocok dengan filter.</p>
 			{:else}

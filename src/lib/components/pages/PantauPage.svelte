@@ -6,6 +6,7 @@
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
 	import SearchField from '../ui/SearchField.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	import { hariIni } from '#lib/tanggal.js';
 	import { BARIS_PER_HALAMAN, paginasiTinggi } from '#lib/actions/paginasi.js';
 	let { user }: { user: { peran: string[] } } = $props();
@@ -142,7 +143,7 @@
 							<td data-label="Status"><StatusBadge value={row.status_input} /></td>
 						</tr>
 					{:else}
-						<tr><td colspan="5" class="pantau-empty">{loadingInput ? 'Memuat pantauan…' : 'Tidak ada kelompok untuk tanggal ini.'}</td></tr>
+						<tr><td colspan="5" class="p-4">{#if loadingInput}<SkeletonTabel baris={4} kolom={5} />{:else}<p class="pantau-empty">Tidak ada kelompok untuk tanggal ini.</p>{/if}</td></tr>
 					{/each}
 				</tbody>
 			</table>
@@ -195,7 +196,7 @@
 							<td data-label="Status"><StatusBadge value="Belum roling" /></td>
 						</tr>
 					{:else}
-						<tr><td colspan="4" class="pantau-empty">{loadingRolling ? 'Memuat pantauan…' : 'Semua santri sudah roling pada bulan ini.'}</td></tr>
+						<tr><td colspan="4" class="p-4">{#if loadingRolling}<SkeletonTabel baris={4} kolom={4} />{:else}<p class="pantau-empty">Semua santri sudah roling pada bulan ini.</p>{/if}</td></tr>
 					{/each}
 				</tbody>
 			</table>

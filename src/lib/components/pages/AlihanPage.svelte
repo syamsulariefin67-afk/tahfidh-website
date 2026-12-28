@@ -9,6 +9,8 @@
 	import { formatTanggalSingkat, hariIniJakarta, tambahHari } from '#lib/tanggal.js';
 	import { labelSesiAlihan, statusWaktuAlihan } from '#lib/alihan.js';
 	import { hitungAngka } from '#lib/actions/number-counter.js';
+	import Skeleton from '../ui/Skeleton.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 
 	let { user }: { user: { peran: string[] } } = $props();
 	let groups = $state<any[]>([]);
@@ -257,7 +259,18 @@
 					{/if}
 				</article>
 			{:else}
-				<p class="alihan-cards-empty">{loading ? 'Memuat data…' : "Belum ada kelompok tasmi'."}</p>
+				{#if loading}
+					{#each Array.from({ length: 4 }) as _}
+						<article class="alihan-card alihan-card-skeleton" aria-hidden="true">
+							<div class="alihan-card-skeleton-head"><Skeleton w="58%" h={14} /><Skeleton w={62} h={18} r={999} /></div>
+							<Skeleton w="46%" h={11} />
+							<Skeleton w="100%" h={34} r={8} />
+							<Skeleton w={96} h={34} r={8} />
+						</article>
+					{/each}
+				{:else}
+					<p class="alihan-cards-empty">Belum ada kelompok tasmi'.</p>
+				{/if}
 			{/each}
 		</div>
 
@@ -292,7 +305,12 @@
 							</td>
 						</tr>
 					{:else}
-						<tr><td colspan="6" class="p-8 text-center text-muted">{loading ? 'Memuat data…' : "Belum ada kelompok tasmi'."}</td></tr>
+						<tr>
+							<td colspan="6" class="p-4">
+								{#if loading}<SkeletonTabel baris={6} kolom={6} />
+								{:else}<p class="p-4 text-center text-muted">Belum ada kelompok tasmi'.</p>{/if}
+							</td>
+						</tr>
 					{/each}
 				</tbody>
 			</table>
@@ -511,6 +529,7 @@
 	.alihan-cards {
 		display: none;
 	}
+	.alihan-card-skeleton-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 	.alihan-card {
 		display: flex;
 		flex-direction: column;

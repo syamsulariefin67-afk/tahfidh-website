@@ -2,6 +2,8 @@
 	import { onMount, tick } from 'svelte';
 	import { api } from '#lib/api.js';
 	import { hitungAngka } from '#lib/actions/number-counter.js';
+	import Skeleton from '../ui/Skeleton.svelte';
+	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
 	import DateField from '../ui/DateField.svelte';
@@ -595,7 +597,21 @@
 					</footer>
 				</article>
 			{:else}
-				<p class="roling-cards-empty">{loading ? 'Memuat data…' : 'Belum ada santri di kelompok ini.'}</p>
+				{#if loading}
+					{#each Array.from({ length: 3 }) as _}
+						<article class="roling-card roling-card-skeleton" aria-hidden="true">
+							<div class="roling-card-skeleton-head"><Skeleton w="55%" h={14} /><Skeleton w={56} h={18} r={999} /></div>
+							<Skeleton w="42%" h={11} />
+							<div class="roling-card-skeleton-grid">
+								<div><Skeleton w={52} h={9} /><Skeleton w={64} h={12} kelas="mt-1.5" /></div>
+								<div><Skeleton w={52} h={9} /><Skeleton w={64} h={12} kelas="mt-1.5" /></div>
+								<div><Skeleton w={52} h={9} /><Skeleton w={64} h={12} kelas="mt-1.5" /></div>
+							</div>
+						</article>
+					{/each}
+				{:else}
+					<p class="roling-cards-empty">Belum ada santri di kelompok ini.</p>
+				{/if}
 			{/each}
 		</div>
 
@@ -633,7 +649,12 @@
 							</td>
 						</tr>
 					{:else}
-						<tr><td colspan="8" class="p-8 text-center text-muted">{loading ? 'Memuat data…' : 'Belum ada santri di kelompok ini.'}</td></tr>
+						<tr>
+							<td colspan="8" class="p-4">
+								{#if loading}<SkeletonTabel baris={5} kolom={8} />
+								{:else}<p class="p-4 text-center text-muted">Belum ada santri di kelompok ini.</p>{/if}
+							</td>
+						</tr>
 					{/each}
 				</tbody>
 			</table>
@@ -893,6 +914,9 @@
 	.roling-empty { padding:40px 20px; text-align:center; }
 	.roling-empty strong { display:block; color:var(--color-ink); font-size:15px; }
 	.roling-empty p { max-width:520px; margin:6px auto 0; color:var(--color-muted); font-size:12px; line-height:1.55; }
+	.roling-card-skeleton { display:grid; gap:10px; }
+	.roling-card-skeleton-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+	.roling-card-skeleton-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; padding-top:8px; border-top:1px solid var(--color-line); }
 	.roling-cards { display:none; }
 	.roling-table-scroll tbody tr { transition:background-color 600ms ease; }
 	.roling-card { display:flex; flex-direction:column; gap:10px; min-width:0; padding:14px; border:1px solid var(--color-line); border-radius:var(--ds-radius-card,0); background:var(--color-paper); transition:background-color 600ms ease; }
