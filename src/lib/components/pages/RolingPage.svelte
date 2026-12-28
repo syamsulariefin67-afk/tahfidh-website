@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { api } from '#lib/api.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
@@ -56,6 +56,7 @@
 	let sesiAktif = $state<string[]>([]);
 	let selectedSession = $state('');
 	let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+	let catatanLainEl = $state<HTMLTextAreaElement | null>(null);
 
 	const pengelola = $derived(user.peran.some((role) => ['admin', 'super_admin'].includes(role)));
 	const canEdit = $derived(user.peran.some((role) => ['mursyid', 'admin', 'super_admin'].includes(role)));
@@ -129,6 +130,23 @@
 	const bolehSimpan = $derived(Boolean(detail) && !pemilikSalah && !dateLocked && tanggalAktif
 		&& Boolean(selectedSession)
 		&& Number(detail.acuan || 0) > 0 && targetValid && penilaianLengkap);
+
+	/** Catatan lainnya: tinggi mengikuti isi, teks tetap rapi di tengah kolom. */
+	function aturTinggiCatatan(el: HTMLTextAreaElement | null) {
+		if (!el) return;
+		el.style.setProperty('padding', '10px 12px', 'important');
+		el.style.setProperty('line-height', '18px', 'important');
+		el.style.setProperty('min-height', '40px', 'important');
+		el.style.setProperty('box-sizing', 'border-box', 'important');
+		el.style.setProperty('height', 'auto', 'important');
+		const tinggi = Math.min(Math.max(el.scrollHeight, 40), 120);
+		el.style.setProperty('height', `${tinggi}px`, 'important');
+	}
+
+	$effect(() => {
+		if (!detail || !catatanLainEl) return;
+		void tick().then(() => aturTinggiCatatan(catatanLainEl));
+	});
 
 	onMount(() => {
 		void init();
@@ -725,7 +743,7 @@
 				{/if}
 				<div class="roll-field sm:col-span-2">
 					<span id="roll-catatan-label">Catatan lainnya <em class="roll-opsional">(opsional)</em></span>
-					<textarea bind:value={detail.catatan} rows="2" maxlength="300" placeholder="Catatan umum di luar ketiga penilaian..." class="field" aria-labelledby="roll-catatan-label"></textarea>
+					<textarea bind:this={catatanLainEl} bind:value={detail.catatan} rows="1" maxlength="300" placeholder="Catatan umum di luar ketiga penilaian..." class="field roll-catatan-lain" aria-labelledby="roll-catatan-label" oninput={(event) => aturTinggiCatatan(event.currentTarget)}></textarea>
 				</div>
 			</div>
 
@@ -841,6 +859,15 @@
 	.roll-field select option:disabled { color:var(--color-muted) !important; opacity:.55; }
 	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-ink); }
 	.roll-opsional { font-style:normal; font-weight:500; color:var(--color-muted); }
+	.dialog-panel textarea.roll-catatan-lain.field {
+		height: 40px !important;
+		min-height: 40px !important;
+		max-height: 120px !important;
+		padding: 10px 12px !important;
+		line-height: 18px !important;
+		resize: none;
+		overflow-y: auto;
+	}
 	.roll-kategori { display:grid; gap:10px 12px; }
 	@media (min-width:640px) {
 		.roll-kategori:not(.tanpa-nilai) { grid-template-columns:minmax(0, 11rem) minmax(0, 1fr); align-items:end; }
