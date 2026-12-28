@@ -122,14 +122,15 @@
 			return `Target ${formatPosisi(targetPosisi)} melebihi hafalan santri saat ini (${formatPosisi(posisiHafalan)}).`;
 		return '';
 	});
-	const hasilEfektif = $derived(detail ? String(detail.hasil || '') || 'Lulus' : 'Lulus');
+	const hasilEfektif = $derived(detail ? String(detail.hasil || '') : '');
+	const hasilDipilih = $derived(hasilEfektif === 'Lulus' || hasilEfektif === 'Tidak Lulus');
 	const penilaianLengkap = $derived(!detail || hasilEfektif !== 'Lulus'
 		|| Boolean(detail.kelancaran && detail.fashohah && detail.tajwid));
 	const pemilikSalah = $derived(Boolean(detail) && !pengelola
 		&& String(detail.mursyid_efektif || '') !== String(user.orang_id || ''));
 	const bolehSimpan = $derived(Boolean(detail) && !pemilikSalah && !dateLocked && tanggalAktif
 		&& Boolean(selectedSession)
-		&& Number(detail.acuan || 0) > 0 && targetValid && penilaianLengkap);
+		&& Number(detail.acuan || 0) > 0 && targetValid && hasilDipilih && penilaianLengkap);
 
 	/** Catatan lainnya: tinggi mengikuti isi, teks tetap rapi di tengah kolom. */
 	function aturTinggiCatatan(el: HTMLTextAreaElement | null) {
@@ -280,7 +281,7 @@
 		detail = {
 			...student,
 			acuan,
-			hasil: sudah ? (student.sesi_hasil || 'Lulus') : '',
+			hasil: sudah ? (student.sesi_hasil || '') : '',
 			juz: bagian ? String(bagian.juz) : '',
 			halaman: bagian ? String(bagian.halaman) : '',
 			kelancaran: sudah ? (student.sesi_kelancaran || '') : '',
@@ -706,40 +707,44 @@
 				</div>
 				<div class="roll-field sm:col-span-2">
 					<span id="roll-hasil-label">Hasil</span>
-					<select bind:value={detail.hasil} class="field" aria-labelledby="roll-hasil-label">
-						<option value="">Pilih hasil (otomatis Lulus)</option>
+					<select bind:value={detail.hasil} required class="field" aria-labelledby="roll-hasil-label" class:is-placeholder={!detail.hasil}>
+						<option value="" disabled>Pilih hasil</option>
 						<option>Lulus</option>
 						<option>Tidak Lulus</option>
 					</select>
 				</div>
-				{#each [['kelancaran', 'Kelancaran'], ['fashohah', 'Fashohah'], ['tajwid', 'Tajwid']] as [key, label]}
-					<div class="roll-kategori sm:col-span-2" class:tanpa-nilai={hasilEfektif !== 'Lulus'}>
-						{#if hasilEfektif === 'Lulus'}
+				{#if !hasilDipilih}
+					<p class="rounded-lg bg-cream p-3 text-xs text-muted sm:col-span-2">Pilih hasil rolling terlebih dahulu.</p>
+				{:else}
+					{#each [['kelancaran', 'Kelancaran'], ['fashohah', 'Fashohah'], ['tajwid', 'Tajwid']] as [key, label]}
+						<div class="roll-kategori sm:col-span-2" class:tanpa-nilai={hasilEfektif !== 'Lulus'}>
+							{#if hasilEfektif === 'Lulus'}
+								<div class="roll-field">
+									<span id={`roll-${key}-label`}>{label}</span>
+									<select bind:value={detail[key]} required class="field" aria-labelledby={`roll-${key}-label`}>
+										<option value="">Pilih nilai...</option>
+										{#each grades as [value, text]}
+											<option value={value}>{text}</option>
+										{/each}
+									</select>
+								</div>
+							{/if}
 							<div class="roll-field">
-								<span id={`roll-${key}-label`}>{label}</span>
-								<select bind:value={detail[key]} required class="field" aria-labelledby={`roll-${key}-label`}>
-									<option value="">Pilih nilai...</option>
-									{#each grades as [value, text]}
-										<option value={value}>{text}</option>
-									{/each}
-								</select>
+								<span id={`roll-catatan-${key}-label`}>Catatan {label} <em class="roll-opsional">(opsional)</em></span>
+								<input
+									type="text"
+									bind:value={detail[`catatan_${key}`]}
+									maxlength="300"
+									placeholder={`Tulis catatan ${label.toLowerCase()} bila perlu...`}
+									class="field"
+									aria-labelledby={`roll-catatan-${key}-label`}
+								/>
 							</div>
-						{/if}
-						<div class="roll-field">
-							<span id={`roll-catatan-${key}-label`}>Catatan {label} <em class="roll-opsional">(opsional)</em></span>
-							<input
-								type="text"
-								bind:value={detail[`catatan_${key}`]}
-								maxlength="300"
-								placeholder={`Tulis catatan ${label.toLowerCase()} bila perlu...`}
-								class="field"
-								aria-labelledby={`roll-catatan-${key}-label`}
-							/>
 						</div>
-					</div>
-				{/each}
-				{#if hasilEfektif !== 'Lulus'}
-					<p class="rounded-lg bg-cream p-3 text-xs text-muted sm:col-span-2">Hasil tidak lulus tidak memerlukan nilai dan tidak mengubah rolling baru. Catatan per aspek tetap boleh diisi.</p>
+					{/each}
+					{#if hasilEfektif !== 'Lulus'}
+						<p class="rounded-lg bg-cream p-3 text-xs text-muted sm:col-span-2">Hasil tidak lulus tidak memerlukan nilai dan tidak mengubah rolling baru. Catatan per aspek tetap boleh diisi.</p>
+					{/if}
 				{/if}
 				<div class="roll-field sm:col-span-2">
 					<span id="roll-catatan-label">Catatan lainnya <em class="roll-opsional">(opsional)</em></span>

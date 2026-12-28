@@ -1039,11 +1039,13 @@ operasionalRouter.post('/roling', peran('muhaffidh', 'operator', 'sekretaris', '
   const sesi = String(b.sesi || '').trim();
   if (sesi && !jadwal.sesi.includes(sesi))
     return gagal(res, 400, `Sesi ${sesi} tidak aktif pada tanggal ${b.tanggal}. Pilih sesi sesuai kalender.`);
-  // Hasil kosong dianggap Lulus. Penilaian hanya wajib untuk hasil Lulus.
-  const hasil = String(b.hasil || '').trim() || 'Lulus';
-  const lulus = hasil !== 'Tidak Lulus';
-  // Data awal dari Setoran Harian: posisi awal santri, bukan setoran rolling.
+  // Hasil wajib dipilih untuk rolling biasa (Lulus / Tidak Lulus). 'Awal' hanya
+  // jalur internal rolling awal dari Setoran Harian. Penilaian hanya wajib untuk Lulus.
+  const hasil = String(b.hasil || '').trim();
   const adalahAwal = hasil === 'Awal';
+  if (!adalahAwal && hasil !== 'Lulus' && hasil !== 'Tidak Lulus')
+    return gagal(res, 400, 'Hasil rolling wajib dipilih (Lulus atau Tidak Lulus).');
+  const lulus = hasil !== 'Tidak Lulus';
   if (!adalahAwal && !sesi) return gagal(res, 400, 'Sesi wajib dipilih.');
   const santri = get(`SELECT s.nis, s.nama, s.kelompok_id, s.posisi_kini_k,
                              COALESCE(s.mursyid_id, k.mursyid_id) AS mursyid_efektif,
