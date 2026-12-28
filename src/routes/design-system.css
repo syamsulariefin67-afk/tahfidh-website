@@ -954,13 +954,17 @@
 	min-height: 0;
 }
 @media (max-width: 1023px) {
+	/* Tetap isi satu layar: panel kelola dan pantau menggulir di area masing-masing. */
 	.halaman[data-halaman='alihkan'] {
-		display: block;
-		overflow: auto;
-		scrollbar-gutter: stable;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		overflow: hidden;
+		scrollbar-gutter: auto;
 	}
 	.halaman[data-halaman='alihkan'] > .alihan-layout {
-		display: block;
+		display: flex;
+		flex-direction: column;
 	}
 }
 

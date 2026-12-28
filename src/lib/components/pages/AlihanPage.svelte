@@ -8,7 +8,6 @@
 	import SearchField from '../ui/SearchField.svelte';
 	import { formatTanggalSingkat, hariIniJakarta, tambahHari } from '#lib/tanggal.js';
 	import { labelSesiAlihan, statusWaktuAlihan } from '#lib/alihan.js';
-	import { BARIS_PER_HALAMAN, paginasiTinggi } from '#lib/actions/paginasi.js';
 
 	let { user }: { user: { peran: string[] } } = $props();
 	let groups = $state<any[]>([]);
@@ -17,8 +16,8 @@
 	let search = $state('');
 	let statusFilter = $state('semua');
 	let filterTanggal = $state('');
-	let page = $state(1);
-	let pageSize = $state(BARIS_PER_HALAMAN);
+	let tableWrapEl = $state<HTMLElement | null>(null);
+	let cardsEl = $state<HTMLElement | null>(null);
 	let activePage = $state(1);
 	let dialog = $state<any>(null);
 	let error = $state('');
@@ -89,14 +88,14 @@
 		const cocokStatus = statusFilter === 'semua' || statusKelompok(group) === statusFilter;
 		return cocokCari && cocokStatus;
 	}));
-	const pageRows = $derived(displayed.slice((page - 1) * pageSize, page * pageSize));
-	const pageCount = $derived(Math.max(1, Math.ceil(displayed.length / pageSize)));
 	const activeRows = $derived(active.slice((activePage - 1) * PANTAU_PER_HALAMAN, activePage * PANTAU_PER_HALAMAN));
 	const activePageCount = $derived(Math.max(1, Math.ceil(active.length / PANTAU_PER_HALAMAN)));
 
-	$effect(() => {
-		if (page > pageCount) page = pageCount;
-	});
+	function resetScrollKelola() {
+		if (tableWrapEl) tableWrapEl.scrollTop = 0;
+		if (cardsEl) cardsEl.scrollTop = 0;
+	}
+
 	$effect(() => {
 		if (activePage > activePageCount) activePage = activePageCount;
 	});
@@ -223,18 +222,18 @@
 				<p>Pilih kelompok asal, lalu tentukan penerima, sesi, dan periode.</p>
 			</div>
 			<div class="alihan-tools">
-				<select bind:value={statusFilter} onchange={() => (page = 1)} aria-label="Filter status alihan" class="alihan-filter">
+				<select bind:value={statusFilter} onchange={resetScrollKelola} aria-label="Filter status alihan" class="alihan-filter">
 					<option value="semua">Semua status</option>
 					<option value="Normal">Normal</option>
 					<option value="Sedang dialihkan">Sedang dialihkan</option>
 					<option value="Terjadwal">Terjadwal</option>
 				</select>
-				<SearchField bind:value={search} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok / muhaffidh..." oninput={() => (page = 1)} />
+				<SearchField bind:value={search} ariaLabel="Cari kelompok atau muhaffidh" placeholder="Cari kelompok / muhaffidh..." oninput={resetScrollKelola} />
 			</div>
 		</div>
 
-		<div class="alihan-cards" aria-label="Daftar kelompok tasmi">
-			{#each pageRows as group}
+		<div class="alihan-cards" aria-label="Daftar kelompok tasmi" bind:this={cardsEl}>
+			{#each displayed as group}
 				{@const sesi = alihanTampil(group.id)}
 				{@const adaTujuan = targetCandidates(group).length > 0}
 				<article class="alihan-card">
@@ -261,15 +260,7 @@
 			{/each}
 		</div>
 
-		<div
-			class="alihan-table-wrap"
-			use:paginasiTinggi={{
-				onSize: (n) => { pageSize = n; if (page > pageCount) page = pageCount; },
-				data: displayed.length,
-				min: 4,
-				max: 6
-			}}
-		>
+		<div class="alihan-table-wrap" bind:this={tableWrapEl}>
 			<table class="alihan-table">
 				<thead>
 					<tr>
@@ -282,7 +273,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each pageRows as group}
+					{#each displayed as group}
 						{@const sesi = alihanTampil(group.id)}
 						{@const adaTujuan = targetCandidates(group).length > 0}
 						<tr>
@@ -306,13 +297,8 @@
 			</table>
 		</div>
 
-		<div data-paginasi>
-			<span>Menampilkan {displayed.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, displayed.length)} dari {displayed.length} kelompok</span>
-			<div>
-				<button disabled={page <= 1} onclick={() => page--}>Sebelumnya</button>
-				<span class="pagination-active" aria-current="page">Halaman {page} / {pageCount}</span>
-				<button disabled={page >= pageCount} onclick={() => page++}>Berikutnya</button>
-			</div>
+		<div class="alihan-kelola-foot">
+			<span>{displayed.length} kelompok</span>
 		</div>
 	</section>
 
@@ -494,13 +480,32 @@
 	.alihan-table-wrap {
 		flex: 1 1 auto;
 		min-height: 0;
-		overflow: auto;
+		overflow-x: hidden;
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 	.alihan-table {
 		width: 100%;
 	}
+	.alihan-table thead th {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		background: var(--color-cream, #f7f5ef);
+	}
 	.alihan-table-wrap :global(table td) {
 		text-align: center;
+	}
+	.alihan-kelola-foot {
+		display: flex;
+		align-items: center;
+		flex: 0 0 auto;
+		min-height: 44px;
+		padding: 8px var(--ds-space-4);
+		border-top: 1px solid var(--color-line);
+		color: var(--color-muted);
+		font-size: var(--ds-font-caption);
+		line-height: var(--ds-line-height-body);
 	}
 	.alihan-cards {
 		display: none;
@@ -730,14 +735,22 @@
 
 	@media (max-width: 1023px) {
 		.alihan-layout {
-			display: block;
-			flex: 0 0 auto;
+			display: flex;
+			flex-direction: column;
+			flex: 1 1 auto;
+			min-height: 0;
+			gap: var(--ds-space-3);
+			overflow: hidden;
 		}
 		.alihan-panel {
-			overflow: visible;
+			flex: 1 1 0;
+			overflow: hidden;
+		}
+		.alihan-panel-kelola {
+			flex: 1.6 1 0;
 		}
 		.alihan-panel + .alihan-panel {
-			margin-top: var(--ds-space-3);
+			margin-top: 0;
 		}
 		.alihan-panel-head {
 			padding: var(--ds-space-3);
@@ -748,8 +761,17 @@
 		.alihan-cards {
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+			align-content: start;
+			flex: 1 1 auto;
+			min-height: 0;
 			gap: 10px;
 			padding: var(--ds-space-3);
+			overflow-x: hidden;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+		.alihan-kelola-foot {
+			padding: 8px var(--ds-space-3);
 		}
 		.alihan-tools {
 			width: 100%;
@@ -759,7 +781,8 @@
 			flex: 1 1 150px;
 		}
 		.alihan-list {
-			overflow: visible;
+			overflow-x: hidden;
+			overflow-y: auto;
 		}
 	}
 
