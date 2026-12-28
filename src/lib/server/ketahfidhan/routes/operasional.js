@@ -1282,33 +1282,47 @@ function validasiRentangRekap(mode, dari, sampai) {
 }
 
 function ambilSantriRekap(dari, sampai) {
+  // Agregasi setoran dilakukan sekali untuk seluruh rentang tanggal, lalu
+  // digabung ke data santri. Versi lama menjalankan agregasi per santri
+  // (775+ kali lookup) sehingga makin banyak data makin lambat.
   return all([
     "SELECT s.nis, s.nama, s.kelas, s.program,",
     "       k.id AS kelompok_id, k.nama AS kelompok, k.jenis AS jenis_kelompok, k.program AS program_kelompok,",
     "       k.muhaffidh_id, o.nama AS muhaffidh,",
-    "       COALESCE(SUM(sh.ziyadah), 0) AS total_ziyadah,",
-    "       COUNT(DISTINCT sh.tanggal) AS hari_setor,",
-    "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='H' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='H' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='H' THEN 1 ELSE 0 END),0) AS hadir_h,",
-    "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='A' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='A' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='A' THEN 1 ELSE 0 END),0) AS hadir_a,",
-    "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='I' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='I' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='I' THEN 1 ELSE 0 END),0) AS hadir_i,",
-    "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='S' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='S' THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='S' THEN 1 ELSE 0 END),0) AS hadir_s,",
-    "       COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND COALESCE(sh.ziyadah_pagi,0)=0 THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND COALESCE(sh.ziyadah_sore,0)=0 THEN 1 ELSE 0 END),0)",
-    "         + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND COALESCE(sh.ziyadah_malam,0)=0 THEN 1 ELSE 0 END),0) AS sesi_tanpa_ziyadah",
+    "       COALESCE(a.total_ziyadah, 0) AS total_ziyadah,",
+    "       COALESCE(a.hari_setor, 0) AS hari_setor,",
+    "       COALESCE(a.hadir_h, 0) AS hadir_h,",
+    "       COALESCE(a.hadir_a, 0) AS hadir_a,",
+    "       COALESCE(a.hadir_i, 0) AS hadir_i,",
+    "       COALESCE(a.hadir_s, 0) AS hadir_s,",
+    "       COALESCE(a.sesi_tanpa_ziyadah, 0) AS sesi_tanpa_ziyadah",
     "  FROM santri s",
     "  LEFT JOIN kelompok k ON k.id = s.kelompok_id",
     "  LEFT JOIN orang o ON o.id = k.muhaffidh_id",
-    "  LEFT JOIN setoran_harian sh ON sh.nis = s.nis AND sh.tanggal BETWEEN ? AND ?",
+    "  LEFT JOIN (",
+    "    SELECT sh.nis,",
+    "           COALESCE(SUM(sh.ziyadah), 0) AS total_ziyadah,",
+    "           COUNT(DISTINCT sh.tanggal) AS hari_setor,",
+    "           COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='H' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='H' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='H' THEN 1 ELSE 0 END),0) AS hadir_h,",
+    "           COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='A' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='A' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='A' THEN 1 ELSE 0 END),0) AS hadir_a,",
+    "           COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='I' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='I' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='I' THEN 1 ELSE 0 END),0) AS hadir_i,",
+    "           COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND sh.hadir_pagi='S' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND sh.hadir_sore='S' THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND sh.hadir_malam='S' THEN 1 ELSE 0 END),0) AS hadir_s,",
+    "           COALESCE(SUM(CASE WHEN sh.absen_pagi=1 AND COALESCE(sh.ziyadah_pagi,0)=0 THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_sore=1 AND COALESCE(sh.ziyadah_sore,0)=0 THEN 1 ELSE 0 END),0)",
+    "             + COALESCE(SUM(CASE WHEN sh.absen_malam=1 AND COALESCE(sh.ziyadah_malam,0)=0 THEN 1 ELSE 0 END),0) AS sesi_tanpa_ziyadah",
+    "      FROM setoran_harian sh",
+    "     WHERE sh.tanggal BETWEEN ? AND ?",
+    "     GROUP BY sh.nis",
+    "  ) a ON a.nis = s.nis",
     " WHERE s.status = 'Aktif' AND s.terhapus = 0",
-    " GROUP BY s.nis, s.nama, s.kelas, s.program, k.id, k.nama, k.jenis, k.program, k.muhaffidh_id, o.nama",
     " ORDER BY s.kelas, s.nama"
   ].join('\n'), [dari, sampai]);
 }
@@ -1412,9 +1426,7 @@ function susunRekap(mode, rows) {
       santri_alpa: alpa.length,
     },
     santri,
-    tidak_tercapai: tidakTercapai,
     muhaffidh_tidak_memenuhi: muhaffidhTidakMemenuhi,
-    alpa,
   };
 }
 

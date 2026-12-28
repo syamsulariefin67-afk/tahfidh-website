@@ -97,18 +97,23 @@
 				if (!periodId) periodId = periods[0]?.id || '';
 				rows = periodId ? await api(`/operasional/penilaian?periode_id=${periodId}`) : [];
 			} else if (module === 'rekap') {
-				const [semuaPeriode, berjalan] = await Promise.all([
-					api('/periode'),
-					api('/periode/berjalan').catch(() => null)
-				]);
-				periods = semuaPeriode || [];
 				const pekanSekarang = pekanBmtk(hariIniJakarta());
-				const mulai = berjalan?.tahun?.mulai || tambahHari(pekanSekarang.dari, -25 * 7);
-				const daftar = daftarPekanBmtk(mulai, hariIniJakarta());
-				pekanList = daftar.length ? daftar : [pekanSekarang];
 				dari = pekanSekarang.dari;
 				sampai = pekanSekarang.sampai;
-				await muatRekap(dari, sampai);
+				// Rekap pekan berjalan langsung dimuat tanpa menunggu daftar pekan.
+				const rekapPromise = muatRekap(dari, sampai);
+				const metaPromise = Promise.all([
+					api('/periode'),
+					api('/periode/berjalan').catch(() => null)
+				]).then(([semuaPeriode, berjalan]) => {
+					periods = semuaPeriode || [];
+					const mulai = berjalan?.tahun?.mulai || tambahHari(pekanSekarang.dari, -25 * 7);
+					const daftar = daftarPekanBmtk(mulai, hariIniJakarta());
+					pekanList = daftar.length ? daftar : [pekanSekarang];
+				}).catch(() => {
+					pekanList = [pekanSekarang];
+				});
+				await Promise.all([rekapPromise, metaPromise]);
 				return;
 			}
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Data belum dapat dimuat.'; }
@@ -297,10 +302,13 @@
 	}
 
 	function rapikanRekap(data: any) {
+		const santri = [...(data?.santri || [])].sort(urutKelasNama);
 		return {
 			...data,
-			santri: [...(data?.santri || [])].sort(urutKelasNama),
-			tidak_tercapai: [...(data?.tidak_tercapai || [])].sort(urutKelasNama),
+			santri,
+			// Daftar turunan dihitung di client agar respons server tidak mengirim
+			// objek santri yang sama dua kali (payload lebih kecil).
+			tidak_tercapai: santri.filter((row: any) => row.dinilai === true && row.tercapai === false),
 			muhaffidh_tidak_memenuhi: [...(data?.muhaffidh_tidak_memenuhi || [])]
 				.sort((a: any, b: any) => rekapCollator.compare(String(a.muhaffidh || ''), String(b.muhaffidh || ''))
 					|| rekapCollator.compare(String(a.kelompok || ''), String(b.kelompok || '')))
