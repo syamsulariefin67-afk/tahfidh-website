@@ -232,16 +232,8 @@
 
 	function ubahJuz() {
 		if (!detail) return;
-		const juz = Number(detail.juz);
-		if (halamanAdaTarget(juz, detail.halaman)) return;
-		const pilihan = targetTersedia.find((item) => item.juz === juz);
-		if (pilihan) detail.halaman = String(pilihan.halaman);
-	}
-
-	/** Target awal: simpanan yang masih sah atau target sah terdekat; null bila belum ada target sah. */
-	function targetAwal(acuan: number, hafalan: number) {
-		const tersedia = daftarTargetRolling(acuan, hafalan);
-		return tersedia[0] || null;
+		// Opsi A: Halaman dipertahankan bila masih sah untuk Juz baru; jika tidak, kembali ke "-".
+		if (!halamanAdaTarget(detail.juz, detail.halaman)) detail.halaman = '';
 	}
 
 	function openDetail(student: any) {
@@ -264,9 +256,9 @@
 		const tersimpan = sudah && Number(student.sesi_posisi_sampai)
 			? halamanDariPosisi(Number(student.sesi_posisi_sampai))
 			: null;
-		const bagian = tersimpan && targetRollingSah(tersimpan.juz, tersimpan.halaman, acuan, hafalan)
-			? tersimpan
-			: targetAwal(acuan, hafalan);
+		// Rolling baru selalu mulai dari "-" (tidak memilih target otomatis), walaupun ada target sah.
+		// Mode edit menampilkan target yang tersimpan.
+		const bagian = sudah ? tersimpan : null;
 		detail = {
 			...student,
 			acuan,
