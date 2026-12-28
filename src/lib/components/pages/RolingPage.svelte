@@ -671,18 +671,18 @@
 				<div class="roll-field">
 					<span id="roll-juz-label">Juz</span>
 					<select bind:value={detail.juz} required class="field" aria-labelledby="roll-juz-label" onchange={ubahJuz} class:is-placeholder={!detail.juz}>
-						<option value="" disabled>-</option>
+						<option value="">-</option>
 						{#each Array.from({ length: 30 }, (_, i) => i + 1) as juz}
-							<option value={String(juz)} disabled={!juzAdaTarget(juz)}>{juz}</option>
+							<option value={String(juz)} disabled={!juzAdaTarget(juz)}>{juz}{juzAdaTarget(juz) ? '' : ' (tidak bisa dipilih)'}</option>
 						{/each}
 					</select>
 				</div>
 				<div class="roll-field">
 					<span id="roll-halaman-label">Halaman</span>
 					<select bind:value={detail.halaman} required class="field" aria-labelledby="roll-halaman-label" class:is-placeholder={!detail.halaman}>
-						<option value="" disabled>-</option>
+						<option value="">-</option>
 						{#each [5, 10, 15, 20] as halaman}
-							<option value={String(halaman)} disabled={!halamanAdaTarget(detail.juz, halaman)}>{halaman}</option>
+							<option value={String(halaman)} disabled={!halamanAdaTarget(detail.juz, halaman)}>{halaman}{halamanAdaTarget(detail.juz, halaman) ? '' : ' (tidak bisa dipilih)'}</option>
 						{/each}
 					</select>
 				</div>
@@ -837,6 +837,8 @@
 	.roll-field select option { color:var(--ds-field-text); }
 	.roling-controls select option[value=''],
 	.roll-field select option[value=''] { color:var(--color-muted); }
+	.roll-field select option:not(:disabled) { font-weight:600; }
+	.roll-field select option:disabled { color:var(--color-muted) !important; opacity:.55; }
 	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-ink); }
 	.roll-opsional { font-style:normal; font-weight:500; color:var(--color-muted); }
 	.roll-kategori { display:grid; gap:10px 12px; }
