@@ -673,7 +673,7 @@
 					<select bind:value={detail.juz} required class="field" aria-labelledby="roll-juz-label" onchange={ubahJuz} class:is-placeholder={!detail.juz}>
 						<option value="">-</option>
 						{#each Array.from({ length: 30 }, (_, i) => i + 1) as juz}
-							<option value={String(juz)} disabled={!juzAdaTarget(juz)}>{juz}{juzAdaTarget(juz) ? '' : ' (tidak bisa dipilih)'}</option>
+							<option value={String(juz)} disabled={!juzAdaTarget(juz)}>{juz}</option>
 						{/each}
 					</select>
 				</div>
@@ -682,7 +682,7 @@
 					<select bind:value={detail.halaman} required class="field" aria-labelledby="roll-halaman-label" class:is-placeholder={!detail.halaman}>
 						<option value="">-</option>
 						{#each [5, 10, 15, 20] as halaman}
-							<option value={String(halaman)} disabled={!halamanAdaTarget(detail.juz, halaman)}>{halaman}{halamanAdaTarget(detail.juz, halaman) ? '' : ' (tidak bisa dipilih)'}</option>
+							<option value={String(halaman)} disabled={!halamanAdaTarget(detail.juz, halaman)}>{halaman}</option>
 						{/each}
 					</select>
 				</div>
