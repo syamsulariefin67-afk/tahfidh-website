@@ -111,6 +111,7 @@
 	const targetBerikutnya = $derived(detail ? targetRollingBerikutnya(posisiAcuan) : null);
 	const alasanTarget = $derived.by(() => {
 		if (!detail) return '';
+		if (!detail.juz || !detail.halaman) return 'Pilih Juz dan Halaman target rolling.';
 		if (!targetPosisi || !halamanTargetRollingSah(detail.halaman))
 			return 'Titik target rolling harus berada di halaman 5, 10, 15, atau 20.';
 		if (targetPosisi <= posisiAcuan)
@@ -237,13 +238,10 @@
 		if (pilihan) detail.halaman = String(pilihan.halaman);
 	}
 
-	/** Target awal: simpanan yang masih sah, target sah terdekat, atau batas berikutnya. */
+	/** Target awal: simpanan yang masih sah atau target sah terdekat; null bila belum ada target sah. */
 	function targetAwal(acuan: number, hafalan: number) {
 		const tersedia = daftarTargetRolling(acuan, hafalan);
-		if (tersedia.length) return tersedia[0];
-		return targetRollingBerikutnya(acuan)
-			|| halamanDariPosisi(Math.max(1, Math.min(600, acuan || 1)))
-			|| { juz: 1, halaman: 5 };
+		return tersedia[0] || null;
 	}
 
 	function openDetail(student: any) {
@@ -273,8 +271,8 @@
 			...student,
 			acuan,
 			hasil: sudah ? (student.sesi_hasil || 'Lulus') : '',
-			juz: String(bagian.juz),
-			halaman: String(bagian.halaman),
+			juz: bagian ? String(bagian.juz) : '',
+			halaman: bagian ? String(bagian.halaman) : '',
 			kelancaran: sudah ? (student.sesi_kelancaran || '') : '',
 			fashohah: sudah ? (student.sesi_fashohah || '') : '',
 			tajwid: sudah ? (student.sesi_tajwid || '') : '',
@@ -680,7 +678,8 @@
 				<!-- Memakai div, bukan label: klik di teks label tidak boleh mengaktifkan kolom isian. -->
 				<div class="roll-field">
 					<span id="roll-juz-label">Juz</span>
-					<select bind:value={detail.juz} required class="field" aria-labelledby="roll-juz-label" onchange={ubahJuz}>
+					<select bind:value={detail.juz} required class="field" aria-labelledby="roll-juz-label" onchange={ubahJuz} class:is-placeholder={!detail.juz}>
+						<option value="" disabled>-</option>
 						{#each Array.from({ length: 30 }, (_, i) => i + 1) as juz}
 							<option value={String(juz)} disabled={!juzAdaTarget(juz)}>{juz}</option>
 						{/each}
@@ -688,7 +687,8 @@
 				</div>
 				<div class="roll-field">
 					<span id="roll-halaman-label">Halaman</span>
-					<select bind:value={detail.halaman} required class="field" aria-labelledby="roll-halaman-label">
+					<select bind:value={detail.halaman} required class="field" aria-labelledby="roll-halaman-label" class:is-placeholder={!detail.halaman}>
+						<option value="" disabled>-</option>
 						{#each [5, 10, 15, 20] as halaman}
 							<option value={String(halaman)} disabled={!halamanAdaTarget(detail.juz, halaman)}>{halaman}</option>
 						{/each}
@@ -738,14 +738,18 @@
 			</div>
 
 			{#if Number(detail.acuan)}
-				<div class="roll-target mt-3" class:is-invalid={!targetValid}>
-					<span>Dari <strong>{formatPosisi(detail.acuan)}</strong> ke <strong>{formatPosisi(targetPosisi)}</strong> · jarak <strong>{selisihTarget} halaman</strong></span>
-					{#if targetValid}
-						<span class="roll-target-ok">Sesuai aturan: target di halaman 5/10/15/20 dan tidak melebihi hafalan {formatPosisi(posisiHafalan)}.</span>
-					{:else}
-						<span class="roll-target-bad">{alasanTarget}</span>
-					{/if}
-				</div>
+				{#if detail.juz && detail.halaman}
+					<div class="roll-target mt-3" class:is-invalid={!targetValid}>
+						<span>Dari <strong>{formatPosisi(detail.acuan)}</strong> ke <strong>{formatPosisi(targetPosisi)}</strong> · jarak <strong>{selisihTarget} halaman</strong></span>
+						{#if targetValid}
+							<span class="roll-target-ok">Sesuai aturan: target di halaman 5/10/15/20 dan tidak melebihi hafalan {formatPosisi(posisiHafalan)}.</span>
+						{:else}
+							<span class="roll-target-bad">{alasanTarget}</span>
+						{/if}
+					</div>
+				{:else if targetTersedia.length}
+					<div class="roll-target mt-3"><span>Pilih Juz dan Halaman target rolling.</span></div>
+				{/if}
 			{/if}
 
 			{#if error}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
@@ -835,9 +839,12 @@
 
 <style>
 	.field { display:block; width:100%; margin-top:4px; padding:8px 12px; border:1px solid var(--color-line); border-radius:8px; background:var(--color-paper); }
-	.roling-controls select.is-placeholder:not(:disabled) { color:var(--color-muted) !important; }
-	.roling-controls select option { color:var(--ds-field-text); }
-	.roling-controls select option[value=''] { color:var(--color-muted); }
+	.roling-controls select.is-placeholder:not(:disabled),
+	.roll-field select.is-placeholder:not(:disabled) { color:var(--color-muted) !important; }
+	.roling-controls select option,
+	.roll-field select option { color:var(--ds-field-text); }
+	.roling-controls select option[value=''],
+	.roll-field select option[value=''] { color:var(--color-muted); }
 	.roll-field { display:block; font-size:var(--ds-font-label); font-weight:600; line-height:1.3; color:var(--color-ink); }
 	.roll-opsional { font-style:normal; font-weight:500; color:var(--color-muted); }
 	.roll-kategori { display:grid; gap:10px 12px; }
