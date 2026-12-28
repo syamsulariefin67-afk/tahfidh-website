@@ -759,7 +759,13 @@
 {/if}
 
 {#if loading}<section class="rounded-2xl border border-line bg-white p-10 text-center text-sm text-muted">Memuat data setoran…</section>
-{:else if !groupId}<section class="rounded-2xl border border-line bg-white p-8 text-center text-sm text-muted">Pilih kelompok untuk menampilkan setoran.</section>
+{:else if !groupId}
+	<section class="rounded-2xl border border-line bg-white">
+		<div class="setoran-empty">
+			<strong>Pilih kelompok untuk menampilkan setoran.</strong>
+			<p>Kolom kelompok menampilkan seluruh santri satu kelompok. Pilih kelompok terlebih dahulu untuk mulai mengisi setoran harian.</p>
+		</div>
+	</section>
 {:else if incompleteStudents.length}
 	<section class="data-awal">
 		<header class="data-awal-head">
@@ -1483,4 +1489,8 @@
 		background: #f59e0b !important;
 		color: #fff !important;
 	}
+
+	.setoran-empty { padding: 40px 20px; text-align: center; }
+	.setoran-empty strong { display: block; color: var(--color-ink); font-size: 15px; }
+	.setoran-empty p { max-width: 520px; margin: 6px auto 0; color: var(--color-muted); font-size: 12px; line-height: 1.55; }
 </style>
