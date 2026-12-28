@@ -1511,13 +1511,3 @@ operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
   });
 }));
 
-operasionalRouter.get('/pantau/roling', asyncHandler((req, res) => {
-  const bulan = req.query.bulan || new Date().toISOString().slice(0, 7);
-  const dari = `${bulan}-01`, sampai = `${bulan}-31`;
-  return sukses(res, (all(
-    `SELECT s.nis, s.nama, s.kelas, k.nama AS nama_kelompok, k.kode AS kode_kelompok, o.nama AS nama_mursyid,
-            (SELECT COUNT(*) FROM roling r WHERE r.nis = s.nis AND r.tanggal BETWEEN ? AND ?) AS jumlah_roling
-       FROM santri s LEFT JOIN kelompok k ON k.id = s.kelompok_id LEFT JOIN orang o ON o.id = k.mursyid_id
-      WHERE s.status = 'Aktif' AND s.terhapus = 0 ORDER BY s.nis`, [dari, sampai]
-  )).filter((s) => s.jumlah_roling === 0));
-}));

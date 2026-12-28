@@ -10,17 +10,11 @@
 	import { BARIS_PER_HALAMAN, paginasiTinggi } from '#lib/actions/paginasi.js';
 	let { user }: { user: { peran: string[] } } = $props();
 	let date = $state(hariIni());
-	let month = $state(hariIni().slice(0, 7));
 	let data = $state<any>({ kelompok: [], lengkap: [] });
-	let rollingRows = $state<any[]>([]);
 	let cariInput = $state('');
-	let cariRolling = $state('');
 	let halamanInput = $state(1);
-	let halamanRolling = $state(1);
 	let ukuranInput = $state(BARIS_PER_HALAMAN);
-	let ukuranRolling = $state(BARIS_PER_HALAMAN);
 	let loadingInput = $state(true);
-	let loadingRolling = $state(true);
 	let error = $state('');
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 
@@ -40,24 +34,13 @@
 	const inputHalaman = $derived(inputTampil.slice((halamanInput - 1) * ukuranInput, halamanInput * ukuranInput));
 	const inputJumlahHalaman = $derived(Math.max(1, Math.ceil(inputTampil.length / ukuranInput)));
 
-	const barisRolling = $derived([...rollingRows].sort((a: any, b: any) => angkaKelompok(a) - angkaKelompok(b)
-		|| String(a.nama || '').localeCompare(String(b.nama || ''), 'id')));
-
-	const rollingTampil = $derived(barisRolling.filter((item: any) => `${item.nis ?? ''} ${item.nama ?? ''} ${item.kelas ?? ''} ${item.nama_kelompok ?? ''} ${item.kode_kelompok ?? ''}`.toLowerCase().includes(cariRolling.trim().toLowerCase())));
-	const rollingHalaman = $derived(rollingTampil.slice((halamanRolling - 1) * ukuranRolling, halamanRolling * ukuranRolling));
-	const rollingJumlahHalaman = $derived(Math.max(1, Math.ceil(rollingTampil.length / ukuranRolling)));
-
 	$effect(() => {
 		if (halamanInput > inputJumlahHalaman) halamanInput = inputJumlahHalaman;
-	});
-	$effect(() => {
-		if (halamanRolling > rollingJumlahHalaman) halamanRolling = rollingJumlahHalaman;
 	});
 
 	onMount(() => {
 		void batasTahunAktif().then((batas) => { batasTanggal = batas; });
 		void muatInput();
-		void muatRolling();
 	});
 
 	async function muatInput() {
@@ -73,23 +56,11 @@
 		}
 	}
 
-	async function muatRolling() {
-		loadingRolling = true;
-		error = '';
-		try {
-			rollingRows = await api(`/operasional/pantau/roling?bulan=${encodeURIComponent(month)}`);
-			halamanRolling = 1;
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Pantauan rolling gagal dimuat.';
-		} finally {
-			loadingRolling = false;
-		}
-	}
 </script>
 
 <div class="pantau-head">
 	<h2 class="text-xl font-semibold text-white">Pantau Input</h2>
-	<p class="mt-1 text-sm text-white">Pantau kelengkapan setoran harian dan santri yang belum roling pada periode terpilih.</p>
+	<p class="mt-1 text-sm text-white">Pantau kelengkapan setoran harian pada tanggal terpilih.</p>
 </div>
 
 {#if error}<p role="alert" class="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
@@ -153,59 +124,6 @@
 				<button type="button" disabled={halamanInput <= 1} onclick={() => halamanInput--}>Sebelumnya</button>
 				<span class="pagination-active" aria-current="page">Halaman {halamanInput} / {inputJumlahHalaman}</span>
 				<button type="button" disabled={halamanInput >= inputJumlahHalaman} onclick={() => halamanInput++}>Berikutnya</button>
-			</div>
-		</div>
-	</section>
-
-	<section class="pantau-card" aria-labelledby="pantau-rolling-title">
-		<div class="pantau-card-head">
-			<div class="pantau-card-title">
-				<h3 id="pantau-rolling-title">Pantau rolling</h3>
-				<p>Santri aktif yang belum memiliki catatan rolling pada bulan terpilih.</p>
-			</div>
-			<span class="pantau-count-badge">{rollingRows.length} belum roling</span>
-		</div>
-		<div class="pantau-controls">
-			<label class="pantau-date">Bulan<DateField type="month" bind:value={month} onchange={muatRolling} /></label>
-			<SearchField bind:value={cariRolling} ariaLabel="Cari santri pantau rolling" placeholder="Cari NIS, nama, kelas, kelompok..." oninput={() => (halamanRolling = 1)} />
-		</div>
-		<div
-			class="pantau-table"
-			use:paginasiTinggi={{
-				onSize: (n: number) => { ukuranRolling = n; if (halamanRolling > rollingJumlahHalaman) halamanRolling = rollingJumlahHalaman; },
-				data: rollingTampil.length,
-				min: 4,
-				max: 6
-			}}
-		>
-			<table class="pantau-tabel pantau-rolling-table">
-				<colgroup><col /><col class="pantau-col-kelas" /><col class="pantau-col-kelompok" /><col class="pantau-col-status" /></colgroup>
-				<thead>
-					<tr><th>Santri</th><th>Kelas</th><th>Kelompok</th><th>Status</th></tr>
-				</thead>
-				<tbody>
-					{#each rollingHalaman as row}
-						<tr>
-							<td data-label="Santri">
-								<span class="pantau-nama">{row.nama}</span>
-								<small class="pantau-sub">{row.nis}</small>
-							</td>
-							<td data-label="Kelas">{row.kelas || '—'}</td>
-							<td data-label="Kelompok">{row.nama_kelompok || row.kode_kelompok || '—'}</td>
-							<td data-label="Status"><StatusBadge value="Belum roling" /></td>
-						</tr>
-					{:else}
-						<tr><td colspan="4" class="p-4">{#if loadingRolling}<SkeletonTabel baris={4} kolom={4} />{:else}<p class="pantau-empty">Semua santri sudah roling pada bulan ini.</p>{/if}</td></tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-		<div data-paginasi class="pantau-pagination">
-			<span>Menampilkan {rollingTampil.length ? (halamanRolling - 1) * ukuranRolling + 1 : 0}–{Math.min(halamanRolling * ukuranRolling, rollingTampil.length)} dari {rollingTampil.length}</span>
-			<div>
-				<button type="button" disabled={halamanRolling <= 1} onclick={() => halamanRolling--}>Sebelumnya</button>
-				<span class="pagination-active" aria-current="page">Halaman {halamanRolling} / {rollingJumlahHalaman}</span>
-				<button type="button" disabled={halamanRolling >= rollingJumlahHalaman} onclick={() => halamanRolling++}>Berikutnya</button>
 			</div>
 		</div>
 	</section>
