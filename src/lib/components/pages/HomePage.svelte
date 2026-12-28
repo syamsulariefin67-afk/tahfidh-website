@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { hitungAngka } from '#lib/actions/number-counter.js';
 	import { formatTanggal, formatTanggalSingkat } from '#lib/tanggal.js';
 	import { MENU_ITEMS, idMenuBawaan } from '#lib/menu-akses.js';
 	let { user } = $props();
@@ -147,7 +148,7 @@
 {#if cards.length}
 	<section class="stats">
 		{#each cards as item}
-			<div class="stat"><div><p>{item.label}</p><strong>{loading ? '—' : item.value}</strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
+			<div class="stat"><div><p>{item.label}</p><strong>{#if loading}—{:else}<span use:hitungAngka={item.value}>{item.value}</span>{/if}</strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
 		{/each}
 	</section>
 {/if}

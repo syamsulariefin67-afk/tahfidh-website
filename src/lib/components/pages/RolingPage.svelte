@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { hitungAngka } from '#lib/actions/number-counter.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
 	import DateField from '../ui/DateField.svelte';
@@ -571,7 +572,7 @@
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
 			<span><strong class="text-ink">{kelompokAktif?.nama || 'Kelompok'}</strong> · {kelompokAktif?.nama_muhaffidh || 'Belum ada muhaffidh'} · {selectedSession ? `Sesi ${namaSesi(selectedSession)}` : 'Sesi belum dipilih'} · {formatBulan(date)}</span>
-			<span>{#if selectedSession}<strong class="text-ink">{rollingBaruCount}</strong> dari {visible.length} santri sudah memiliki rolling baru pada sesi ini.{:else}Pilih sesi terlebih dahulu untuk mengisi rolling.{/if}</span>
+			<span>{#if selectedSession}<strong class="text-ink" use:hitungAngka={rollingBaruCount}>{rollingBaruCount}</strong> dari <span use:hitungAngka={visible.length}>{visible.length}</span> santri sudah memiliki rolling baru pada sesi ini.{:else}Pilih sesi terlebih dahulu untuk mengisi rolling.{/if}</span>
 		</div>
 
 		<div class="roling-cards" aria-label="Daftar santri rolling">

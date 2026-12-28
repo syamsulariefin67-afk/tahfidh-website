@@ -7,6 +7,7 @@
 	import DateField from '../ui/DateField.svelte';
 	import SearchField from '../ui/SearchField.svelte';
 	import { formatBulan, formatTanggalSingkat, hariIni, hariIniJakarta, pekanBmtk, daftarPekanBmtk, tambahHari } from '#lib/tanggal.js';
+	import { hitungAngka } from '#lib/actions/number-counter.js';
 	let { module, user } = $props();
 	const today = hariIni();
 	const BARIS_REKAP = 6;
@@ -546,19 +547,19 @@
 	{#if rekap}
 		<section class="rekap-summary" aria-label="Ringkasan rekap BMTK">
 			{#if rekapMode === 'mingguan'}
-				<div class="rekap-stat"><p>Total santri</p><strong>{rekap.ringkasan.total_santri}</strong></div>
-				<div class="rekap-stat"><p>Dinilai</p><strong>{rekap.ringkasan.dinilai}</strong></div>
-				<div class="rekap-stat"><p>Tercapai</p><strong class="is-ok">{rekap.ringkasan.tercapai}</strong></div>
-				<div class="rekap-stat"><p>Belum tercapai</p><strong class="is-warn">{rekap.ringkasan.tidak_tercapai}</strong></div>
-				<div class="rekap-stat"><p>Total ziyadah</p><strong>{rekap.ringkasan.total_ziyadah}</strong></div>
-				<div class="rekap-stat"><p>Muhaffidh ≥3</p><strong class="is-warn">{rekap.ringkasan.muhaffidh_bermasalah}</strong></div>
+				<div class="rekap-stat"><p>Total santri</p><strong use:hitungAngka={rekap.ringkasan.total_santri}>{rekap.ringkasan.total_santri}</strong></div>
+				<div class="rekap-stat"><p>Dinilai</p><strong use:hitungAngka={rekap.ringkasan.dinilai}>{rekap.ringkasan.dinilai}</strong></div>
+				<div class="rekap-stat"><p>Tercapai</p><strong class="is-ok" use:hitungAngka={rekap.ringkasan.tercapai}>{rekap.ringkasan.tercapai}</strong></div>
+				<div class="rekap-stat"><p>Belum tercapai</p><strong class="is-warn" use:hitungAngka={rekap.ringkasan.tidak_tercapai}>{rekap.ringkasan.tidak_tercapai}</strong></div>
+				<div class="rekap-stat"><p>Total ziyadah</p><strong use:hitungAngka={rekap.ringkasan.total_ziyadah}>{rekap.ringkasan.total_ziyadah}</strong></div>
+				<div class="rekap-stat"><p>Muhaffidh ≥3</p><strong class="is-warn" use:hitungAngka={rekap.ringkasan.muhaffidh_bermasalah}>{rekap.ringkasan.muhaffidh_bermasalah}</strong></div>
 			{:else}
-				<div class="rekap-stat"><p>Total santri</p><strong>{rekap.ringkasan.total_santri}</strong></div>
-				<div class="rekap-stat"><p>Total ziyadah</p><strong>{rekap.ringkasan.total_ziyadah}</strong></div>
-				<div class="rekap-stat"><p>Total alpa</p><strong class="is-warn">{rekap.ringkasan.total_alpa}</strong></div>
-				<div class="rekap-stat"><p>Total izin</p><strong>{rekap.ringkasan.total_izin}</strong></div>
-				<div class="rekap-stat"><p>Total sakit</p><strong>{rekap.ringkasan.total_sakit}</strong></div>
-				<div class="rekap-stat"><p>Santri alpa</p><strong>{rekap.ringkasan.santri_alpa}</strong></div>
+				<div class="rekap-stat"><p>Total santri</p><strong use:hitungAngka={rekap.ringkasan.total_santri}>{rekap.ringkasan.total_santri}</strong></div>
+				<div class="rekap-stat"><p>Total ziyadah</p><strong use:hitungAngka={rekap.ringkasan.total_ziyadah}>{rekap.ringkasan.total_ziyadah}</strong></div>
+				<div class="rekap-stat"><p>Total alpa</p><strong class="is-warn" use:hitungAngka={rekap.ringkasan.total_alpa}>{rekap.ringkasan.total_alpa}</strong></div>
+				<div class="rekap-stat"><p>Total izin</p><strong use:hitungAngka={rekap.ringkasan.total_izin}>{rekap.ringkasan.total_izin}</strong></div>
+				<div class="rekap-stat"><p>Total sakit</p><strong use:hitungAngka={rekap.ringkasan.total_sakit}>{rekap.ringkasan.total_sakit}</strong></div>
+				<div class="rekap-stat"><p>Santri alpa</p><strong use:hitungAngka={rekap.ringkasan.santri_alpa}>{rekap.ringkasan.santri_alpa}</strong></div>
 			{/if}
 		</section>
 	{/if}

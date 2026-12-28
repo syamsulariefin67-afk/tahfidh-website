@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { hitungAngka } from '#lib/actions/number-counter.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
@@ -101,8 +102,8 @@
 				<p>Kelompok yang belum dan sudah melengkapi setoran pada tanggal terpilih.</p>
 			</div>
 			<div class="pantau-counts">
-				<span class="is-warn"><strong>{data.kelompok?.length || 0}</strong> belum</span>
-				<span class="is-ok"><strong>{data.lengkap?.length || 0}</strong> lengkap</span>
+				<span class="is-warn"><strong use:hitungAngka={data.kelompok?.length || 0}>{data.kelompok?.length || 0}</strong> belum</span>
+				<span class="is-ok"><strong use:hitungAngka={data.lengkap?.length || 0}>{data.lengkap?.length || 0}</strong> lengkap</span>
 			</div>
 		</div>
 		<div class="pantau-controls">
@@ -162,7 +163,7 @@
 				<h3 id="pantau-rolling-title">Pantau rolling</h3>
 				<p>Santri aktif yang belum memiliki catatan rolling pada bulan terpilih.</p>
 			</div>
-			<span class="pantau-count-badge">{rollingRows.length} belum roling</span>
+			<span class="pantau-count-badge"><span use:hitungAngka={rollingRows.length}>{rollingRows.length}</span> belum roling</span>
 		</div>
 		<div class="pantau-controls">
 			<label class="pantau-date">Bulan<DateField type="month" bind:value={month} onchange={muatRolling} /></label>

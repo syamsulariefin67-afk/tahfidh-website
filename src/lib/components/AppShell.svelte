@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { page } from '$app/state';
+	import { page, navigating } from '$app/state';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { fly } from 'svelte/transition';
 	import { api } from '#lib/api.js';
 	import { MENU_GROUPS, PERAN_LABEL, idMenuBawaan } from '#lib/menu-akses.js';
 
@@ -16,6 +17,8 @@
 	let drawerLayout = $state(false);
 	let openGroups = $state<string[]>(['Utama']);
 	let previousPath = $state('');
+	let gerakDikurangi = $state(false);
+	const sedangNavigasi = $derived(Boolean(navigating.to));
 
 	// Daftar menu bawaan bila halaman tidak mengirim menu_akses (mis. pratinjau).
 	const menuAkses = $derived(new Set(user.menu_akses ?? idMenuBawaan(user.peran)));
@@ -54,7 +57,14 @@
 		};
 		updateLayout();
 		media.addEventListener('change', updateLayout);
-		return () => media.removeEventListener('change', updateLayout);
+		const mediaGerak = window.matchMedia('(prefers-reduced-motion: reduce)');
+		const updateGerak = () => { gerakDikurangi = mediaGerak.matches; };
+		updateGerak();
+		mediaGerak.addEventListener('change', updateGerak);
+		return () => {
+			media.removeEventListener('change', updateLayout);
+			mediaGerak.removeEventListener('change', updateGerak);
+		};
 	});
 
 	function applyTheme(value: 'terang' | 'gelap') {
@@ -188,11 +198,18 @@
 		</aside>
 
 		<div class="utama">
+			{#if sedangNavigasi}<div class="nav-progress" role="progressbar" aria-label="Memuat halaman"><span></span></div>{/if}
 			{#if errorMessage}<p role="alert" class="mx-4 mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 lg:mx-5">{errorMessage}</p>{/if}
 			<main class="konten">
-				<div class="halaman" data-halaman={page.url.pathname.split('/').pop()}>
-					{@render children()}
-				</div>
+				{#key page.url.pathname}
+					<div
+						class="halaman"
+						data-halaman={page.url.pathname.split('/').pop()}
+						in:fly={{ y: gerakDikurangi ? 0 : 8, opacity: 0, duration: gerakDikurangi ? 0 : 200 }}
+					>
+						{@render children()}
+					</div>
+				{/key}
 			</main>
 		</div>
 	</div>
@@ -269,6 +286,12 @@
 	.account-menu > button,.account-menu > a { display:flex; align-items:center; gap:9px; width:100%; padding:9px; border:0; border-radius:0; background:transparent; color:var(--color-ink); text-align:left; text-decoration:none; font-size:11.5px; cursor:pointer; }
 	.account-menu > button:hover,.account-menu > a:hover { background:var(--color-cream); }
 	.account-menu > .logout-item { color:#c24459; }
+	.nav-progress { position:fixed; top:0; left:0; right:0; height:3px; z-index:200; overflow:hidden; pointer-events:none; }
+	.nav-progress span { display:block; width:38%; height:100%; border-radius:0 999px 999px 0; background:linear-gradient(90deg, color-mix(in srgb, var(--color-leaf) 70%, white), var(--color-leaf)); animation:nav-progress-move 1s ease-in-out infinite; }
+	@keyframes nav-progress-move { from { transform:translateX(-110%); } to { transform:translateX(290%); } }
+	@media (prefers-reduced-motion: reduce) {
+		.nav-progress span { width:100%; animation:none; opacity:.65; }
+	}
 	.workspace { position:relative; z-index:1; display:flex; flex:1; min-height:0; overflow:hidden; }
 	.workspace-overlay { display:none; }
 	.sidebar { width:var(--ds-sidebar-width, 228px); flex:0 0 var(--ds-sidebar-width, 228px); display:flex; flex-direction:column; height:100%; overflow-x:hidden; overflow-y:auto; padding:8px 12px 14px; background:var(--color-paper); border-right:1px solid var(--color-line); color:var(--color-ink); z-index:50; transition:width .2s ease,flex-basis .2s ease,padding .2s ease,border .2s ease; }

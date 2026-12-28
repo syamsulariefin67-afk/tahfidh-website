@@ -8,6 +8,7 @@
 	import SearchField from '../ui/SearchField.svelte';
 	import { formatTanggalSingkat, hariIniJakarta, tambahHari } from '#lib/tanggal.js';
 	import { labelSesiAlihan, statusWaktuAlihan } from '#lib/alihan.js';
+	import { hitungAngka } from '#lib/actions/number-counter.js';
 
 	let { user }: { user: { peran: string[] } } = $props();
 	let groups = $state<any[]>([]);
@@ -298,7 +299,7 @@
 		</div>
 
 		<div class="alihan-kelola-foot">
-			<span>{displayed.length} kelompok</span>
+			<span><span use:hitungAngka={displayed.length}>{displayed.length}</span> kelompok</span>
 		</div>
 	</section>
 
@@ -314,7 +315,7 @@
 					{/if}
 				</p>
 			</div>
-			<span class="alihan-count">{active.length} alihan</span>
+			<span class="alihan-count"><span use:hitungAngka={active.length}>{active.length}</span> alihan</span>
 		</div>
 
 		<div class="alihan-pantau-tools">
