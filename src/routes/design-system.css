@@ -68,6 +68,49 @@
 	--ds-field-disabled-border: #d5ddd8;
 }
 
+/* Scroll halus pada halaman dan semua panel gulir utama; tanpa animasi JS/inertia. */
+html {
+	scroll-behavior: smooth;
+}
+
+.halaman,
+.sidebar,
+.dialog-panel,
+.modal,
+.master-table-scroll,
+.table-scroll,
+.pantau-table,
+.alihan-table-wrap,
+.alihan-list,
+.rekap-table-scroll,
+.roling-table-scroll,
+.koreksi-table,
+.log-isi,
+.data-awal-list {
+	scroll-behavior: smooth;
+	-webkit-overflow-scrolling: touch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html,
+	.halaman,
+	.sidebar,
+	.dialog-panel,
+	.modal,
+	.master-table-scroll,
+	.table-scroll,
+	.pantau-table,
+	.alihan-table-wrap,
+	.alihan-list,
+	.rekap-table-scroll,
+	.roling-table-scroll,
+	.koreksi-table,
+	.log-isi,
+	.data-awal-list {
+		scroll-behavior: auto !important;
+	}
+}
+
 @media (max-width: 1023px) {
 	:root {
 		--ds-page-gutter: var(--ds-page-gutter-tablet);
