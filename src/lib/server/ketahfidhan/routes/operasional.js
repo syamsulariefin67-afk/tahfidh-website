@@ -238,6 +238,20 @@ function santriBelumDataAwal(kelompokId) {
 }
 
 // ---------- Setoran harian ----------
+/** Daftar sesi aktif pada satu tanggal; dipakai sebelum kelompok dipilih. */
+operasionalRouter.get('/sesi-aktif', asyncHandler((req, res) => {
+  const tanggal = String(req.query.tanggal || hariIniJakarta()).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return gagal(res, 400, 'Format tanggal tidak valid.');
+  const jadwal = jadwalRolling(tanggal);
+  const sesiAktif = jadwal.efektif ? jadwal.sesi : [];
+  return sukses(res, {
+    tanggal,
+    kalender: { ...jadwal, tanggal },
+    sesi_aktif: sesiAktif,
+    config: getSesiConfig()
+  });
+}));
+
 operasionalRouter.get('/setoran', asyncHandler((req, res) => {
   const { tanggal, kelompok } = req.query;
   if (!tanggal) return gagal(res, 400, 'Tanggal wajib diisi.');

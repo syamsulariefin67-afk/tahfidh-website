@@ -57,6 +57,7 @@
 	let kalender = $state<any>(null);
 	let sesiAktif = $state<string[]>([]);
 	let selectedSession = $state('');
+	let kelompokTerakhir = $state('');
 	let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 	let catatanLainEl = $state<HTMLTextAreaElement | null>(null);
 
@@ -170,7 +171,7 @@
 			const [hasilGrup, hasilPermintaan] = await Promise.all([
 				api('/master/kelompok'),
 				api('/operasional/permintaan-edit-roling?notifikasi=1').catch(() => []),
-				muatData()
+				muatSesi(date)
 			]);
 			groups = hasilGrup;
 			editRequests = hasilPermintaan;
@@ -181,22 +182,42 @@
 		}
 	}
 
-	async function muatData() {
-		if (!date) { students = []; kalender = null; sesiAktif = []; selectedSession = ''; return; }
+	/** Ambil kalender/sesi aktif dulu; data santri belum dimuat sebelum sesi dipilih. */
+	async function muatSesi(tanggal = date) {
+		if (!tanggal) { kalender = null; sesiAktif = []; selectedSession = ''; students = []; return; }
 		const seq = ++muatSeq;
 		loading = true;
 		error = '';
 		try {
-			const kueri = new URLSearchParams({ tanggal: date });
-			if (selectedSession) kueri.set('sesi', selectedSession);
+			const result = await api(`/operasional/sesi-aktif?tanggal=${encodeURIComponent(tanggal)}`);
+			if (seq !== muatSeq) return;
+			kalender = result.kalender || null;
+			sesiAktif = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
+			students = [];
+			if (!sesiAktif.includes(selectedSession)) selectedSession = '';
+		} catch (e) {
+			if (seq !== muatSeq) return;
+			kalender = null;
+			sesiAktif = [];
+			error = e instanceof Error ? e.message : 'Sesi rolling belum dapat dimuat.';
+		} finally {
+			if (seq === muatSeq) loading = false;
+		}
+	}
+
+	async function muatData() {
+		if (!date || !selectedSession) { students = []; return; }
+		const seq = ++muatSeq;
+		loading = true;
+		error = '';
+		try {
+			const kueri = new URLSearchParams({ tanggal: date, sesi: selectedSession });
 			const result = await api(`/operasional/roling/santri?${kueri}`);
 			if (seq !== muatSeq) return;
 			students = Array.isArray(result.santri) ? result.santri : [];
-			kalender = result.kalender || null;
-			sesiAktif = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
-			// Sesi dipilih sendiri oleh pengguna; kosongkan bila sesi lama tidak
-			// tersedia pada tanggal yang baru dimuat.
-			if (!sesiAktif.includes(selectedSession)) selectedSession = '';
+			kalender = result.kalender || kalender;
+			sesiAktif = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : sesiAktif;
+			if (!sesiAktif.includes(selectedSession)) { selectedSession = ''; students = []; }
 		} catch (e) {
 			if (seq !== muatSeq) return;
 			error = e instanceof Error ? e.message : 'Data rolling belum dapat dimuat.';
@@ -217,7 +238,47 @@
 		detail = null;
 		page = 1;
 		highlightNis = '';
-		await Promise.all([muatData(), muatPermintaan()]);
+		query = '';
+		searchOpen = false;
+		selectedSession = '';
+		students = [];
+		kelompokTerakhir = groupId;
+		await Promise.all([muatSesi(date), muatPermintaan()]);
+	}
+
+	async function ubahSesi() {
+		detail = null;
+		page = 1;
+		highlightNis = '';
+		query = '';
+		searchOpen = false;
+		error = '';
+		if (!selectedSession) { students = []; return; }
+		// Mursyid dengan satu kelompok langsung memakai kelompoknya setelah sesi dipilih.
+		if (!pengelola && !groupId) {
+			const milik = groups.filter((group) => String(group.mursyid_id || '') === String(user.orang_id || '') && Number(group.aktif ?? 1) !== 0);
+			if (milik.length === 1) {
+				groupId = String(milik[0].id);
+				kelompokTerakhir = groupId;
+			}
+		}
+		await muatData();
+	}
+
+	function ubahKelompok() {
+		page = 1;
+		highlightNis = '';
+		query = '';
+		searchOpen = false;
+		if (!selectedSession) return;
+		// Mengganti kelompok mengosongkan sesi; sesi wajib dipilih ulang.
+		if (kelompokTerakhir && String(kelompokTerakhir) !== String(groupId)) {
+			selectedSession = '';
+			students = [];
+			kelompokTerakhir = groupId;
+			return;
+		}
+		kelompokTerakhir = groupId;
 	}
 
 	function sorotSementara(nis: string) {
@@ -228,6 +289,7 @@
 
 	async function pilihSantri(student: any) {
 		groupId = String(student.kelompok_id || '');
+		kelompokTerakhir = groupId;
 		query = '';
 		searchOpen = false;
 		sorotSementara(String(student.nis || ''));
@@ -366,10 +428,16 @@
 		error = '';
 		try {
 			await api(`/operasional/permintaan-edit-roling/${row.id}/buka`, { method: 'POST', body: {} });
-			groupId = String(row.kelompok_id || '');
 			date = String(row.tanggal || date);
+			await muatSesi(date);
+			groupId = String(row.kelompok_id || '');
+			kelompokTerakhir = groupId;
+			selectedSession = row.sesi && sesiAktif.includes(String(row.sesi)) ? String(row.sesi) : '';
 			page = 1;
-			await Promise.all([muatData(), muatPermintaan()]);
+			query = '';
+			searchOpen = false;
+			if (selectedSession) await muatData();
+			await muatPermintaan();
 			notice = 'Mode edit rolling dibuka. Akses edit berlaku satu jam sejak tombol Edit ditekan.';
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Mode edit rolling belum dapat dibuka.';
@@ -458,7 +526,7 @@
 
 <div class="mb-5">
 	<h2 class="text-xl font-semibold text-white">Roling Mursyid</h2>
-	<p class="mt-1 text-sm text-white">Pilih tanggal, kelompok, sesi, atau cari santri. Target rolling harus berada di halaman 5, 10, 15, atau 20, melewati rolling terakhir yang lulus, dan tidak melebihi hafalan santri saat ini.</p>
+	<p class="mt-1 text-sm text-white">Pilih tanggal dan sesi terlebih dahulu, lalu pilih kelompok atau cari santri. Target rolling harus berada di halaman 5, 10, 15, atau 20, melewati rolling terakhir yang lulus, dan tidak melebihi hafalan santri saat ini.</p>
 </div>
 
 {#if error}<div role="alert" class="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>{/if}
@@ -484,46 +552,48 @@
 	</div>
 {/if}
 
-<section class="roling-controls mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
+<section class={`roling-controls mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2 ${selectedSession ? 'lg:grid-cols-4' : 'lg:grid-cols-2'}`}>
 	<label class="text-sm font-medium">Tanggal roling
 		<DateField bind:value={date} min={batasTanggal?.min} max={pengelola ? batasTanggal?.max : today} onchange={ubahTanggal} />
 	</label>
-	<label class="text-sm font-medium">Kelompok tasmi'
-		<div class="mt-1.5">
-			<GroupPicker bind:value={groupId} groups={groups} onchange={() => { page = 1; highlightNis = ''; }} />
-		</div>
-	</label>
 	<label class="text-sm font-medium">Sesi
-		<select bind:value={selectedSession} onchange={async () => { page = 1; await muatData(); }} disabled={!availableSessions.length} class="field mt-1.5" class:is-placeholder={!selectedSession}>
-			<option value="">{placeholderSesi}</option>
+		<select bind:value={selectedSession} onchange={ubahSesi} disabled={!availableSessions.length} class="field mt-1.5" class:is-placeholder={!selectedSession}>
+			<option value="" disabled={availableSessions.length > 0}>{placeholderSesi}</option>
 			{#each availableSessions as s}<option value={s.id}>{s.nama}</option>{/each}
 		</select>
 	</label>
-	<div class="roling-search-field text-sm font-medium">
-		<label for="roling-cari">Cari santri</label>
-		<input
-			id="roling-cari"
-			aria-label="Santri semua kelompok"
-			bind:value={query}
-			onfocus={() => (searchOpen = true)}
-			oninput={() => { searchOpen = true; highlightNis = ''; }}
-			placeholder="Nama, NIS, kelompok, atau muhaffidh..."
-			autocomplete="off"
-			class="field roling-search-input"
-		/>
-		{#if searchOpen && query.trim()}
-			<div class="roling-search-results" role="listbox" aria-label="Hasil pencarian santri">
-				{#each searchResults as student}
-					<button type="button" role="option" aria-selected={highlightNis === student.nis} class="roling-search-item" onclick={() => pilihSantri(student)}>
-						<span class="roling-search-name">{student.nama}</span>
-						<span class="roling-search-meta">{student.kelas || '—'} · {student.nama_kelompok || 'Tanpa kelompok'}</span>
-					</button>
-				{:else}
-					<p class="roling-search-empty">Santri tidak ditemukan. Coba nama, NIS, atau kelompok lain.</p>
-				{/each}
+	{#if selectedSession}
+		<label class="text-sm font-medium">Kelompok tasmi'
+			<div class="mt-1.5">
+				<GroupPicker bind:value={groupId} groups={groups} onchange={ubahKelompok} />
 			</div>
-		{/if}
-	</div>
+		</label>
+		<div class="roling-search-field text-sm font-medium">
+			<label for="roling-cari">Cari santri</label>
+			<input
+				id="roling-cari"
+				aria-label="Santri semua kelompok"
+				bind:value={query}
+				onfocus={() => (searchOpen = true)}
+				oninput={() => { searchOpen = true; highlightNis = ''; }}
+				placeholder="Nama, NIS, kelompok, atau muhaffidh..."
+				autocomplete="off"
+				class="field roling-search-input"
+			/>
+			{#if searchOpen && query.trim()}
+				<div class="roling-search-results" role="listbox" aria-label="Hasil pencarian santri">
+					{#each searchResults as student}
+						<button type="button" role="option" aria-selected={highlightNis === student.nis} class="roling-search-item" onclick={() => pilihSantri(student)}>
+							<span class="roling-search-name">{student.nama}</span>
+							<span class="roling-search-meta">{student.kelas || '—'} · {student.nama_kelompok || 'Tanpa kelompok'}</span>
+						</button>
+					{:else}
+						<p class="roling-search-empty">Santri tidak ditemukan. Coba nama, NIS, atau kelompok lain.</p>
+					{/each}
+				</div>
+			{/if}
+		</div>
+	{/if}
 </section>
 
 {#if kalender && !tanggalAktif}
@@ -560,15 +630,20 @@
 {/if}
 
 <section class="roling-table-card overflow-hidden rounded-none border border-line bg-white">
-	{#if !groupId}
-		<div class="roling-empty">
-			<strong>Pilih kelompok atau cari santri.</strong>
-			<p>Kolom kelompok menampilkan seluruh santri satu kelompok. Kolom pencarian mencari ke semua santri; klik hasil untuk membuka kelompok santri tersebut.</p>
-		</div>
-	{:else if !tanggalAktif}
+	{#if !tanggalAktif}
 		<div class="roling-empty">
 			<strong>Tidak ada sesi Tasmi' pada {formatTanggal(date)}.</strong>
 			<p>{kalender?.keterangan ? `Tanggal ini ditandai ${kalender.keterangan}. ` : ''}Rolling hanya dapat diakses pada tanggal yang memiliki sesi pada kalender, sama seperti Setoran Harian.</p>
+		</div>
+	{:else if !selectedSession}
+		<div class="roling-empty">
+			<strong>Pilih sesi untuk menampilkan data rolling.</strong>
+			<p>Pilih sesi terlebih dahulu. Setelah itu kolom kelompok dan pencarian santri muncul, lalu tabel data dapat ditampilkan.</p>
+		</div>
+	{:else if !groupId}
+		<div class="roling-empty">
+			<strong>Pilih kelompok atau cari santri.</strong>
+			<p>Kolom kelompok menampilkan seluruh santri satu kelompok. Kolom pencarian mencari ke semua santri; klik hasil untuk membuka kelompok santri tersebut.</p>
 		</div>
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">

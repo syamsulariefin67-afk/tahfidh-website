@@ -47,6 +47,8 @@
 	let date = $state(today);
 	let sessionConfig = $state<any>(null);
 	let availableIds = $state<string[]>([]);
+	let sesiTermuat = $state(false);
+	let kelompokTerakhir = $state('');
 	let selectedSession = $state('');
 	let initialValues = $state<Record<string, any>>({});
 	let saving = $state('');
@@ -174,18 +176,20 @@
 		try { await api(`/operasional/permintaan-edit/${row.id}/buka`, { method: 'POST', body: {} }); }
 		catch { /* Tetap lanjut membuka halaman edit. */ }
 		await muatPermintaanEdit();
-		if (row.kelompok_id) groupId = String(row.kelompok_id);
 		date = String(row.tanggal);
-		// Buka sesi yang dipilih saat pengajuan; bila tidak tersimpan, muatSetoran
-		// akan memilih sesi aktif pertama.
-		selectedSession = row.sesi || '';
-		await muatSetoran();
-		await tick();
-		gulirKeDaftarSetoran();
-		flashSetoran = false;
-		await tick();
-		flashSetoran = true;
-		noticeTimers.push(setTimeout(() => { flashSetoran = false; }, 1800));
+		await muatSesi(date);
+		if (row.kelompok_id) groupId = String(row.kelompok_id);
+		kelompokTerakhir = groupId;
+		selectedSession = row.sesi && availableIds.includes(String(row.sesi)) ? String(row.sesi) : '';
+		if (selectedSession && groupId) {
+			await muatSetoran();
+			await tick();
+			gulirKeDaftarSetoran();
+			flashSetoran = false;
+			await tick();
+			flashSetoran = true;
+			noticeTimers.push(setTimeout(() => { flashSetoran = false; }, 1800));
+		}
 	}
 
 	/** Batas waktu akses edit: satu jam sejak tombol Edit ditekan. */
@@ -241,26 +245,87 @@
 		try {
 			void batasTahunAktif().then((batas) => { batasTanggal = batas; });
 			[groups, transfers] = await Promise.all([api('/master/kelompok'), api('/master/alihan').catch(() => [])]);
-			await muatPermintaanEdit();
-			if (ownGroupOnly) {
-				const milikSendiri = groups.find((group) => String(group.muhaffidh_id) === String(user.orang_id) && Number(group.aktif) !== 0);
-				groupId = String(milikSendiri?.id || accessibleGroups[0]?.id || '');
-			}
-			if (groupId) await muatSetoran();
+			await Promise.all([muatPermintaanEdit(), muatSesi(date)]);
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Kelompok belum dapat dimuat.'; }
 		finally { loading = false; }
 	}
 
+	/** Sesi aktif diambil per tanggal, sebelum kelompok dipilih. */
+	async function muatSesi(tanggal = date) {
+		errorMessage = '';
+		try {
+			const result = await api(`/operasional/sesi-aktif?tanggal=${encodeURIComponent(tanggal)}`);
+			if (tanggal !== date) return;
+			sessionConfig = result.config || sessionConfig;
+			availableIds = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
+			if (selectedSession && !availableIds.includes(selectedSession)) selectedSession = '';
+		} catch (error) {
+			availableIds = [];
+			errorMessage = error instanceof Error ? error.message : 'Sesi aktif belum dapat dimuat.';
+		} finally {
+			if (tanggal === date) sesiTermuat = true;
+		}
+	}
+
+	async function ubahTanggal() {
+		selectedSession = '';
+		rows = [];
+		inputStudent = null;
+		page = 1;
+		sesiTermuat = false;
+		await muatSesi(date);
+	}
+
+	async function ubahSesi() {
+		page = 1;
+		inputStudent = null;
+		errorMessage = '';
+		if (!selectedSession) { rows = []; return; }
+		if (ownGroupOnly && !groupId) {
+			const milikSendiri = groups.find((group) => String(group.muhaffidh_id) === String(user.orang_id) && Number(group.aktif) !== 0);
+			groupId = String(milikSendiri?.id || accessibleGroups[0]?.id || '');
+		}
+		if (groupId) {
+			kelompokTerakhir = groupId;
+			await muatSetoran();
+		} else {
+			rows = [];
+		}
+	}
+
+	async function ubahKelompok() {
+		page = 1;
+		inputStudent = null;
+		if (!selectedSession) return;
+		// Mengganti kelompok setelah tabel dimuat mengosongkan sesi agar dipilih ulang.
+		if (kelompokTerakhir && String(kelompokTerakhir) !== String(groupId)) {
+			selectedSession = '';
+			rows = [];
+			kelompokTerakhir = groupId;
+			return;
+		}
+		kelompokTerakhir = groupId;
+		if (groupId) await muatSetoran();
+	}
+
 	async function muatSetoran() {
-		if (!date || !groupId) { rows = []; availableIds = []; selectedSession = ''; return; }
+		if (!date || !groupId || !selectedSession) { rows = []; return; }
 		if (ownGroupOnly && !accessibleGroups.some((group) => String(group.id) === String(groupId))) {
 			groupId = String(accessibleGroups[0]?.id || '');
-			if (!groupId) { rows = []; availableIds = []; selectedSession = ''; return; }
+			if (!groupId) { rows = []; return; }
 		}
 		loading = true; errorMessage = '';
 		inputStudent = null;
 		try {
 			const result = await api(`/operasional/setoran?tanggal=${encodeURIComponent(date)}&kelompok=${encodeURIComponent(groupId)}`);
+			sessionConfig = result.config || sessionConfig;
+			const hasilSesi = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : availableIds;
+			availableIds = hasilSesi;
+			if (!hasilSesi.includes(selectedSession)) {
+				selectedSession = '';
+				rows = [];
+				return;
+			}
 			rows = (result.santri || []).map((row: any) => {
 				const next = { ...row };
 				const khotimin = String(next.program_kelompok || '').toLowerCase() === 'khotimin' || String(next.jenis_kelompok || '').toLowerCase() === 'khotimin';
@@ -288,9 +353,7 @@
 				};
 			}
 			initialValues = nilaiAwal;
-			page = 1; sessionConfig = result.config;
-			availableIds = Array.isArray(result.sesi_aktif) ? result.sesi_aktif : [];
-			if (!availableIds.includes(selectedSession)) selectedSession = availableIds[0] || '';
+			page = 1;
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Data setoran belum dapat dimuat.'; }
 		finally { loading = false; }
 	}
@@ -541,27 +604,30 @@
 
 <section class="mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2 lg:grid-cols-3">
 	<label class="text-sm font-medium">Tanggal
-		<DateField bind:value={date} min={batasTanggal?.min} max={ownGroupOnly ? today : batasTanggal?.max} onchange={muatSetoran} />
+		<DateField bind:value={date} min={batasTanggal?.min} max={ownGroupOnly ? today : batasTanggal?.max} onchange={ubahTanggal} />
 	</label>
-	<label class="text-sm font-medium">Kelompok
-		{#if ownGroupOnly}
-			{#if accessibleGroups.length > 1}
-				<div class="mt-1.5"><GroupPicker bind:value={groupId} groups={accessibleGroups} onchange={muatSetoran} /></div>
+	{#if selectedSession}
+		<label class="text-sm font-medium">Kelompok
+			{#if ownGroupOnly}
+				{#if accessibleGroups.length > 1}
+					<div class="mt-1.5"><GroupPicker bind:value={groupId} groups={accessibleGroups} onchange={ubahKelompok} /></div>
+				{:else}
+					<span
+						class="setoran-group-static mt-1.5"
+						title={kelompokAktif ? `${kelompokAktif.nama || kelompokAktif.kode || '—'} - ${kelompokAktif.nama_muhaffidh || 'Belum ada muhaffidh'}` : 'Kelompok Anda belum ditemukan'}
+					>{#if kelompokAktif}{kelompokAktif.nama || kelompokAktif.kode || '—'} - {kelompokAktif.nama_muhaffidh || 'Belum ada muhaffidh'}{:else}Kelompok Anda belum ditemukan{/if}</span>
+				{/if}
 			{:else}
-				<span
-					class="setoran-group-static mt-1.5"
-					title={kelompokAktif ? `${kelompokAktif.nama || kelompokAktif.kode || '—'} - ${kelompokAktif.nama_muhaffidh || 'Belum ada muhaffidh'}` : 'Kelompok Anda belum ditemukan'}
-				>{#if kelompokAktif}{kelompokAktif.nama || kelompokAktif.kode || '—'} - {kelompokAktif.nama_muhaffidh || 'Belum ada muhaffidh'}{:else}Kelompok Anda belum ditemukan{/if}</span>
+				<div class="mt-1.5"><GroupPicker bind:value={groupId} groups={groups} onchange={ubahKelompok} /></div>
 			{/if}
-		{:else}
-			<div class="mt-1.5"><GroupPicker bind:value={groupId} groups={groups} onchange={muatSetoran} /></div>
-		{/if}
-	</label>
+		</label>
+	{/if}
 	<label class="text-sm font-medium">Sesi
-		<select bind:value={selectedSession} onchange={() => (page = 1)} disabled={!availableSessions.length} class="field mt-1.5">
+		<select bind:value={selectedSession} onchange={ubahSesi} disabled={!availableSessions.length} class="field mt-1.5" class:is-placeholder={!selectedSession}>
 			{#if !availableSessions.length}
 				<option value="">Tidak ada sesi</option>
 			{:else}
+				<option value="" disabled>Pilih sesi</option>
 				{#each availableSessions as s}<option value={s.id}>{s.nama}</option>{/each}
 			{/if}
 		</select>
@@ -759,7 +825,17 @@
 	</div>
 {/if}
 
-{#if loading}<section class="rounded-2xl border border-line bg-white p-5"><SkeletonTabel baris={6} kolom={7} /></section>
+{#if !sesiTermuat || (loading && Boolean(selectedSession))}
+	<section class="rounded-2xl border border-line bg-white p-5"><SkeletonTabel baris={6} kolom={7} /></section>
+{:else if !availableSessions.length}
+	<section class="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h3 class="font-semibold">Tidak ada sesi aktif untuk tanggal ini</h3><p class="mt-1">Periksa kalender tanggal {formatTanggal(date)} atau pengaturan sesi Tasmi'.</p></section>
+{:else if !selectedSession}
+	<section class="rounded-2xl border border-line bg-white">
+		<div class="setoran-empty">
+			<strong>Pilih sesi untuk menampilkan setoran.</strong>
+			<p>Pilih sesi terlebih dahulu. Setelah itu kolom kelompok muncul dan tabel setoran dapat ditampilkan.</p>
+		</div>
+	</section>
 {:else if !groupId}
 	<section class="rounded-2xl border border-line bg-white">
 		<div class="setoran-empty">
@@ -824,8 +900,6 @@
 			{/each}
 		</div>
 	</section>
-{:else if !availableSessions.length}
-	<section class="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h3 class="font-semibold">Tidak ada sesi aktif untuk tanggal ini</h3><p class="mt-1">Periksa kalender tanggal {formatTanggal(date)} atau pengaturan sesi Tasmi'.</p></section>
 {:else}
 	<section id="setoran-daftar-santri" class="overflow-hidden rounded-2xl border border-line bg-white" class:edit-target-flash={flashSetoran}>
 		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
@@ -1494,6 +1568,7 @@
 		color: #fff !important;
 	}
 
+	.field.is-placeholder:not(:disabled) { color: var(--color-muted) !important; }
 	.setoran-empty { padding: 40px 20px; text-align: center; }
 	.setoran-empty strong { display: block; color: var(--color-ink); font-size: 15px; }
 	.setoran-empty p { max-width: 520px; margin: 6px auto 0; color: var(--color-muted); font-size: 12px; line-height: 1.55; }
