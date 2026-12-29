@@ -223,24 +223,28 @@
 		flex-direction:column;
 		height:100dvh;
 		overflow:hidden;
-		background:linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
+		background:linear-gradient(135deg, #315844 0%, #4d7057 48%, #2e6246 100%);
 	}
-	/* Latar bergerak berputar, sama seperti halaman login. */
+	/* Ambient sage/gold bergerak perlahan: latar tetap tenang, konten lebih menonjol. */
 	.shell::before {
 		content:'';
 		position:absolute;
-		inset:-60%;
+		inset:-4%;
 		z-index:0;
 		pointer-events:none;
-		background:linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
-		animation:latar-putar 36s linear infinite;
+		background:
+			radial-gradient(ellipse at 14% 20%, rgb(222 206 158 / .18) 0%, transparent 38%),
+			radial-gradient(ellipse at 84% 76%, rgb(164 194 145 / .2) 0%, transparent 43%),
+			radial-gradient(ellipse at 58% 0%, rgb(242 234 211 / .09) 0%, transparent 42%);
+		transform:translate3d(-1.2%, -0.8%, 0) scale(1.04);
+		animation:latar-ambient 30s ease-in-out infinite alternate;
 	}
-	@keyframes latar-putar {
-		from { transform:rotate(0deg); }
-		to { transform:rotate(360deg); }
+	@keyframes latar-ambient {
+		from { transform:translate3d(-1.2%, -0.8%, 0) scale(1.04); }
+		to { transform:translate3d(1.2%, 0.8%, 0) scale(1.04); }
 	}
 	@media (prefers-reduced-motion:reduce) {
-		.shell::before { animation:none; }
+		.shell::before { animation:none; transform:none; }
 	}
 	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:var(--ds-topbar-height, 64px); padding:0 22px; background:#ffffff; border-bottom:1px solid var(--color-line); box-shadow:0 2px 10px rgb(16 58 36 / .08); }
 	.brand-area,.brand-link { display:flex; align-items:center; }
@@ -377,9 +381,12 @@
 		.halaman[data-halaman='log-perubahan'] > :global(.log-layout) { display:block; }
 		.halaman[data-halaman='log-perubahan'] :global(.log-card) { min-height:420px; }
 	}
-	:global(html[data-tema='gelap']) .shell { background:linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%); }
+	:global(html[data-tema='gelap']) .shell { background:linear-gradient(135deg, #111b15 0%, #1c3325 48%, #10251a 100%); }
 	:global(html[data-tema='gelap']) .shell::before {
-		background:linear-gradient(112deg, #163553 0%, #164451 47%, #17513f 100%);
+		background:
+			radial-gradient(ellipse at 14% 20%, rgb(191 174 124 / .08) 0%, transparent 38%),
+			radial-gradient(ellipse at 84% 76%, rgb(107 151 107 / .17) 0%, transparent 43%),
+			radial-gradient(ellipse at 58% 0%, rgb(210 222 190 / .05) 0%, transparent 42%);
 	}
 	:global(html[data-tema='gelap']) .topbar { background:#0e1d16; border-bottom-color:#1d392b; box-shadow:0 2px 10px rgb(0 0 0 / .3); }
 	:global(html[data-tema='gelap']) .brand-copy strong { color:#e8f7ed; }
