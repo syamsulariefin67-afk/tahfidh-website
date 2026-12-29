@@ -58,12 +58,6 @@
 	--ds-accent: #16834a;
 	--ds-surface: var(--color-paper);
 	--ds-surface-raised: var(--color-cream);
-	--ds-surface-sage: #cfe3cb;
-	--ds-surface-mint: #c6e2cf;
-	--ds-surface-sand: #f4dda1;
-	--ds-line-sage: #a9c8a4;
-	--ds-line-mint: #9fcdb0;
-	--ds-line-sand: #d7b85f;
 	--ds-text: var(--color-ink);
 	--ds-text-muted: var(--color-muted);
 	/* Kolom isian aktif terang dengan teks hitam; kolom terkunci redup abu-abu. */
@@ -276,9 +270,9 @@ html {
 	border-radius: var(--ds-radius-card);
 	box-shadow: var(--shadow-sm);
 }
-.halaman .master-stat-card.tint-sage { border-color: var(--ds-line-sage); background: var(--ds-surface-sage); }
-.halaman .master-stat-card.tint-mint { border-color: var(--ds-line-mint); background: var(--ds-surface-mint); }
-.halaman .master-stat-card.tint-sand { border-color: var(--ds-line-sand); background: var(--ds-surface-sand); }
+.halaman .master-stat-card.tint-sage { border-color: var(--color-line); border-left: 4px solid #176a3c; background: var(--color-paper); }
+.halaman .master-stat-card.tint-mint { border-color: var(--color-line); border-left: 4px solid #348252; background: var(--color-paper); }
+.halaman .master-stat-card.tint-sand { border-color: var(--color-line); border-left: 4px solid #b77c13; background: var(--color-paper); }
 .halaman .master-stat-label {
 	color: var(--color-muted);
 	font-size: var(--ds-font-label);
