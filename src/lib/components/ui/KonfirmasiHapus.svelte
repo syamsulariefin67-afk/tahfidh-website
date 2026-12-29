@@ -115,28 +115,9 @@
 
 		<div class="mt-5 flex justify-end gap-2">
 			<Button variant="secondary" onclick={onclose} disabled={busy}>Batal</Button>
-			<button type="button" class="tombol-hapus" onclick={kirim} disabled={!siap || busy}>
+			<Button variant="danger" type="button" onclick={kirim} disabled={!siap || busy}>
 				{busy ? 'Memproses…' : softTampil && mode === 'tampil' ? 'Sembunyikan dari daftar' : 'Hapus permanen'}
-			</button>
+			</Button>
 		</div>
 	</div>
 </div>
-
-<style>
-	.tombol-hapus {
-		background: #b4233b;
-		border: 1px solid #8f1b2e;
-		color: #fff;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.tombol-hapus:hover:not(:disabled) {
-		background: #8f1b2e;
-	}
-
-	.tombol-hapus:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-</style>

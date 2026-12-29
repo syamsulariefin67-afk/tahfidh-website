@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 
-	export type ButtonVariant = 'solid' | 'secondary';
+	export type ButtonVariant = 'solid' | 'secondary' | 'danger';
 	type ButtonSize = 'sm' | 'md' | 'lg';
 
 	type Props = Omit<HTMLButtonAttributes, 'class' | 'children'> & {
@@ -91,6 +91,22 @@
 	.ui-button--secondary:hover:not(:disabled) {
 		border-color: color-mix(in srgb, var(--color-leaf) 35%, var(--color-line));
 		background: color-mix(in srgb, var(--color-leaf) 6%, var(--color-paper));
+	}
+
+	.ui-button--danger {
+		border-color: #b43a4d;
+		background: #c94359;
+		color: #fff;
+	}
+
+	.ui-button--danger:hover:not(:disabled) {
+		border-color: #9e2e40;
+		background: #ad3548;
+		box-shadow: 0 4px 11px rgb(157 46 64 / .2);
+	}
+
+	.ui-button--danger:focus-visible {
+		outline-color: #c94359;
 	}
 
 	:global(html[data-tema='gelap']) .ui-button--solid {

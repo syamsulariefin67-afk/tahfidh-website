@@ -252,9 +252,9 @@
 			</select>
 			<SearchField bind:value={cariRiwayat} ariaLabel="Cari riwayat keputusan" placeholder="Cari kelompok, pemohon, atau catatan..." oninput={() => (halamanRiwayat = 1)} />
 			{#if bolehPutus}
-				<button type="button" class="koreksi-hapus" onclick={hapusRiwayat} disabled={hapusBusy || !riwayat.length}>
+				<Button type="button" variant="danger" size="sm" onclick={hapusRiwayat} disabled={hapusBusy || !riwayat.length}>
 					{hapusBusy ? 'Menghapus…' : 'Hapus riwayat'}
-				</button>
+				</Button>
 			{/if}
 		</div>
 		<div
@@ -386,24 +386,6 @@
 	}
 	.koreksi-tools :global(.search-field) {
 		margin-left: auto;
-	}
-	.koreksi-hapus {
-		min-height: var(--ds-control-height-sm, 34px);
-		padding: 0 var(--ds-space-3);
-		border: 1px solid #f0c9c9;
-		border-radius: var(--ds-radius-control);
-		background: #fff6f6;
-		color: #a12222;
-		font-size: var(--ds-font-caption);
-		font-weight: 600;
-		white-space: nowrap;
-	}
-	.koreksi-hapus:hover:not(:disabled) {
-		border-color: #d98a8a;
-		background: #fdecec;
-	}
-	.koreksi-hapus:disabled {
-		opacity: 0.55;
 	}
 	.koreksi-table {
 		flex: 1 1 auto;

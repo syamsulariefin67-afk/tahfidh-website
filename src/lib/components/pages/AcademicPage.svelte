@@ -648,7 +648,7 @@
 				{#if hapusTahunError}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{hapusTahunError}</p>{/if}
 				<div class="mt-4 flex justify-end gap-2">
 					<Button type="button" variant="secondary" size="sm" onclick={tutupHapusTahun} disabled={hapusTahunBusy}>Batal</Button>
-					<Button type="submit" size="sm" class="hapus-tahun-submit" disabled={hapusTahunBusy || hapusTahunKonfirmasi.trim() !== hapusTahunTarget.nama}>{hapusTahunBusy ? 'Menghapus...' : 'Hapus permanen'}</Button>
+					<Button type="submit" variant="danger" size="sm" disabled={hapusTahunBusy || hapusTahunKonfirmasi.trim() !== hapusTahunTarget.nama}>{hapusTahunBusy ? 'Menghapus...' : 'Hapus permanen'}</Button>
 				</div>
 			</form>
 		</div>
@@ -948,8 +948,6 @@
 		.month-picker-label { width:100%; min-width:0; }
 		.academic-year-actions :global(button) { flex:1 1 calc(50% - 6px); min-height:40px; justify-content:center; }
 		.dialog-mid { height:auto; max-height:calc(100dvh - var(--ds-topbar-height-mobile, 58px) - 24px); }
-		:global(.hapus-tahun-submit) { background:#b4233b !important; color:#fff !important; }
-		:global(.hapus-tahun-submit:hover:not(:disabled)) { background:#8f1c30 !important; }
 		.mid-tabs { flex-wrap:nowrap; overflow-x:auto; padding-bottom:10px; }
 		.mid-tab { flex:0 0 auto; }
 	}

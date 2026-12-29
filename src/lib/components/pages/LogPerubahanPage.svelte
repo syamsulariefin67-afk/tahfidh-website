@@ -307,7 +307,7 @@
 						{/if}
 					</p>
 					<div class="log-konfirmasi-aksi">
-						<Button variant="secondary" type="button" onclick={jalankanBersih} disabled={membersihkan}>
+						<Button variant="danger" type="button" onclick={jalankanBersih} disabled={membersihkan}>
 							{membersihkan ? 'Membersihkan…' : 'Ya, bersihkan'}
 						</Button>
 						<Button variant="secondary" type="button" onclick={() => (konfirmasiBersih = null)} disabled={membersihkan}>

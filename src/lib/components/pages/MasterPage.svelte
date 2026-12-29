@@ -655,7 +655,7 @@
 			{:else}<Button variant="secondary" onclick={() => importDialog = 'orang'}>Impor</Button>{/if}
 			{#if module !== 'kelompok'}<Button variant="secondary" onclick={ekspor}>Ekspor</Button>{:else}<Button variant="secondary" onclick={ekspor}>Ekspor kelompok</Button>{/if}
 			{#if ['santri', 'kelompok'].includes(module) && user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))}
-				<button type="button" class="tombol-hapus" onclick={() => { hapusOpen = true; errorMessage = ''; notice = ''; }}>Hapus data</button>
+				<Button type="button" variant="danger" onclick={() => { hapusOpen = true; errorMessage = ''; notice = ''; }}>Hapus data</Button>
 			{/if}
 			<Button onclick={() => formOpen ? formOpen = false : baru()}>{formOpen ? 'Tutup form' : module === 'santri' ? '+ Santri' : module === 'kelompok' ? '+ Kelompok' : peopleGroup === 'staf' ? '+ Staf' : '+ Asatidz'}</Button>
 		</div>
@@ -793,7 +793,7 @@
 						{:else}
 							<p class="rounded-lg bg-sand p-3 text-sm text-muted">Kelompok ini tidak memiliki santri aktif. Kelompok akan langsung dinonaktifkan.</p>
 						{/if}
-						<div class="flex flex-wrap items-center justify-end gap-2"><Button type="button" size="sm" variant="secondary" onclick={() => groupDialog = null}>Batal</Button><button type="submit" class="tombol-hapus rounded-lg px-3 py-2 text-sm">Bubarkan kelompok</button></div>
+						<div class="flex flex-wrap items-center justify-end gap-2"><Button type="button" size="sm" variant="secondary" onclick={() => groupDialog = null}>Batal</Button><Button type="submit" variant="danger">Bubarkan kelompok</Button></div>
 					</form>
 				{/if}
 			{:else}
@@ -948,7 +948,7 @@
 					</button>
 					<input bind:this={fotoInput} type="file" accept="image/jpeg,image/png,image/webp" onchange={unggahFoto} hidden />
 					{#if fotoAkunUrl}
-						<button type="button" class="foto-hapus" onclick={hapusFoto} disabled={fotoBusy}>Hapus foto</button>
+						<Button type="button" variant="danger" size="sm" onclick={hapusFoto} disabled={fotoBusy}>Hapus foto</Button>
 					{/if}
 				</div>
 				<small class="foto-petunjuk">JPG, PNG, atau WebP · otomatis diperkecil</small>
@@ -1136,23 +1136,6 @@
 {/if}
 
 <style>
-	.tombol-hapus {
-		background: #b4233b;
-		border: 1px solid #8f1b2e;
-		color: #fff;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.tombol-hapus:hover:not(:disabled) {
-		background: #8f1b2e;
-	}
-
-	.tombol-hapus:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
 	/* Halaman Akun Saya. */
 	.akun-card {
 		min-width: 0;
@@ -1496,8 +1479,7 @@
 	.foto-avatar.ada { border-color: var(--color-leaf); }
 	.foto-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 	.foto-aksi { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
-	.foto-pilih,
-	.foto-hapus {
+	.foto-pilih {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -1514,9 +1496,6 @@
 	.foto-pilih { border-color: var(--color-leaf); color: var(--color-leaf); }
 	.foto-pilih:hover:not(:disabled) { background: #f2fbf5; }
 	.foto-pilih:disabled { opacity: 0.6; cursor: progress; }
-	.foto-hapus { border-color: #f0c9c9; background: #fff6f6; color: #a12222; }
-	.foto-hapus:hover:not(:disabled) { border-color: #d98a8a; background: #fdecec; }
-	.foto-hapus:disabled { opacity: 0.55; }
 	.foto-petunjuk { display: block; margin-top: 6px; color: var(--color-muted); font-size: 11px; }
 	.foto-galat { display: block; margin-top: 6px; color: #b4233b; font-size: 12px; }
 	@media (max-width: 640px) {
