@@ -213,8 +213,8 @@
 	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; font-size:15px; }
 	h3 { margin:0 0 12px; font-size:15px; font-weight: 600; }
 	.shortcuts { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:8px; }
-	.shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid #e4ebe7; border-radius:10px; color:var(--color-ink); transition:background .15s ease, border-color .15s ease; }
-	.shortcut:hover { background:#f5f9f6; border-color:#d6e3db; }
+	.shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid #e4ebe7; border-radius:12px; color:var(--color-ink); transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease; }
+	.shortcut:hover { transform:translateY(-2px); background:color-mix(in srgb,var(--color-leaf) 5%,var(--color-paper)); border-color:color-mix(in srgb,var(--color-leaf) 25%,var(--color-line)); box-shadow:0 6px 16px rgb(23 61 43 / .08); }
 	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; }
 	.shortcut-copy { min-width:0; flex:1; }
 	.shortcut strong { display:block; font-size:13px; font-weight: 600; }
@@ -249,5 +249,9 @@
 		.approval-messages { max-height:none; }
 		.approval-message-copy small { white-space:normal; }
 		.approval-since { display:none; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.shortcut { transition:none; }
+		.shortcut:hover { transform:none; }
 	}
 </style>

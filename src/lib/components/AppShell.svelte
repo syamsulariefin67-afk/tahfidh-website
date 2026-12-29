@@ -289,17 +289,17 @@
 	}
 	.workspace { position:relative; z-index:1; display:flex; flex:1; min-height:0; overflow:hidden; }
 	.workspace-overlay { display:none; }
-	.sidebar { width:var(--ds-sidebar-width, 228px); flex:0 0 var(--ds-sidebar-width, 228px); display:flex; flex-direction:column; height:100%; overflow-x:hidden; overflow-y:auto; padding:8px 12px 14px; background:var(--color-paper); border-right:1px solid var(--color-line); color:var(--color-ink); z-index:50; transition:width .2s ease,flex-basis .2s ease,padding .2s ease,border .2s ease; }
+	.sidebar { width:var(--ds-sidebar-width, 228px); flex:0 0 var(--ds-sidebar-width, 228px); display:flex; flex-direction:column; height:100%; overflow-x:hidden; overflow-y:auto; padding:10px 12px 16px; background:#173d2b; border-right:1px solid rgb(15 48 31 / .18); color:#eef6ef; z-index:50; transition:width .2s ease,flex-basis .2s ease,padding .2s ease,border .2s ease; scrollbar-color:rgb(214 234 217 / .32) transparent; }
 	.sidebar.tersembunyi { width:0; flex-basis:0; padding-left:0; padding-right:0; border-right:0; }
-	.nav-group-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; padding:10px 10px 7px; border:0; background:transparent; color:var(--color-muted); text-align:left; font-size:9.5px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; cursor:pointer; }
-	.nav-group-toggle:hover { color:var(--color-leaf); }
-	.nav-item { display:flex; align-items:center; gap:10px; margin-bottom:4px; padding:10px 11px; border-radius:10px; color:var(--color-ink); text-decoration:none; font-size:12.5px; transition:background .15s,color .15s; }
-	.nav-item:hover { background:var(--color-cream); color:var(--color-leaf); }
-	.nav-item.aktif { background:color-mix(in srgb, var(--color-leaf) 10%, var(--color-paper)); color:var(--color-ember); font-weight:650; }
-	.nav-item.segera { color:var(--color-muted); }
+	.nav-group-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; padding:11px 10px 8px; border:0; background:transparent; color:#a9c2ad; text-align:left; font-size:9.5px; font-weight:750; letter-spacing:.09em; text-transform:uppercase; cursor:pointer; }
+	.nav-group-toggle:hover { color:#e7f5e9; }
+	.nav-item { display:flex; align-items:center; gap:10px; margin-bottom:4px; padding:10px 11px; border-radius:10px; color:#e6efe7; text-decoration:none; font-size:12.5px; transition:background .15s,color .15s; }
+	.nav-item:hover { background:rgb(255 255 255 / .085); color:#ffffff; }
+	.nav-item.aktif { background:#16834a; color:#ffffff; font-weight:650; box-shadow:inset 3px 0 0 #9cdaa9; }
+	.nav-item.segera { color:#9bb4a0; }
 	.nav-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-	.nav-icon { display:grid; place-items:center; width:20px; flex-shrink:0; color:var(--color-muted); font-size:14px; }
-	.nav-item.aktif .nav-icon { color:var(--color-leaf); }
+	.nav-icon { display:grid; place-items:center; width:20px; flex-shrink:0; color:#a9c2ad; font-size:14px; }
+	.nav-item.aktif .nav-icon { color:#ffffff; }
 	.utama { flex:1; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden; background:transparent; }
 	.konten { width:100%; max-width:var(--ds-content-max, 1500px); margin:0 auto; padding:20px 0 24px var(--ds-page-gutter, 24px); flex:1; min-height:0; display:flex; overflow:hidden; }
 	.halaman { width:100%; min-width:0; min-height:0; padding-right:var(--ds-page-gutter, 24px); overflow:auto; scrollbar-gutter:stable; }
@@ -388,7 +388,8 @@
 	:global(html[data-tema='gelap']) .account-chevron { color:#9cb9a9; }
 	:global(html[data-tema='gelap']) .account-trigger:hover,
 	:global(html[data-tema='gelap']) .account-trigger[aria-expanded='true'] { border-color:#2b5540; background:#16302430; }
-	:global(html[data-tema='gelap']) .nav-item.aktif { background:#0b1a11; color:#009933; }
+	:global(html[data-tema='gelap']) .sidebar { background:#0d2117; border-right-color:#203a2b; }
+	:global(html[data-tema='gelap']) .nav-item.aktif { background:#1b6d3e; color:#f2fbf4; box-shadow:inset 3px 0 0 #72bf87; }
 	:global(html[data-tema='gelap']) .nav-item.aktif .nav-icon { color:#009933; }
 	:global(html[data-tema='gelap']) .account-menu { border-color:var(--color-line); background:var(--color-paper); }
 	:global(html[data-tema='gelap']) .account-menu > button:hover,
