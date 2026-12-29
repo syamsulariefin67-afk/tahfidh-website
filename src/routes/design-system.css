@@ -5,7 +5,7 @@
 :root {
 	/* Semua halaman memakai lebar penuh area utama (tanpa batas 1500px). */
 	--ds-content-max: none;
-	--ds-page-gutter: 24px;
+	--ds-page-gutter: 26px;
 	--ds-page-gutter-tablet: 20px;
 	--ds-page-gutter-mobile: 16px;
 	--ds-topbar-height: 64px;
@@ -18,7 +18,7 @@
 	--ds-space-4: 16px;
 	--ds-space-5: 20px;
 	--ds-space-6: 24px;
-	--ds-section-gap: 16px;
+	--ds-section-gap: 18px;
 
 	--ds-font-page-title: 22px;
 	--ds-font-h1: 22px;
@@ -44,18 +44,18 @@
 	--ds-button-height-lg: 44px;
 	--ds-button-padding-x: 12px;
 
-	--ds-table-header-height: 44px;
-	--ds-table-row-height: 54px;
-	--ds-table-cell-x: 12px;
-	--ds-table-cell-y: 7px;
+	--ds-table-header-height: 46px;
+	--ds-table-row-height: 58px;
+	--ds-table-cell-x: 14px;
+	--ds-table-cell-y: 9px;
 
-	--ds-radius-card: 0;
-	--ds-radius-control: 0;
+	--ds-radius-card: 14px;
+	--ds-radius-control: 9px;
 	--ds-radius-badge: 999px;
 	--ds-border: 1px solid var(--color-line);
-	--ds-card-shadow: var(--shadow-sm);
-	--ds-focus-ring: 0 0 0 3px rgb(0 153 51 / 0.14);
-	--ds-accent: #009933;
+	--ds-card-shadow: var(--shadow-md);
+	--ds-focus-ring: 0 0 0 3px rgb(22 131 74 / 0.14);
+	--ds-accent: #16834a;
 	--ds-surface: var(--color-paper);
 	--ds-surface-raised: var(--color-cream);
 	--ds-text: var(--color-ink);
@@ -237,7 +237,7 @@
 }
 
 .halaman :is(.stats .stat-value, .stats .stat strong, .stat > strong) {
-	color: #009933;
+	color: var(--color-leaf);
 	font-size: 19px !important;
 	font-weight: 600 !important;
 	line-height: 1.4;

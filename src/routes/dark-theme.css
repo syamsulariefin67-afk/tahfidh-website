@@ -4,8 +4,10 @@
  */
 html[data-tema='gelap'] {
 	color-scheme: dark;
-	--color-leaf: #009933;
-	--color-ember: #007a29;
+	--color-forest: #d3e6d7;
+	--color-leaf: #55b875;
+	--color-ember: #3d9a5d;
+	--color-lime: #173a25;
 	--color-paper: #101c16;
 	--color-cream: #17241c;
 	--color-sand: #0a1410;
@@ -19,6 +21,8 @@ html[data-tema='gelap'] {
 	--ds-field-disabled-bg: #1a2620;
 	--ds-field-disabled-text: #87968c;
 	--ds-field-disabled-border: #2f4236;
+	--ds-accent: #55b875;
+	--ds-focus-ring: 0 0 0 3px rgb(85 184 117 / 0.22);
 }
 
 html[data-tema='gelap'] body {
