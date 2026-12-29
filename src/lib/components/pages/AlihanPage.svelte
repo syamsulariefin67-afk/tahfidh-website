@@ -490,7 +490,11 @@
 		min-width: 150px;
 	}
 	.alihan-count {
-		color: var(--color-muted);
+		padding: 5px 10px;
+		border: 1px solid var(--color-leaf);
+		border-radius: var(--ds-radius-badge);
+		background: var(--color-paper);
+		color: var(--color-ember);
 		font-size: var(--ds-font-caption);
 		font-weight: 600;
 		white-space: nowrap;

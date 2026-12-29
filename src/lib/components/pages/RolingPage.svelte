@@ -953,7 +953,7 @@
 	.edit-notice.is-pending { border-color:#f0d3a4; background:#fdf6e7; color:#8a5a12; }
 	.edit-notice.is-pending .edit-notice-icon { background:#f7e2b8; color:#8a5a12; }
 	.roll-summary { display:flex; flex-wrap:wrap; gap:8px; padding:0; border:0; border-radius:0; background:transparent; }
-	.roll-summary > div { flex:1 1 72px; min-width:0; padding:10px; border:1px solid var(--color-line); border-radius:0; background:var(--color-cream, #f7f5ef); }
+	.roll-summary > div { flex:1 1 72px; min-width:0; padding:10px; border:1px solid var(--color-line); border-left:3px solid var(--color-leaf); border-radius:var(--ds-radius-control); background:var(--color-paper); }
 	.roll-summary span { display:block; color:var(--color-muted); font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
 	.roll-summary strong { display:block; margin-top:2px; color:var(--color-ink); font-size:13px; }
 	.roll-target { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:9px 11px; border:1px solid #bfe3cb; border-radius:9px; background:#f2fbf5; font-size:12px; color:#0a5c2e; }

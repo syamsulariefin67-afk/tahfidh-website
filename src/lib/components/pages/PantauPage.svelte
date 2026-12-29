@@ -177,18 +177,21 @@
 		flex-shrink: 0;
 	}
 	.pantau-counts span {
-		padding: 4px 8px;
+		padding: 5px 9px;
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-badge);
+		background: var(--color-paper);
 		font-size: var(--ds-font-caption);
 		font-weight: 600;
 		white-space: nowrap;
 	}
 	.pantau-counts .is-warn {
-		background: #fdf6e7;
-		color: #8a5a12;
+		border-color: #b77c13;
+		color: #8a5c0c;
 	}
 	.pantau-counts .is-ok {
-		background: #effaf2;
-		color: #0a5c2e;
+		border-color: #176a3c;
+		color: #176a3c;
 	}
 	.pantau-counts strong {
 		font-size: 13px;
@@ -196,9 +199,10 @@
 	.pantau-count-badge {
 		flex-shrink: 0;
 		padding: 4px 9px;
+		border: 1px solid #b77c13;
 		border-radius: var(--ds-radius-badge);
-		background: #fdf6e7;
-		color: #8a5a12;
+		background: var(--color-paper);
+		color: #8a5c0c;
 		font-size: var(--ds-font-caption);
 		font-weight: 600;
 		white-space: nowrap;

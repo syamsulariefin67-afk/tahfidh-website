@@ -1323,12 +1323,15 @@
 		flex-direction: column;
 		min-width: 0;
 		border: 1px solid var(--color-line);
-		background: var(--color-cream);
+		border-left: 4px solid var(--color-leaf);
+		border-radius: var(--ds-radius-control);
+		background: var(--color-paper);
 		padding: 10px 12px;
 	}
 	.setoran-dialog .setoran-summary--leaf {
-		border-color: rgb(0 153 51 / .28);
-		background: #f0faf3;
+		border-color: var(--color-line);
+		border-left-color: #176a3c;
+		background: var(--color-paper);
 	}
 	.setoran-dialog .setoran-summary-label {
 		display: block;

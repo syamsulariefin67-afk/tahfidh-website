@@ -766,10 +766,12 @@
 
 	/* Ringkasan memakai ukuran kartu statistik menu Pengguna. */
 	.rekap-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; flex: 0 0 auto; }
-	.rekap-stat { padding: 16px; border: 1px solid #e4ebe7; border-radius: var(--ds-radius-card); background: var(--color-paper); }
+	.rekap-stat { padding: 16px; border: 1px solid var(--color-line); border-left: 4px solid var(--color-leaf); border-radius: var(--ds-radius-card); background: var(--color-paper); }
+	.rekap-stat:has(strong.is-warn) { border-left-color: #b77c13; }
+	.rekap-stat:has(strong.is-ok) { border-left-color: #176a3c; }
 	.rekap-stat p { margin: 0; color: #7b8a81; font-size: var(--ds-font-label); font-weight: 600; line-height: 1.4; letter-spacing: .03em; text-transform: uppercase; }
-	.rekap-stat strong { display: block; margin-top: 2px; color: #009933; font-size: 19px; font-weight: 600; line-height: 1.55; }
-	.rekap-stat strong.is-ok { color: #009933; }
+	.rekap-stat strong { display: block; margin-top: 2px; color: var(--color-ember); font-size: 19px; font-weight: 650; line-height: 1.55; }
+	.rekap-stat strong.is-ok { color: #176a3c; }
 	.rekap-stat strong.is-warn { color: #b4233b; }
 
 	.rekap-card { display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; }
