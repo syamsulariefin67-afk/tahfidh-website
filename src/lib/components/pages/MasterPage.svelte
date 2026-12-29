@@ -102,6 +102,11 @@
 		[peopleGroup === 'asatidz' ? 'Mursyid' : 'Operator', rows.filter((row) => row.peran?.includes(peopleGroup === 'asatidz' ? 'mursyid' : 'operator')).length],
 		['Punya kontak', rows.filter((row) => row.email || row.telepon).length]
 	]);
+	function toneStatInfo(label: string) {
+		if (/belum|tidak/i.test(label)) return 'tint-sand';
+		if (/takhassus|mak|tasmi|setoran|roling/i.test(label)) return 'tint-mint';
+		return 'tint-sage';
+	}
 	const visibleRows = $derived.by(() => {
 		if (module === 'santri') return rows;
 		if (module === 'kelompok') {
@@ -686,7 +691,7 @@
 
 {#if ['asatidz', 'staf'].includes(module)}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-		{#each peopleStats as [label, value]}<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf" use:hitungAngka={value}>{value}</p></div>{/each}
+		{#each peopleStats as [label, value]}<div class={`master-stat-card ${toneStatInfo(label)}`}><p class="master-stat-label">{label}</p><p class="master-stat-value" use:hitungAngka={value}>{value}</p></div>{/each}
 	</div>
 	<div class="mb-4 flex flex-wrap gap-2 rounded-xl border border-line bg-white p-2" role="tablist" aria-label="Data pengabdi">
 		<Button type="button" role="tab" variant={peopleGroup === 'asatidz' ? 'solid' : 'secondary'} aria-selected={peopleGroup === 'asatidz'} onclick={() => pilihPeopleGroup('asatidz')}>Asatidz</Button>
@@ -697,7 +702,7 @@
 {#if module === 'santri'}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
 		{#each santriStatistik as [label, value]}
-			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf" use:hitungAngka={value}>{value}</p></div>
+			<div class={`master-stat-card ${toneStatInfo(label)}`}><p class="master-stat-label">{label}</p><p class="master-stat-value" use:hitungAngka={value}>{value}</p></div>
 		{/each}
 	</div>
 {/if}
@@ -804,7 +809,7 @@
 	{/if}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
 		{#each [['Total kelompok', rows.length], ['Aktif', rows.filter((row) => row.aktif).length], ["Tasmi'", rows.filter((row) => row.jenis === "Tasmi'").length], ['Khatimin', rows.filter((row) => row.jenis === 'Khotimin').length], ['Santri ditempatkan', students.filter((row) => row.kelompok_id).length], ['Belum berkelompok', students.filter((row) => !row.kelompok_id).length]] as [label, value]}
-			<div class="rounded-lg border border-line bg-white px-3 py-3"><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p><p class="mt-1 text-xl font-semibold text-leaf" use:hitungAngka={value}>{value}</p></div>
+			<div class={`master-stat-card ${toneStatInfo(label)}`}><p class="master-stat-label">{label}</p><p class="master-stat-value" use:hitungAngka={value}>{value}</p></div>
 		{/each}
 	</div>{/if}
 

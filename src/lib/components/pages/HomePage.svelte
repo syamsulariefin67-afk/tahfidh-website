@@ -37,6 +37,17 @@
 	// menampilkan ringkasan agar dashboard tidak kosong.
 	const peranMudir = $derived(user.peran.some((role: string) => ['mudir_aam', 'mudir_ketahfidhan'].includes(role)));
 	const tampilRingkasan = (idMenu: string) => peranMudir || aktif(idMenu);
+	function toneStat(label: string) {
+		if (/belum/i.test(label)) return 'tint-sand';
+		if (/setoran|roling|mid/i.test(label)) return 'tint-mint';
+		return 'tint-sage';
+	}
+	function toneAkses(href: string) {
+		if (/santri|kelompok|pengguna/.test(href)) return 'tint-sage';
+		if (/setoran|roling|pantau/.test(href)) return 'tint-mint';
+		if (/rekap|alihkan|koreksi/.test(href)) return 'tint-sand';
+		return 'tint-sage';
+	}
 	const jumlahKartu = $derived(
 		(tampilRingkasan('santri') ? 3 : 0)
 		+ (tampilRingkasan('kelompok') ? 1 : 0)
@@ -105,7 +116,7 @@
 	] : []);
 </script>
 
-<section class="home-card greeting">
+<section class="home-card greeting tint-sage">
 	<div class="flex flex-wrap items-center justify-between gap-5">
 		<div class="min-w-0">
 			<p class="text-xs text-muted">Beranda · Ringkasan aplikasi</p>
@@ -163,8 +174,8 @@
 {#if errorMessage}<p role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{errorMessage}</p>{/if}
 {#if loading && jumlahKartu}
 	<section class="stats" aria-label="Memuat ringkasan" aria-busy="true">
-		{#each Array.from({ length: jumlahKartu }) as _}
-			<div class="stat stat-skeleton">
+		{#each Array.from({ length: jumlahKartu }) as _, i}
+			<div class={`stat stat-skeleton ${['tint-sage', 'tint-mint', 'tint-sand'][i % 3]}`}>
 				<div class="stat-skeleton-copy">
 					<Skeleton w={72} h={10} />
 					<Skeleton w={54} h={22} kelas="mt-2" />
@@ -176,7 +187,7 @@
 {:else if cards.length}
 	<section class="stats">
 		{#each cards as item}
-			<div class="stat"><div><p>{item.label}</p><strong><span use:hitungAngka={item.value}>{item.value}</span></strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
+			<div class={`stat ${toneStat(item.label)}`}><div><p>{item.label}</p><strong><span use:hitungAngka={item.value}>{item.value}</span></strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
 		{/each}
 	</section>
 {/if}
@@ -186,7 +197,7 @@
 		<h3>Akses cepat</h3>
 		<div class="shortcuts">
 			{#each visibleShortcuts as item}
-				<a href={item.href} class="shortcut">
+				<a href={item.href} class={`shortcut ${toneAkses(item.href)}`}>
 					<span class="shortcut-icon">{item.icon}</span>
 					<span class="shortcut-copy"><strong>{item.name}</strong><small>{item.description}</small></span>
 				</a>
@@ -195,27 +206,39 @@
 	</section>
 {/if}
 
-<section class="home-card">
+<section class="home-card about-card tint-sand">
 	<h3>Tentang aplikasi</h3>
 	<p class="about">Aplikasi Ketahfidhan membantu Ma'had mencatat setoran dan roling harian, menghitung Nilai Proses per Mid dan Semester, mengelola Ujian Hifdz Al-Qur'an, lalu menerbitkan Raport Ketahfidhan. Setiap angka dapat ditelusuri kembali ke catatan harian.</p>
 </section>
 
 <style>
 	.home-card { margin-bottom:14px; padding:18px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); box-shadow:0 1px 2px rgba(20,35,27,.035); }
+	.home-card.tint-sage { border-color:var(--ds-line-sage); background:linear-gradient(115deg,var(--ds-surface-sage),color-mix(in srgb,var(--ds-surface-sage) 45%,var(--color-paper))); }
+	.about-card { background:var(--ds-surface-sand); border-color:var(--ds-line-sand); }
 	.greeting :global(h2) { font-size:20px; font-weight:700; }
 	.greeting :global(p) { font-size:13px; }
 	.stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
 	.stat { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:14px 16px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); }
 	.stat-skeleton { align-items:center; min-height:76px; }
 	.stat-skeleton-copy { flex:1; min-width:0; }
+	.stat.tint-sage { border-color:var(--ds-line-sage); background:var(--ds-surface-sage); }
+	.stat.tint-mint { border-color:var(--ds-line-mint); background:var(--ds-surface-mint); }
+	.stat.tint-sand { border-color:var(--ds-line-sand); background:var(--ds-surface-sand); }
 	.stat p { color:#7b8a81; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
 	.stat strong { display:block; margin-top:4px; color:#009933; font-size:19px; font-weight: 600; }
-	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; font-size:15px; }
+	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 12%,var(--color-paper)); color:var(--color-ember); font-size:15px; }
+	.stat.tint-mint .stat-icon { background:color-mix(in srgb,var(--color-leaf) 10%,var(--ds-surface-mint)); color:var(--color-ember); }
+	.stat.tint-sand .stat-icon { background:color-mix(in srgb,#c58b32 18%,var(--ds-surface-sand)); color:#80601f; }
 	h3 { margin:0 0 12px; font-size:15px; font-weight: 600; }
 	.shortcuts { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:8px; }
 	.shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid #e4ebe7; border-radius:12px; color:var(--color-ink); transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease; }
+	.shortcut.tint-sage { background:var(--ds-surface-sage); border-color:var(--ds-line-sage); }
+	.shortcut.tint-mint { background:var(--ds-surface-mint); border-color:var(--ds-line-mint); }
+	.shortcut.tint-sand { background:var(--ds-surface-sand); border-color:var(--ds-line-sand); }
 	.shortcut:hover { transform:translateY(-2px); background:color-mix(in srgb,var(--color-leaf) 5%,var(--color-paper)); border-color:color-mix(in srgb,var(--color-leaf) 25%,var(--color-line)); box-shadow:0 6px 16px rgb(23 61 43 / .08); }
-	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:9px; background:#e5f5e9; color:#009933; }
+	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 12%,var(--color-paper)); color:var(--color-ember); }
+	.shortcut.tint-mint .shortcut-icon { background:color-mix(in srgb,var(--color-leaf) 10%,var(--ds-surface-mint)); color:var(--color-ember); }
+	.shortcut.tint-sand .shortcut-icon { background:color-mix(in srgb,#c58b32 18%,var(--ds-surface-sand)); color:#80601f; }
 	.shortcut-copy { min-width:0; flex:1; }
 	.shortcut strong { display:block; font-size:13px; font-weight: 600; }
 	.shortcut small { display:block; color:#7b8a81; font-size:11.5px; }
