@@ -376,19 +376,25 @@
 		.pantau-tabel tbody tr {
 			display: grid;
 			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-			gap: 8px 12px;
-			padding: 10px;
+			gap: 10px 12px;
+			height: auto !important;
+			min-height: 0 !important;
+			padding: 12px;
 			border: 1px solid var(--color-line);
+			border-radius: var(--ds-radius-control);
 			background: var(--color-paper);
 		}
 		.pantau-tabel tbody td {
 			display: flex;
 			flex-direction: column;
 			gap: 3px;
+			height: auto !important;
+			min-height: 0 !important;
 			padding: 0 !important;
 			border: 0 !important;
 			text-align: left !important;
 			white-space: normal !important;
+			overflow: visible;
 		}
 		.pantau-tabel tbody td::before {
 			content: attr(data-label);
