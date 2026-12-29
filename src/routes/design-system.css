@@ -48,6 +48,7 @@
 	--ds-table-row-height: 58px;
 	--ds-table-cell-x: 14px;
 	--ds-table-cell-y: 9px;
+	--ds-table-row-alt: #edf1eb;
 
 	--ds-radius-card: 14px;
 	--ds-radius-control: 9px;
@@ -898,19 +899,16 @@ html {
 
 .halaman table tbody tr {
 	height: var(--ds-table-row-height) !important;
+	background-color: var(--color-paper);
 	transition: background-color 140ms ease;
 }
 
-.halaman table tbody tr:hover td {
-	background: color-mix(in srgb, var(--color-leaf) 6%, var(--color-paper));
+.halaman table tbody tr:nth-child(even):not(.bg-amber-50) {
+	background-color: var(--ds-table-row-alt);
 }
 
-/* Soft zebra rows only on the main operational tables for easier scanning. */
-.halaman :is(.master-data-table, #setoran-daftar-santri, .pantau-card) table tbody tr:nth-child(even) td {
-	background-color: color-mix(in srgb, var(--color-cream) 48%, var(--color-paper));
-}
-.halaman :is(.master-data-table, #setoran-daftar-santri, .pantau-card) table tbody tr:hover td {
-	background-color: color-mix(in srgb, var(--color-leaf) 7%, var(--color-paper));
+.halaman table tbody tr:hover:not(.bg-amber-50):not(.is-highlighted) {
+	background-color: color-mix(in srgb, var(--color-leaf) 9%, var(--color-paper));
 }
 
 .halaman table tbody tr:last-child td {
