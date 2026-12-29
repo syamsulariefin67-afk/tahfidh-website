@@ -133,6 +133,20 @@
 	line-height: var(--ds-line-height-body) !important;
 }
 
+/* Judul halaman tetap kontras di atas latar terang modern editorial. */
+.halaman h2.text-white {
+	color: var(--color-forest) !important;
+	text-shadow: none !important;
+}
+.halaman p.text-white {
+	color: var(--color-muted) !important;
+	text-shadow: none !important;
+}
+.halaman .people-page .heading :is(h2, p) {
+	color: var(--color-ink) !important;
+	text-shadow: none !important;
+}
+
 .halaman h1,
 .halaman h2,
 .halaman h3,

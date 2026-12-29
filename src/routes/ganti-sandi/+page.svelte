@@ -68,7 +68,7 @@
 	.ganti-field label {
 		display: block;
 		margin-bottom: 5px;
-		color: rgb(255 255 255 / .86);
+		color: #4d6655;
 		font-size: 10.5px;
 		font-weight: 600;
 		letter-spacing: .03em;
@@ -77,29 +77,30 @@
 		width: 100%;
 		height: 40px;
 		padding: 0 12px;
-		border: 1px solid rgb(13 87 69 / .28);
-		border-radius: 0;
+		border: 1px solid #d8e3d9;
+		border-radius: 9px;
 		outline: 0;
-		background: rgb(8 96 75 / .2);
-		box-shadow: inset 0 2px 6px rgb(5 67 52 / .12), 0 4px 14px rgb(12 72 53 / .08);
-		backdrop-filter: blur(8px);
-		-webkit-backdrop-filter: blur(8px);
-		color: #fff;
+		background: #fbfdf9;
+		box-shadow: inset 0 1px 2px rgb(33 58 38 / .04);
+		color: #20372a;
 		font-size: 13px;
 		letter-spacing: .02em;
 		transition: border-color .16s, background .16s, box-shadow .16s;
 	}
 	.ganti-field input:focus {
-		border-color: rgb(255 255 255 / .8);
-		background: rgb(8 96 75 / .28);
-		box-shadow: 0 0 0 3px rgb(255 255 255 / .14);
+		border-color: #16834a;
+		background: #fff;
+		box-shadow: 0 0 0 3px rgb(22 131 74 / .12);
 	}
-	.ganti-hint { margin: 5px 0 0; color: rgb(255 255 255 / .78); font-size: 10.5px; }
+	.ganti-hint { margin: 5px 0 0; color: #748278; font-size: 10.5px; }
 	.ganti-submit { margin-top: 18px; }
 	:global(html[data-tema='gelap']) .ganti-field input {
 		border-color: rgb(153 190 166 / .3);
 		background: rgb(5 18 13 / .55);
+		color: #eef5f0;
 	}
+	:global(html[data-tema='gelap']) .ganti-field label,
+	:global(html[data-tema='gelap']) .ganti-hint { color: #b7c8bc; }
 	:global(html[data-tema='gelap']) .ganti-field input:focus {
 		border-color: #009933;
 		background: rgb(6 28 18 / .75);

@@ -467,10 +467,26 @@ html[data-tema='gelap'] .login-page {
 	background: linear-gradient(112deg, #0b1828 0%, #0c202a 48%, #0c2821 100%) !important;
 }
 
+html[data-tema='gelap'] .login-page::before {
+	background:
+		radial-gradient(ellipse at 14% 20%, rgb(191 174 124 / .08) 0%, transparent 38%),
+		radial-gradient(ellipse at 84% 76%, rgb(107 151 107 / .17) 0%, transparent 43%),
+		radial-gradient(ellipse at 58% 0%, rgb(210 222 190 / .05) 0%, transparent 42%) !important;
+}
+
 html[data-tema='gelap'] .login-card {
 	background: rgb(8 20 14 / 0.62) !important;
 	border-color: rgb(255 255 255 / 0.14) !important;
 	box-shadow: 0 24px 70px rgb(0 0 0 / 0.38) !important;
+}
+
+html[data-tema='gelap'] .halaman h2.text-white {
+	color: var(--color-ink) !important;
+}
+
+html[data-tema='gelap'] .halaman p.text-white,
+html[data-tema='gelap'] .halaman .people-page .heading :is(h2, p) {
+	color: var(--color-muted) !important;
 }
 
 html[data-tema='gelap'] .login-logo {

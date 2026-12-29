@@ -223,28 +223,19 @@
 		flex-direction:column;
 		height:100dvh;
 		overflow:hidden;
-		background:linear-gradient(135deg, #315844 0%, #4d7057 48%, #2e6246 100%);
+		background:linear-gradient(135deg, #f5f6ed 0%, #e7efe6 48%, #edf2e8 100%);
 	}
-	/* Ambient sage/gold bergerak perlahan: latar tetap tenang, konten lebih menonjol. */
+	/* Ambient sage/gold statis: latar terang dan tenang, tanpa gerakan otomatis. */
 	.shell::before {
 		content:'';
 		position:absolute;
-		inset:-4%;
+		inset:0;
 		z-index:0;
 		pointer-events:none;
 		background:
-			radial-gradient(ellipse at 14% 20%, rgb(222 206 158 / .18) 0%, transparent 38%),
-			radial-gradient(ellipse at 84% 76%, rgb(164 194 145 / .2) 0%, transparent 43%),
-			radial-gradient(ellipse at 58% 0%, rgb(242 234 211 / .09) 0%, transparent 42%);
-		transform:translate3d(-1.2%, -0.8%, 0) scale(1.04);
-		animation:latar-ambient 30s ease-in-out infinite alternate;
-	}
-	@keyframes latar-ambient {
-		from { transform:translate3d(-1.2%, -0.8%, 0) scale(1.04); }
-		to { transform:translate3d(1.2%, 0.8%, 0) scale(1.04); }
-	}
-	@media (prefers-reduced-motion:reduce) {
-		.shell::before { animation:none; transform:none; }
+			radial-gradient(ellipse at 12% 16%, rgb(197 174 111 / .16) 0%, transparent 38%),
+			radial-gradient(ellipse at 87% 78%, rgb(133 171 128 / .16) 0%, transparent 43%),
+			radial-gradient(ellipse at 56% 0%, rgb(255 255 255 / .42) 0%, transparent 42%);
 	}
 	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:var(--ds-topbar-height, 64px); padding:0 22px; background:#ffffff; border-bottom:1px solid var(--color-line); box-shadow:0 2px 10px rgb(16 58 36 / .08); }
 	.brand-area,.brand-link { display:flex; align-items:center; }

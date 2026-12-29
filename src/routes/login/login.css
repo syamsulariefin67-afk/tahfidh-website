@@ -281,7 +281,7 @@
   .ms-form h2 { font-size: 21px; }
 }
 
-/* Login Tahfidh App: inspired by the uploaded green, blurred glass reference. */
+/* Login Tahfidh App: bright, warm Modern Islamic Editorial theme. */
 .login-page {
 	position: relative;
 	isolation: isolate;
@@ -291,25 +291,20 @@
 	place-items: center;
 	overflow: hidden;
 	padding: 28px 20px 20px;
-	background: linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
+	background: linear-gradient(135deg, #f5f6ed 0%, #e8f0e5 52%, #e1eee2 100%);
 	font-family: var(--font-sans);
 }
-/* Latar bergerak berputar memenuhi halaman. */
+/* Aksen ambient statis; tidak ada animasi bergerak pada latar. */
 .login-page::before {
 	position: absolute;
-	inset: -60%;
+	inset: 0;
 	z-index: 0;
 	content: '';
 	pointer-events: none;
-	background: linear-gradient(112deg, #3558a8 0%, #4176b0 26%, #3f9690 50%, #2fa268 72%, #1f8f4d 100%);
-	animation: login-latar-putar 36s linear infinite;
-}
-@keyframes login-latar-putar {
-	from { transform: rotate(0deg); }
-	to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-	.login-page::before { animation: none; }
+	background:
+		radial-gradient(ellipse at 12% 18%, rgb(197 174 111 / .16) 0%, transparent 38%),
+		radial-gradient(ellipse at 88% 78%, rgb(133 171 128 / .16) 0%, transparent 43%),
+		radial-gradient(ellipse at 55% 0%, rgb(255 255 255 / .58) 0%, transparent 42%);
 }
 .login-content {
 	position: relative;
@@ -319,12 +314,10 @@
 .login-card {
 	position: relative;
 	padding: 18px 28px 22px;
-	border: 1px solid rgb(255 255 255 / .26);
-	border-radius: 22px;
-	background: rgb(255 255 255 / .1);
-	box-shadow: 0 24px 70px rgb(7 61 47 / .18);
-	backdrop-filter: blur(20px) saturate(125%);
-	-webkit-backdrop-filter: blur(20px) saturate(125%);
+	border: 1px solid #dce7dc;
+	border-radius: 18px;
+	background: rgb(255 255 255 / .94);
+	box-shadow: 0 22px 58px rgb(37 69 44 / .13);
 }
 .login-logo {
 	display: grid;
@@ -332,7 +325,7 @@
 	height: 78px;
 	place-items: center;
 	margin: -56px auto 18px;
-	border: 1px solid rgb(255 255 255 / .8);
+	border: 1px solid #dce7dc;
 	border-radius: 50%;
 	background: rgb(255 255 255 / .97);
 	box-shadow: 0 9px 24px rgb(9 59 44 / .25);
@@ -345,13 +338,12 @@
 }
 .login-heading {
 	margin-bottom: 22px;
-	color: #fff;
+	color: #20372a;
 	text-align: center;
-	text-shadow: 0 1px 12px rgb(7 71 52 / .15);
 }
 .login-kicker {
 	margin: 0 0 7px;
-	color: rgb(255 255 255 / .82);
+	color: #63806b;
 	font-size: 9px;
 	font-weight: 700;
 	letter-spacing: .15em;
@@ -364,7 +356,7 @@
 }
 .login-heading > p:last-child {
 	margin: 5px 0 0;
-	color: rgb(255 255 255 / .82);
+	color: #718176;
 	font-size: 12px;
 }
 .login-field {
@@ -374,25 +366,23 @@
 	gap: 12px;
 	margin-top: 12px;
 	padding: 0 17px;
-	border: 1px solid rgb(13 87 69 / .28);
+	border: 1px solid #d8e3d9;
 	border-radius: 999px;
-	background: rgb(8 96 75 / .2);
-	box-shadow: inset 0 2px 6px rgb(5 67 52 / .12), 0 4px 14px rgb(12 72 53 / .08);
-	backdrop-filter: blur(8px);
-	-webkit-backdrop-filter: blur(8px);
+	background: #fbfdf9;
+	box-shadow: inset 0 1px 2px rgb(33 58 38 / .04);
 	transition: border-color .16s, background .16s, box-shadow .16s;
 }
 .login-field:focus-within {
-	border-color: rgb(255 255 255 / .8);
-	background: rgb(8 96 75 / .28);
-	box-shadow: 0 0 0 3px rgb(255 255 255 / .14);
+	border-color: #16834a;
+	background: #ffffff;
+	box-shadow: 0 0 0 3px rgb(22 131 74 / .12);
 }
 .login-field > svg {
 	width: 19px;
 	height: 19px;
 	flex: 0 0 auto;
 	fill: none;
-	stroke: rgb(255 255 255 / .92);
+	stroke: #718176;
 	stroke-linecap: round;
 	stroke-linejoin: round;
 	stroke-width: 1.7;
@@ -405,12 +395,12 @@
 	border: 0;
 	outline: 0;
 	background: transparent !important;
-	color: #fff;
+	color: #20372a;
 	font-size: 13px;
 	letter-spacing: .025em;
 }
 .login-field input::placeholder {
-	color: rgb(255 255 255 / .8);
+	color: #89978c;
 	opacity: 1;
 }
 .password-toggle {
@@ -422,7 +412,7 @@
 	padding: 5px;
 	border: 0;
 	background: transparent;
-	color: rgb(255 255 255 / .82);
+	color: #718176;
 	cursor: pointer;
 }
 .password-toggle svg {
@@ -435,7 +425,7 @@
 	stroke-linejoin: round;
 	transition: transform .16s ease, color .16s ease;
 }
-.password-toggle:hover { color: #fff; }
+.password-toggle:hover { color: #16834a; }
 .password-toggle:hover svg { transform: scale(1.08); }
 .login-options {
 	display: flex;
@@ -443,7 +433,7 @@
 	justify-content: space-between;
 	gap: 10px;
 	margin: 16px 3px 20px;
-	color: rgb(255 255 255 / .9);
+	color: #66776b;
 	font-size: 10px;
 }
 .remember-option {
@@ -474,36 +464,35 @@
 	height: 44px;
 	align-items: center;
 	justify-content: center;
-	border: 1px solid rgb(255 255 255 / .9);
-	border-radius: 0;
-	background: #fff;
-	box-shadow: 0 7px 18px rgb(8 83 63 / .15);
-	color: #237b55;
+	border: 1px solid #176a3c;
+	border-radius: 10px;
+	background: #176a3c;
+	box-shadow: 0 5px 14px rgb(23 87 49 / .16);
+	color: #fff;
 	font-size: 12px;
 	font-weight: 750;
 	letter-spacing: .17em;
 	cursor: pointer;
 	transition: transform .15s, box-shadow .15s, opacity .15s;
 }
-.login-submit:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgb(8 83 63 / .2); }
+.login-submit:hover { transform: translateY(-1px); background:#125a33; box-shadow: 0 8px 18px rgb(23 87 49 / .2); }
 .login-submit:disabled { opacity: .7; cursor: wait; }
 .login-message {
 	margin-bottom: 12px;
 	padding: 9px 12px;
-	border: 1px solid rgb(255 255 255 / .25);
+	border: 1px solid #dce7dc;
 	border-radius: 10px;
-	color: #fff;
+	color: #31483a;
 	font-size: 11px;
-	backdrop-filter: blur(8px);
 }
-.login-message.error { background: rgb(146 34 48 / .35); }
-.login-message.info { background: rgb(9 92 70 / .24); }
+.login-message.error { border-color:#efc9cf; background:#fff1f2; color:#9a2639; }
+.login-message.info { border-color:#cfe4d2; background:#eef7ef; color:#275b36; }
 .login-help {
 	display: flex;
 	justify-content: center;
 	gap: 6px;
 	margin-top: 18px;
-	color: rgb(255 255 255 / .82);
+	color: #718176;
 	font-size: 10.5px;
 }
 .login-footer {
@@ -512,11 +501,10 @@
 	justify-content: center;
 	gap: 7px;
 	margin-top: 20px;
-	color: rgb(255 255 255 / .84);
+	color: #748278;
 	font-size: 10px;
-	text-shadow: 0 1px 6px rgb(7 71 52 / .18);
 }
-.login-footer strong { color: #fff; font-weight: 700; }
+.login-footer strong { color: #405d48; font-weight: 700; }
 .sr-only {
 	position: absolute;
 	width: 1px;
