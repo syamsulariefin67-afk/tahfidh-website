@@ -223,7 +223,7 @@
 		flex-direction:column;
 		height:100dvh;
 		overflow:hidden;
-		background:linear-gradient(135deg, #f5f6ed 0%, #e7efe6 48%, #edf2e8 100%);
+		background:linear-gradient(135deg, #fffefa 0%, #fafbf7 50%, #f6f9f3 100%);
 	}
 	/* Ambient sage/gold statis: latar terang dan tenang, tanpa gerakan otomatis. */
 	.shell::before {
@@ -233,9 +233,9 @@
 		z-index:0;
 		pointer-events:none;
 		background:
-			radial-gradient(ellipse at 12% 16%, rgb(197 174 111 / .16) 0%, transparent 38%),
-			radial-gradient(ellipse at 87% 78%, rgb(133 171 128 / .16) 0%, transparent 43%),
-			radial-gradient(ellipse at 56% 0%, rgb(255 255 255 / .42) 0%, transparent 42%);
+			radial-gradient(ellipse at 12% 16%, rgb(197 174 111 / .08) 0%, transparent 38%),
+			radial-gradient(ellipse at 87% 78%, rgb(133 171 128 / .08) 0%, transparent 43%),
+			radial-gradient(ellipse at 56% 0%, rgb(255 255 255 / .58) 0%, transparent 42%);
 	}
 	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:var(--ds-topbar-height, 64px); padding:0 22px; background:var(--color-paper); border-bottom:1px solid var(--color-line); box-shadow:0 2px 10px rgb(31 65 43 / .045); }
 	.brand-area,.brand-link { display:flex; align-items:center; }

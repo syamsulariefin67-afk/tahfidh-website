@@ -58,12 +58,12 @@
 	--ds-accent: #16834a;
 	--ds-surface: var(--color-paper);
 	--ds-surface-raised: var(--color-cream);
-	--ds-surface-sage: #e4efdf;
-	--ds-surface-mint: #e3f0e6;
-	--ds-surface-sand: #fff1d2;
-	--ds-line-sage: #c6d9c1;
-	--ds-line-mint: #c4dccb;
-	--ds-line-sand: #e3c77f;
+	--ds-surface-sage: #cfe3cb;
+	--ds-surface-mint: #c6e2cf;
+	--ds-surface-sand: #f4dda1;
+	--ds-line-sage: #a9c8a4;
+	--ds-line-mint: #9fcdb0;
+	--ds-line-sand: #d7b85f;
 	--ds-text: var(--color-ink);
 	--ds-text-muted: var(--color-muted);
 	/* Kolom isian aktif terang dengan teks hitam; kolom terkunci redup abu-abu. */

@@ -206,7 +206,7 @@
 	</section>
 {/if}
 
-<section class="home-card about-card tint-sand">
+<section class="home-card">
 	<h3>Tentang aplikasi</h3>
 	<p class="about">Aplikasi Ketahfidhan membantu Ma'had mencatat setoran dan roling harian, menghitung Nilai Proses per Mid dan Semester, mengelola Ujian Hifdz Al-Qur'an, lalu menerbitkan Raport Ketahfidhan. Setiap angka dapat ditelusuri kembali ke catatan harian.</p>
 </section>
@@ -214,22 +214,25 @@
 <style>
 	.home-card { margin-bottom:14px; padding:18px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); box-shadow:0 1px 2px rgba(20,35,27,.035); }
 	.home-card.tint-sage { border-color:var(--ds-line-sage); background:linear-gradient(115deg,var(--ds-surface-sage),color-mix(in srgb,var(--ds-surface-sage) 45%,var(--color-paper))); }
-	.home-hero { position:relative; min-height:166px; display:flex; align-items:center; overflow:hidden; padding:24px 26px; border-left:5px solid var(--color-leaf); border-color:var(--ds-line-sage); background:linear-gradient(112deg,#e0edd9 0%,#e7f0e2 58%,#f0efd9 100%); }
-	.home-hero::after { position:absolute; top:-92px; right:20%; width:270px; height:270px; border:24px solid rgb(22 131 74 / .055); border-radius:50%; box-shadow:inset 0 0 0 1px rgb(22 131 74 / .08),0 0 0 22px rgb(22 131 74 / .025); content:''; pointer-events:none; }
+	.home-card.home-hero { position:relative; min-height:166px; display:flex; align-items:center; overflow:hidden; padding:24px 26px; border:1px solid #287447; border-left:5px solid #d9bd69; background:linear-gradient(112deg,#155b37 0%,#1d7043 58%,#327e4b 100%); }
+	.home-hero::after { position:absolute; top:-92px; right:20%; width:270px; height:270px; border:24px solid rgb(255 255 255 / .07); border-radius:50%; box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1),0 0 0 22px rgb(255 255 255 / .035); content:''; pointer-events:none; }
 	.home-hero > div { position:relative; z-index:1; width:100%; }
-	.home-hero :global(h2) { color:#1c472e; font-size:clamp(23px,2.2vw,30px); letter-spacing:-.035em; }
-	.home-hero .hero-year { min-width:172px; padding:13px 16px; border:1px solid var(--ds-line-sage); border-radius:14px; background:rgb(255 254 250 / .84); }
-	.home-hero .hero-year p:last-child { color:var(--color-ember); }
-	.about-card { background:var(--ds-surface-sand); border-color:var(--ds-line-sand); }
+	.home-hero :global(h2) { color:#fff; font-size:clamp(23px,2.2vw,30px); letter-spacing:-.035em; }
+	.home-hero :global(p) { color:rgb(255 255 255 / .84) !important; }
+	.home-hero .hero-year { min-width:172px; padding:13px 16px; border:1px solid rgb(255 255 255 / .55); border-radius:14px; background:rgb(255 255 255 / .94); }
+	.home-hero .hero-year p:nth-child(2) { color:var(--color-ink) !important; }
+	.home-hero .hero-year p:first-child { color:#617567 !important; }
+	.home-hero .hero-year p:last-child { color:var(--color-ember) !important; }
+	.home-hero .rounded-full { border-color:rgb(255 255 255 / .28); background:rgb(255 255 255 / .15) !important; color:#fff !important; }
 	.greeting :global(h2) { font-size:20px; font-weight:700; }
 	.greeting :global(p) { font-size:13px; }
 	.stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
 	.stat { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:14px 16px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); }
 	.stat-skeleton { align-items:center; min-height:76px; }
 	.stat-skeleton-copy { flex:1; min-width:0; }
-	.stat.tint-sage { border-color:var(--ds-line-sage); background:var(--ds-surface-sage); }
-	.stat.tint-mint { border-color:var(--ds-line-mint); background:var(--ds-surface-mint); }
-	.stat.tint-sand { border-color:var(--ds-line-sand); background:var(--ds-surface-sand); }
+	.stat.tint-sage { border-color:var(--ds-line-sage) !important; background:var(--ds-surface-sage); }
+	.stat.tint-mint { border-color:var(--ds-line-mint) !important; background:var(--ds-surface-mint); }
+	.stat.tint-sand { border-color:var(--ds-line-sand) !important; background:var(--ds-surface-sand); }
 	.stat p { color:#7b8a81; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
 	.stat strong { display:block; margin-top:4px; color:var(--color-ember); font-size:19px; font-weight:650; }
 	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 20%,var(--ds-surface-sage)); color:var(--color-ember); font-size:15px; }
@@ -238,13 +241,13 @@
 	h3 { margin:0 0 12px; font-size:15px; font-weight: 600; }
 	.shortcuts { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:8px; }
 	.shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid #e4ebe7; border-radius:12px; color:var(--color-ink); transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease; }
-	.shortcut.tint-sage { background:var(--ds-surface-sage); border-color:var(--ds-line-sage); border-left:4px solid #82ad7e; }
-	.shortcut.tint-mint { background:var(--ds-surface-mint); border-color:var(--ds-line-mint); border-left:4px solid #76a98b; }
-	.shortcut.tint-sand { background:var(--ds-surface-sand); border-color:var(--ds-line-sand); border-left:4px solid #d1ad5f; }
+	.shortcut.tint-sage { background:var(--color-paper); border-color:var(--ds-line-sage); border-left:4px solid #6f9c68; }
+	.shortcut.tint-mint { background:var(--color-paper); border-color:var(--ds-line-mint); border-left:4px solid #57946d; }
+	.shortcut.tint-sand { background:var(--color-paper); border-color:var(--ds-line-sand); border-left:4px solid #b78a2c; }
 	.shortcut:hover { transform:translateY(-2px); background:color-mix(in srgb,var(--color-leaf) 5%,var(--color-paper)); border-color:color-mix(in srgb,var(--color-leaf) 25%,var(--color-line)); box-shadow:0 6px 16px rgb(23 61 43 / .08); }
-	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 20%,var(--ds-surface-sage)); color:var(--color-ember); }
-	.shortcut.tint-mint .shortcut-icon { background:color-mix(in srgb,var(--color-leaf) 16%,var(--ds-surface-mint)); color:var(--color-ember); }
-	.shortcut.tint-sand .shortcut-icon { background:color-mix(in srgb,#c58b32 25%,var(--ds-surface-sand)); color:#745313; }
+	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:10px; background:#cfe3cb; color:#175b36; }
+	.shortcut.tint-mint .shortcut-icon { background:#c6e2cf; color:#175b36; }
+	.shortcut.tint-sand .shortcut-icon { background:#f4dda1; color:#745313; }
 	.shortcut-copy { min-width:0; flex:1; }
 	.shortcut strong { display:block; font-size:13px; font-weight: 600; }
 	.shortcut small { display:block; color:#7b8a81; font-size:11.5px; }
