@@ -116,7 +116,7 @@
 	] : []);
 </script>
 
-<section class="home-card greeting tint-sage">
+<section class="home-card greeting home-hero tint-sage">
 	<div class="flex flex-wrap items-center justify-between gap-5">
 		<div class="min-w-0">
 			<p class="text-xs text-muted">Beranda · Ringkasan aplikasi</p>
@@ -125,7 +125,7 @@
 			<div class="mt-3 flex flex-wrap gap-2">{#each user.peran as role}<span class="rounded-full bg-cream px-2.5 py-1 text-[11px] text-muted">{role.replaceAll('_', ' ')}</span>{/each}</div>
 		</div>
 		{#if tampilRingkasan('tahun')}
-			<div class="greeting-year text-right">
+			<div class="greeting-year hero-year text-right">
 				<p class="text-[11px] uppercase tracking-wide text-muted">Tahun ajaran</p>
 				{#if loading}
 					<p class="mt-1 flex justify-end"><Skeleton w={110} h={18} /></p>
@@ -214,6 +214,12 @@
 <style>
 	.home-card { margin-bottom:14px; padding:18px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); box-shadow:0 1px 2px rgba(20,35,27,.035); }
 	.home-card.tint-sage { border-color:var(--ds-line-sage); background:linear-gradient(115deg,var(--ds-surface-sage),color-mix(in srgb,var(--ds-surface-sage) 45%,var(--color-paper))); }
+	.home-hero { position:relative; min-height:166px; display:flex; align-items:center; overflow:hidden; padding:24px 26px; border-left:5px solid var(--color-leaf); border-color:var(--ds-line-sage); background:linear-gradient(112deg,#e0edd9 0%,#e7f0e2 58%,#f0efd9 100%); }
+	.home-hero::after { position:absolute; top:-92px; right:20%; width:270px; height:270px; border:24px solid rgb(22 131 74 / .055); border-radius:50%; box-shadow:inset 0 0 0 1px rgb(22 131 74 / .08),0 0 0 22px rgb(22 131 74 / .025); content:''; pointer-events:none; }
+	.home-hero > div { position:relative; z-index:1; width:100%; }
+	.home-hero :global(h2) { color:#1c472e; font-size:clamp(23px,2.2vw,30px); letter-spacing:-.035em; }
+	.home-hero .hero-year { min-width:172px; padding:13px 16px; border:1px solid var(--ds-line-sage); border-radius:14px; background:rgb(255 254 250 / .84); }
+	.home-hero .hero-year p:last-child { color:var(--color-ember); }
 	.about-card { background:var(--ds-surface-sand); border-color:var(--ds-line-sand); }
 	.greeting :global(h2) { font-size:20px; font-weight:700; }
 	.greeting :global(p) { font-size:13px; }
@@ -225,20 +231,20 @@
 	.stat.tint-mint { border-color:var(--ds-line-mint); background:var(--ds-surface-mint); }
 	.stat.tint-sand { border-color:var(--ds-line-sand); background:var(--ds-surface-sand); }
 	.stat p { color:#7b8a81; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
-	.stat strong { display:block; margin-top:4px; color:#009933; font-size:19px; font-weight: 600; }
-	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 12%,var(--color-paper)); color:var(--color-ember); font-size:15px; }
-	.stat.tint-mint .stat-icon { background:color-mix(in srgb,var(--color-leaf) 10%,var(--ds-surface-mint)); color:var(--color-ember); }
-	.stat.tint-sand .stat-icon { background:color-mix(in srgb,#c58b32 18%,var(--ds-surface-sand)); color:#80601f; }
+	.stat strong { display:block; margin-top:4px; color:var(--color-ember); font-size:19px; font-weight:650; }
+	.stat-icon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 20%,var(--ds-surface-sage)); color:var(--color-ember); font-size:15px; }
+	.stat.tint-mint .stat-icon { background:color-mix(in srgb,var(--color-leaf) 16%,var(--ds-surface-mint)); color:var(--color-ember); }
+	.stat.tint-sand .stat-icon { background:color-mix(in srgb,#c58b32 25%,var(--ds-surface-sand)); color:#745313; }
 	h3 { margin:0 0 12px; font-size:15px; font-weight: 600; }
 	.shortcuts { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:8px; }
 	.shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid #e4ebe7; border-radius:12px; color:var(--color-ink); transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease; }
-	.shortcut.tint-sage { background:var(--ds-surface-sage); border-color:var(--ds-line-sage); }
-	.shortcut.tint-mint { background:var(--ds-surface-mint); border-color:var(--ds-line-mint); }
-	.shortcut.tint-sand { background:var(--ds-surface-sand); border-color:var(--ds-line-sand); }
+	.shortcut.tint-sage { background:var(--ds-surface-sage); border-color:var(--ds-line-sage); border-left:4px solid #82ad7e; }
+	.shortcut.tint-mint { background:var(--ds-surface-mint); border-color:var(--ds-line-mint); border-left:4px solid #76a98b; }
+	.shortcut.tint-sand { background:var(--ds-surface-sand); border-color:var(--ds-line-sand); border-left:4px solid #d1ad5f; }
 	.shortcut:hover { transform:translateY(-2px); background:color-mix(in srgb,var(--color-leaf) 5%,var(--color-paper)); border-color:color-mix(in srgb,var(--color-leaf) 25%,var(--color-line)); box-shadow:0 6px 16px rgb(23 61 43 / .08); }
-	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 12%,var(--color-paper)); color:var(--color-ember); }
-	.shortcut.tint-mint .shortcut-icon { background:color-mix(in srgb,var(--color-leaf) 10%,var(--ds-surface-mint)); color:var(--color-ember); }
-	.shortcut.tint-sand .shortcut-icon { background:color-mix(in srgb,#c58b32 18%,var(--ds-surface-sand)); color:#80601f; }
+	.shortcut-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:10px; background:color-mix(in srgb,var(--color-leaf) 20%,var(--ds-surface-sage)); color:var(--color-ember); }
+	.shortcut.tint-mint .shortcut-icon { background:color-mix(in srgb,var(--color-leaf) 16%,var(--ds-surface-mint)); color:var(--color-ember); }
+	.shortcut.tint-sand .shortcut-icon { background:color-mix(in srgb,#c58b32 25%,var(--ds-surface-sand)); color:#745313; }
 	.shortcut-copy { min-width:0; flex:1; }
 	.shortcut strong { display:block; font-size:13px; font-weight: 600; }
 	.shortcut small { display:block; color:#7b8a81; font-size:11.5px; }
@@ -267,6 +273,9 @@
 		.stat p { overflow-wrap:anywhere; }
 		.home-card { padding:14px; }
 		.greeting-year { width:100%; text-align:left; }
+		.home-hero { padding:18px; }
+		.home-hero::after { top:auto; right:-74px; bottom:-150px; width:210px; height:210px; }
+		.home-hero .hero-year { min-width:0; }
 		.approval-head { align-items:flex-start; }
 		.approval-manage { width:100%; text-align:center; }
 		.approval-messages { max-height:none; }
