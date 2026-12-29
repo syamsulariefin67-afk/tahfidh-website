@@ -1107,11 +1107,19 @@
 }
 
 /* Modal widths remain purpose-specific; their surfaces and inner controls match. */
+.halaman :is(.dialog-latar, .backdrop) {
+	background-color: rgb(24 48 34 / .38) !important;
+	backdrop-filter: blur(2px);
+	-webkit-backdrop-filter: blur(2px);
+}
+
 .halaman :is(.dialog-panel, .modal) {
 	box-sizing: border-box;
 	padding: var(--ds-space-6) !important;
 	border: var(--ds-border) !important;
 	border-radius: var(--ds-radius-card) !important;
+	background: var(--color-paper) !important;
+	box-shadow: 0 24px 64px rgb(24 52 35 / .18), 0 4px 14px rgb(24 52 35 / .06) !important;
 }
 
 .halaman :is(.dialog-panel, .modal) h3 {
@@ -1123,6 +1131,14 @@
 
 .halaman .dialog-panel > :is(form, div) {
 	gap: var(--ds-space-3);
+}
+
+.halaman :is(.dialog-panel, .modal) :is(input:not([type='checkbox']):not([type='radio']), select, textarea):focus-visible {
+	background-color: var(--color-paper) !important;
+}
+
+.halaman :is(.dialog-panel, .modal) :is(.ui-button, button:not(.dialog-x)) {
+	border-radius: var(--ds-radius-control) !important;
 }
 
 /* Di layar tablet dan HP, latar dialog dimulai di bawah navbar sehingga
@@ -1139,6 +1155,7 @@
 		max-height: calc(100dvh - var(--ds-topbar-height, 64px) - 32px) !important;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		padding: var(--ds-space-5) !important;
 	}
 }
 
