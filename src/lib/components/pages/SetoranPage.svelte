@@ -45,6 +45,7 @@
 	let groups = $state<any[]>([]);
 	let groupId = $state('');
 	let date = $state(today);
+	let tanggalValid = today;
 	let sessionConfig = $state<any>(null);
 	let availableIds = $state<string[]>([]);
 	let sesiTermuat = $state(false);
@@ -268,6 +269,13 @@
 	}
 
 	async function ubahTanggal() {
+		// Muhaffidh tidak boleh memilih tanggal setelah hari ini (termasuk ketikan manual).
+		if (date && !bebasTanggal && date > today) {
+			date = tanggalValid;
+			errorMessage = 'Tanggal setelah hari ini tidak dapat dipilih.';
+			return;
+		}
+		if (date) tanggalValid = date;
 		selectedSession = '';
 		rows = [];
 		inputStudent = null;

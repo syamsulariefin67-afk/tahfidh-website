@@ -33,6 +33,7 @@
 	];
 
 	let date = $state(today);
+	let tanggalValid = today;
 	let groupId = $state('');
 	let groups = $state<any[]>([]);
 	let students = $state<any[]>([]);
@@ -238,6 +239,13 @@
 	}
 
 	async function ubahTanggal() {
+		// Mursyid tidak boleh memilih tanggal setelah hari ini (termasuk ketikan manual).
+		if (date && !pengelola && date > today) {
+			date = tanggalValid;
+			error = 'Tanggal setelah hari ini tidak dapat dipilih.';
+			return;
+		}
+		if (date) tanggalValid = date;
 		detail = null;
 		page = 1;
 		highlightNis = '';
@@ -667,7 +675,7 @@
 						<div><dt>Rolling Baru</dt><dd>{Number(student.rolling_baru) ? formatPosisi(student.rolling_baru) : '-'}</dd></div>
 					</dl>
 					<footer class="roling-card-actions">
-						<Button type="button" size="sm" variant="secondary" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>{Number(student.sudah_input) ? 'Edit' : 'Input'}</Button>
+						<Button type="button" size="sm" variant="secondary" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession || dateLocked} onclick={() => openDetail(student)}>{Number(student.sudah_input) ? 'Edit' : 'Input'}</Button>
 						<Button type="button" size="sm" variant="secondary" onclick={() => openHistory(student)}>Riwayat</Button>
 					</footer>
 				</article>
@@ -718,7 +726,7 @@
 							<td class="whitespace-nowrap px-3 py-3 font-medium text-ink" data-label="Rolling Baru">{#if Number(student.rolling_baru)}{formatPosisi(student.rolling_baru)}{:else}<span class="text-muted">-</span>{/if}</td>
 							<td class="px-3 py-3 text-center" data-label="Aksi">
 								<div class="roling-actions">
-									<Button type="button" size="sm" variant="secondary" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession} onclick={() => openDetail(student)}>{Number(student.sudah_input) ? 'Edit' : 'Input'}</Button>
+									<Button type="button" size="sm" variant="secondary" class={Number(student.sudah_input) ? 'is-changed' : ''} disabled={!canEdit || !selectedSession || dateLocked} onclick={() => openDetail(student)}>{Number(student.sudah_input) ? 'Edit' : 'Input'}</Button>
 									<Button type="button" size="sm" variant="secondary" onclick={() => openHistory(student)}>Riwayat</Button>
 								</div>
 							</td>
