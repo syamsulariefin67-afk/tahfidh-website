@@ -280,7 +280,8 @@
 	async function sinkronDataInduk() {
 		if (sinkronBusy) return;
 		const yakin = window.confirm(
-			'Sinkronkan Data Master Santri dari Buku Induk?\n\n'
+			'Sinkronkan Data Master Santri PUTRA dari Buku Induk?\n\n'
+			+ 'Saat ini hanya santri putra (pondok PA) yang diambil dari Buku Induk. '
 			+ 'NIS, Nama, Kelas, dan Asal santri Data Induk akan diperbarui. '
 			+ 'Program, Kategori, Status, Kelompok, dan Mursyid tetap dipertahankan.\n\n'
 			+ 'Santri Data Induk yang tidak lagi muncul di Buku Induk akan diarsipkan; riwayatnya tetap tersimpan.'
@@ -293,7 +294,7 @@
 			const hasil = await api('/santri/sinkron/data-induk', { method: 'POST', body: {} });
 			notice = `Sinkronisasi Data Induk selesai: ${hasil.baru} baru, ${hasil.diperbarui} diperbarui`
 				+ `${hasil.diaktifkan_kembali ? `, ${hasil.diaktifkan_kembali} diaktifkan kembali` : ''}, `
-				+ `${hasil.diarsipkan} diarsipkan. Total dari Buku Induk: ${hasil.total_api} santri.`;
+				+ `${hasil.diarsipkan} diarsipkan. Total dari Buku Induk (putra): ${hasil.total_api} santri.`;
 			await muat();
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Sinkronisasi Data Induk belum berhasil. Data lokal tidak diubah.';
@@ -756,6 +757,7 @@
 					Belum pernah disinkronkan dari Buku Induk.
 				{/if}
 			</p>
+			<p class="santri-sumber-catatan">Sinkronisasi saat ini hanya mengambil santri putra dari Buku Induk.</p>
 			{#if (santriRingkasan.sumber_api ?? 0) > 0}
 				<p class="santri-sumber-catatan">NIS, Nama, Kelas, dan Asal santri Data Induk dikunci. Perubahan data tersebut dilakukan di Buku Induk lalu klik Sinkron Data Induk.</p>
 			{/if}

@@ -181,7 +181,7 @@ santriRouter.get('/', asyncHandler((req, res) => {
 }));
 
 /**
- * Sinkronisasi manual Data Master Santri dari Buku Induk.
+ * Sinkronisasi manual Data Master Santri putra (pondok PA) dari Buku Induk.
  * Field API (NIS, Nama, Kelas, Asal) diperbarui; data lokal dipertahankan.
  * Santri API yang tidak muncul lagi diarsipkan (terhapus=1), tidak dihapus permanen.
  */
@@ -199,7 +199,7 @@ santriRouter.post('/sinkron/data-induk', peran('admin', 'super_admin'), asyncHan
 
   const waktu = now();
   const tahun = tahunDipakai();
-  const ringkasan = { total_api: dataApi.length, baru: 0, diperbarui: 0, diaktifkan_kembali: 0, diarsipkan: 0 };
+  const ringkasan = { cakupan: 'putra', total_api: dataApi.length, baru: 0, diperbarui: 0, diaktifkan_kembali: 0, diarsipkan: 0 };
   transaksi(() => {
     const semuaLama = all('SELECT nis, nama, kelas, tingkat, jurusan, rombel, asal, status, sumber_data, terhapus FROM santri');
     const petaLama = new Map(semuaLama.map((s) => [s.nis, s]));
@@ -247,7 +247,7 @@ santriRouter.post('/sinkron/data-induk', peran('admin', 'super_admin'), asyncHan
   });
 
   return sukses(res, { ...ringkasan, sinkron_terakhir: waktu },
-    `Sinkronisasi Data Induk selesai: ${ringkasan.baru} baru, ${ringkasan.diperbarui} diperbarui, ${ringkasan.diarsipkan} diarsipkan.`);
+    `Sinkronisasi Data Induk putra selesai: ${ringkasan.baru} baru, ${ringkasan.diperbarui} diperbarui, ${ringkasan.diarsipkan} diarsipkan.`);
 }));
 
 santriRouter.get('/:nis/riwayat', asyncHandler((req, res) => {

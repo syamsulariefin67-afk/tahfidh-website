@@ -4,6 +4,8 @@
 const URL_BAWAAN = 'https://datainduk.tahfidzalamien.id/api.php';
 const BATAS_HALAMAN = 200;
 const BATAS_WAKTU_MS = 20000;
+// Untuk saat ini Data Master hanya mengambil santri putra (pondok PA).
+export const PONDOK_SANTRI_DIAMBIL = 'PA';
 
 export function konfigurasiDataInduk() {
   return {
@@ -15,6 +17,7 @@ export function konfigurasiDataInduk() {
 function alamatHalaman(url, halaman) {
   const alamat = new URL(url);
   alamat.searchParams.set('sumber', 'santri');
+  alamat.searchParams.set('pondok', PONDOK_SANTRI_DIAMBIL);
   alamat.searchParams.set('halaman', String(halaman));
   return alamat.toString();
 }
@@ -54,7 +57,7 @@ async function ambilHalaman(url, kunci, halaman, percobaan = 2) {
   throw galatTerakhir || new Error('Gagal menghubungi Buku Induk.');
 }
 
-/** Ambil seluruh halaman santri dari Buku Induk. Gagal total bila ada halaman rusak/kosong. */
+/** Ambil seluruh halaman santri putra (pondok PA) dari Buku Induk. Gagal total bila ada halaman rusak/kosong. */
 export async function ambilSemuaSantriApi(url, kunci) {
   if (!kunci) throw new Error('API key Buku Induk belum dikonfigurasi di environment server.');
   let halamanPertama;
@@ -119,6 +122,7 @@ function statusDariApi(nilai) {
 /**
  * Petakan field Buku Induk ke Data Master Santri:
  * NIS = nis, Nama = nama, Kelas = rombel.nama, Asal = kamar.rayon.
+ * Cakupan sinkronisasi saat ini: santri putra (pondok PA) saja.
  */
 export function petakanSantriApi(baris) {
   const nis = String(baris?.nis ?? '').trim().slice(0, 32);
