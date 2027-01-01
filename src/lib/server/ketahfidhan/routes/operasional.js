@@ -2,7 +2,7 @@ import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log, getPengaturan } from '../db/index.js';
 import { kualitasRoling, halamanKeJuz } from '../lib/grading.js';
 import { midTerbuka, midTerbukaUntukTanggal, midUntukTanggal, periodeTerkunci, periodeUntukTanggal } from './periode.js';
-import { galatTanggalTahunAjaran } from '../lib/tahun.js';
+import { galatTanggalTahunAjaran, tahunDipakai } from '../lib/tahun.js';
 import { sukses, gagal, asyncHandler, body } from '../lib/http.js';
 import { peran } from '../middleware/auth.js';
 import { kelompokKhotimin } from '../lib/data-induk.js';
@@ -1642,6 +1642,39 @@ async function kirimPengingatKelompok(tanggalMentah, sesiMentah, kelompokId, req
   });
   return hasil;
 }
+
+// ringkasan khusus Beranda untuk peran muhaffidh dan mursyid.
+operasionalRouter.get('/ringkasan-pribadi', asyncHandler((req, res) => {
+  const ta = tahunDipakai();
+  const hasil = {};
+  if (req.user.peran.includes('muhaffidh')) {
+    const kelompok = ta
+      ? all('SELECT id FROM kelompok WHERE muhaffidh_id = ? AND tahun_id = ? AND aktif = 1 AND terhapus = 0', [req.user.orang_id, ta.id])
+      : [];
+    const ids = kelompok.map((k) => k.id);
+    const anggota = ids.length
+      ? Number(get(`SELECT COUNT(*) AS n FROM santri WHERE kelompok_id IN (${ids.map(() => '?').join(',')}) AND status = 'Aktif' AND terhapus = 0`, ids)?.n) || 0
+      : 0;
+    hasil.muhaffidh = { anggota, kelompok: ids.length };
+  }
+  if (req.user.peran.includes('mursyid')) {
+    const kelompok = ta
+      ? Number(get(`SELECT COUNT(*) AS n FROM kelompok k
+          WHERE k.mursyid_id = ? AND k.tahun_id = ? AND k.aktif = 1 AND k.terhapus = 0
+            AND (k.jenis IS NULL OR k.jenis <> 'Khotimin')`, [req.user.orang_id, ta.id])?.n) || 0
+      : 0;
+    const santri = ta
+      ? Number(get(`SELECT COUNT(DISTINCT s.nis) AS n FROM santri s
+          JOIN kelompok k ON k.id = s.kelompok_id
+          WHERE k.tahun_id = ? AND k.aktif = 1 AND k.terhapus = 0
+            AND (k.jenis IS NULL OR k.jenis <> 'Khotimin')
+            AND s.terhapus = 0 AND s.status = 'Aktif'
+            AND COALESCE(s.mursyid_id, k.mursyid_id) = ?`, [ta.id, req.user.orang_id])?.n) || 0
+      : 0;
+    hasil.mursyid = { kelompok, santri };
+  }
+  return sukses(res, hasil);
+}));
 
 operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
   const data = dataPantauInput(req.query.tanggal, req.query.sesi);

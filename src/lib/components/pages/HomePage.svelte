@@ -38,6 +38,8 @@
 	// Dua peran mudir belum punya menu sendiri; untuk sementara Beranda tetap
 	// menampilkan ringkasan agar dashboard tidak kosong.
 	const peranMudir = $derived(user.peran.some((role: string) => ['mudir_aam', 'mudir_ketahfidhan'].includes(role)));
+	const peranMuhaffidh = $derived(user.peran.includes('muhaffidh'));
+	const peranMursyid = $derived(user.peran.includes('mursyid'));
 	const tampilRingkasan = (idMenu: string) => peranMudir || aktif(idMenu);
 	function toneStat(label: string) {
 		if (/belum/i.test(label)) return 'tint-sand';
@@ -57,19 +59,23 @@
 		+ (tampilRingkasan('setoran') ? 1 : 0)
 		+ (tampilRingkasan('roling') ? 1 : 0)
 		+ (tampilRingkasan('tahun') ? 1 : 0)
+		+ (peranMuhaffidh ? 1 : 0)
+		+ (peranMursyid ? 2 : 0)
 	);
 
 	async function muat() {
 		try {
 			// Hanya ambil data yang menunjang kartu ringkasan yang boleh dilihat peran ini.
 			const perluHitung = tampilRingkasan('setoran') || tampilRingkasan('roling');
-			const [diagnosis, years, students, groups, people, periods] = await Promise.all([
+			const perluPribadi = peranMuhaffidh || peranMursyid;
+			const [diagnosis, years, students, groups, people, periods, pribadi] = await Promise.all([
 				perluHitung ? api('/master/diagnosa') : Promise.resolve({ tabel: [] }),
 				tampilRingkasan('tahun') ? api('/master/tahun') : Promise.resolve([]),
 				tampilRingkasan('santri') ? api('/santri') : Promise.resolve([]),
 				tampilRingkasan('kelompok') ? api('/master/kelompok') : Promise.resolve([]),
 				tampilRingkasan('pengguna') ? api('/orang') : Promise.resolve([]),
-				tampilRingkasan('tahun') ? api('/periode') : Promise.resolve([])
+				tampilRingkasan('tahun') ? api('/periode') : Promise.resolve([]),
+				perluPribadi ? api('/operasional/ringkasan-pribadi').catch(() => null) : Promise.resolve(null)
 			]);
 			const counts = Object.fromEntries(diagnosis.tabel.map((table: any) => [table.tabel, table.jumlah]));
 			if (canApprove && bisaKoreksi) {
@@ -92,7 +98,8 @@
 				setoran: counts.setoran_harian || 0,
 				roling: counts.roling || 0,
 				periods: periods.length,
-				year: years.find((year: any) => year.status === 'Aktif') || years[0] || null
+				year: years.find((year: any) => year.status === 'Aktif') || years[0] || null,
+				pribadi: pribadi || {}
 			};
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Ringkasan belum dapat dimuat.';
@@ -102,6 +109,13 @@
 	onMount(() => { void muat(); });
 
 	const cards = $derived(summary ? [
+		...(peranMuhaffidh && summary.pribadi?.muhaffidh ? [
+			{ label: 'Anggota kelompok', value: summary.pribadi.muhaffidh.anggota, icon: '◉' }
+		] : []),
+		...(peranMursyid && summary.pribadi?.mursyid ? [
+			{ label: "Kelompok tasmi' rolling", value: summary.pribadi.mursyid.kelompok, icon: '▤' },
+			{ label: 'Santri anggota rolling', value: summary.pribadi.mursyid.santri, icon: '◉' }
+		] : []),
 		...(tampilRingkasan('santri') ? [
 			{ label: 'Santri aktif', value: summary.activeStudents, icon: '◎' },
 			{ label: 'Total santri', value: summary.students, icon: '◍' },
@@ -186,7 +200,7 @@
 		{/each}
 	</section>
 {:else if cards.length}
-	<section class="stats">
+	<section class={`stats${peranMuhaffidh || peranMursyid ? ' stats-pribadi' : ''}`}>
 		{#each cards as item}
 			<div class={`stat ${toneStat(item.label)}`}><div><p>{item.label}</p><strong><span use:hitungAngka={item.value}>{item.value}</span></strong></div><span class="stat-icon" aria-hidden="true">{item.icon}</span></div>
 		{/each}
@@ -227,6 +241,7 @@
 	.greeting :global(h2) { font-size:20px; font-weight:700; }
 	.greeting :global(p) { font-size:13px; }
 	.stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+	.stats.stats-pribadi { grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); }
 	.stat { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:14px 16px; border:1px solid #e4ebe7; border-radius:12px; background:var(--color-paper); }
 	.stat-skeleton { align-items:center; min-height:76px; }
 	.stat-skeleton-copy { flex:1; min-width:0; }
@@ -272,6 +287,7 @@
 	}
 	@media (max-width:767px) {
 		.stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+		.stats.stats-pribadi { grid-template-columns:repeat(2,minmax(0,1fr)); }
 		.stat { min-width:0; }
 		.stat p { overflow-wrap:anywhere; }
 		.home-card { padding:14px; }
