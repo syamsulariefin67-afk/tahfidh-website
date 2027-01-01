@@ -29,6 +29,8 @@
 	let studentTab = $state('all');
 	let groupStatusFilter = $state('all');
 	let programFilter = $state('');
+	let sumberFilter = $state('');
+	let sinkronBusy = $state(false);
 	let studentHistory = $state<any>(null);
 	let placementHistoryPage = $state(1);
 	let rollingHistoryPage = $state(1);
@@ -227,6 +229,7 @@
 		const q = new URLSearchParams({ halaman: String(santriPage), limit: String(BARIS_PER_HALAMAN) });
 		if (studentTab !== 'all') q.set('tab', studentTab);
 		if (programFilter) q.set('program', programFilter);
+		if (sumberFilter) q.set('sumber', sumberFilter);
 		if (search.trim()) q.set('cari', search.trim());
 		const data: any = await api(`/santri?${q.toString()}`);
 		if (seq !== santriMuatSeq) return; // respons lama: filter sudah berubah
@@ -261,8 +264,42 @@
 		return {
 			tab: studentTab,
 			program: programFilter,
+			sumber: sumberFilter,
 			cari: search.trim(),
 		};
+	}
+
+	function formatWaktuSinkron(value: unknown) {
+		const waktu = new Date(String(value || ''));
+		if (!Number.isFinite(waktu.getTime())) return '';
+		return new Intl.DateTimeFormat('id-ID', {
+			day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+		}).format(waktu);
+	}
+
+	async function sinkronDataInduk() {
+		if (sinkronBusy) return;
+		const yakin = window.confirm(
+			'Sinkronkan Data Master Santri dari Buku Induk?\n\n'
+			+ 'NIS, Nama, Kelas, dan Asal santri Data Induk akan diperbarui. '
+			+ 'Program, Kategori, Status, Kelompok, dan Mursyid tetap dipertahankan.\n\n'
+			+ 'Santri Data Induk yang tidak lagi muncul di Buku Induk akan diarsipkan; riwayatnya tetap tersimpan.'
+		);
+		if (!yakin) return;
+		sinkronBusy = true;
+		errorMessage = '';
+		notice = '';
+		try {
+			const hasil = await api('/santri/sinkron/data-induk', { method: 'POST', body: {} });
+			notice = `Sinkronisasi Data Induk selesai: ${hasil.baru} baru, ${hasil.diperbarui} diperbarui`
+				+ `${hasil.diaktifkan_kembali ? `, ${hasil.diaktifkan_kembali} diaktifkan kembali` : ''}, `
+				+ `${hasil.diarsipkan} diarsipkan. Total dari Buku Induk: ${hasil.total_api} santri.`;
+			await muat();
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Sinkronisasi Data Induk belum berhasil. Data lokal tidak diubah.';
+		} finally {
+			sinkronBusy = false;
+		}
 	}
 
 	async function muat() {
@@ -655,6 +692,9 @@
 	{#if ['asatidz', 'staf', 'santri', 'kelompok'].includes(module)}
 
 		<div class="master-page-actions flex flex-wrap items-center gap-2">
+			{#if module === 'santri' && user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))}
+				<Button variant="secondary" onclick={sinkronDataInduk} disabled={sinkronBusy}>{sinkronBusy ? 'Menyinkronkan…' : 'Sinkron Data Induk'}</Button>
+			{/if}
 			{#if module === 'santri'}<Button variant="secondary" onclick={() => importDialog = 'santri'}>Impor</Button>
 			{:else if module === 'kelompok'}<Button variant="secondary" onclick={() => importDialog = 'kelompok'}>Impor kelompok</Button><Button variant="secondary" onclick={() => importDialog = 'penempatan'}>Impor penempatan</Button>
 			{:else}<Button variant="secondary" onclick={() => importDialog = 'orang'}>Impor</Button>{/if}
@@ -700,6 +740,27 @@
 {/if}
 
 {#if module === 'santri'}
+	{#if santriRingkasan}
+		<div class="santri-sumber-info mb-4">
+			<div class="santri-sumber-utama">
+				<span class="sumber-badge api">Data Induk</span>
+				<strong>{santriRingkasan.sumber_api ?? 0} santri</strong>
+				<span class="santri-sumber-pemisah">·</span>
+				<span class="sumber-badge">Manual</span>
+				<strong>{santriRingkasan.sumber_manual ?? 0} santri</strong>
+			</div>
+			<p class="santri-sumber-waktu">
+				{#if santriRingkasan.sinkron_terakhir}
+					Sinkron terakhir: {formatWaktuSinkron(santriRingkasan.sinkron_terakhir)}
+				{:else}
+					Belum pernah disinkronkan dari Buku Induk.
+				{/if}
+			</p>
+			{#if (santriRingkasan.sumber_api ?? 0) > 0}
+				<p class="santri-sumber-catatan">NIS, Nama, Kelas, dan Asal santri Data Induk dikunci. Perubahan data tersebut dilakukan di Buku Induk lalu klik Sinkron Data Induk.</p>
+			{/if}
+		</div>
+	{/if}
 	<div class="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
 		{#each santriStatistik as [label, value]}
 			<div class={`master-stat-card ${toneStatInfo(label)}`}><p class="master-stat-label">{label}</p><p class="master-stat-value" use:hitungAngka={value}>{value}</p></div>
@@ -1000,7 +1061,7 @@
 			<fieldset class="mt-4"><legend class="text-sm font-medium">Peran</legend><div class="mt-2 flex flex-wrap gap-2">{#each roleOptions as role}<label class="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm"><input type="checkbox" checked={form.peran.includes(role.value)} onchange={(event) => toggleRole(role.value, event.currentTarget.checked)} class="accent-leaf" />{role.label}</label>{/each}</div></fieldset>
 			{#if form.peran.some((role: string) => role.startsWith('mudir'))}<label class="mt-4 block text-sm">Tanda tangan<input type="file" accept="image/*" onchange={bacaTandaTangan} class="mt-1 block w-full text-sm" /></label>{#if form.tanda_tangan}<img src={form.tanda_tangan} alt="Tanda tangan" class="mt-2 max-h-12" />{/if}{/if}
 		{:else if module === 'santri'}
-			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">NIS<input bind:value={form.nis} disabled={form._ada} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 disabled:bg-sand" /></label><label class="text-sm font-medium">Nama<input bind:value={form.nama} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Kelas<input bind:value={form.kelas} required placeholder="Contoh 3A atau 4 MA B" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /><small class="mt-1 block text-xs font-normal text-muted">{keteranganKelas(form.kelas)}</small></label><label class="text-sm font-medium">Asal<input bind:value={form.asal} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option></select></label><label class="text-sm font-medium">Kategori<select bind:value={form.kategori} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Reguler</option><option>Akselerasi</option><option>Intensif</option></select></label><label class="text-sm font-medium">Status<select bind:value={form.status} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Aktif</option><option>Nonaktif</option><option>Lulus</option><option>Keluar</option></select></label><label class="text-sm font-medium">Kelompok<select bind:value={form.kelompok_id} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Belum ditempatkan</option>{#each opsiKelompok(form.program) as group}<option value={group.id}>{group.nama || group.kode}{group.program ? ` · ${group.program}` : ''}</option>{/each}</select><small class="mt-1 block text-xs font-normal text-muted">Hanya kelompok dengan program sama atau kelompok Khotimin.</small></label><label class="text-sm font-medium">Mursyid (timpaan)<select bind:value={form.mursyid_id} disabled={!user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Ikut mursyid kelompok</option>{#each people.filter((person) => person.peran?.includes('mursyid')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label></div><p class="mt-3 text-xs text-muted">Tahun ajaran otomatis mengikuti tahun aktif di Pengaturan › Periode & Kalender.</p>
+			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">NIS<input bind:value={form.nis} disabled={form._ada || form.sumber_data === 'api'} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 disabled:bg-sand" /></label><label class="text-sm font-medium">Nama<input bind:value={form.nama} disabled={form.sumber_data === 'api'} required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 disabled:bg-sand" /></label><label class="text-sm font-medium">Kelas<input bind:value={form.kelas} disabled={form.sumber_data === 'api'} required placeholder="Contoh 3A atau 4 MA B" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 disabled:bg-sand" /><small class="mt-1 block text-xs font-normal text-muted">{keteranganKelas(form.kelas)}</small></label><label class="text-sm font-medium">Asal<input bind:value={form.asal} disabled={form.sumber_data === 'api'} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 disabled:bg-sand" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option></select></label><label class="text-sm font-medium">Kategori<select bind:value={form.kategori} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Reguler</option><option>Akselerasi</option><option>Intensif</option></select></label><label class="text-sm font-medium">Status<select bind:value={form.status} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Aktif</option><option>Nonaktif</option><option>Lulus</option><option>Keluar</option></select></label><label class="text-sm font-medium">Kelompok<select bind:value={form.kelompok_id} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Belum ditempatkan</option>{#each opsiKelompok(form.program) as group}<option value={group.id}>{group.nama || group.kode}{group.program ? ` · ${group.program}` : ''}</option>{/each}</select><small class="mt-1 block text-xs font-normal text-muted">Hanya kelompok dengan program sama atau kelompok Khotimin.</small></label><label class="text-sm font-medium">Mursyid (timpaan)<select bind:value={form.mursyid_id} disabled={!user.peran.some((role: string) => ['admin', 'super_admin'].includes(role))} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Ikut mursyid kelompok</option>{#each people.filter((person) => person.peran?.includes('mursyid')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label></div>{#if form.sumber_data === 'api'}<p class="mt-3 rounded-lg bg-sand px-3 py-2 text-xs text-muted"><strong class="text-ink">Data Induk.</strong> NIS, Nama, Kelas, dan Asal dikunci dan tidak dapat diubah dari aplikasi. Ubah datanya di Buku Induk, lalu jalankan Sinkron Data Induk. Program, Kategori, Status, Kelompok, dan Mursyid tetap dapat diubah di sini.</p>{/if}<p class="mt-3 text-xs text-muted">Tahun ajaran otomatis mengikuti tahun aktif di Pengaturan › Periode & Kalender.</p>
 		{:else}
 <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">Nomor<input disabled value={form.nomor} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Jenis<select bind:value={form.jenis} onchange={() => { form.program = form.jenis === 'Khotimin' ? 'Khotimin' : 'Biasa'; if (form.jenis === 'Khotimin') form.tingkat = ''; }} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="Tasmi'">Tasmi'</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Kelas / tingkat<input bind:value={form.tingkat} disabled={form.jenis === 'Khotimin'} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} disabled={form.jenis === 'Khotimin'} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Muhaffidh<select bind:value={form.muhaffidh_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih muhaffidh</option>{#each people.filter((person) => person.status === 'Aktif' && person.peran?.includes('muhaffidh')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm font-medium">Mursyid<select bind:value={form.mursyid_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih mursyid</option>{#each people.filter((person) => person.status === 'Aktif' && person.peran?.includes('mursyid')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm font-medium">Wilayah<select bind:value={form.wilayah} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih wilayah</option>{#each regions as region}<option value={region.nama}>{region.nama}</option>{/each}</select></label><label class="text-sm font-medium">Status<select bind:value={form.aktif} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value={1}>Aktif</option><option value={0}>Nonaktif</option></select></label></div>
 		{/if}
@@ -1039,6 +1100,11 @@
 					<select aria-label="Filter program" bind:value={programFilter} onchange={ubahFilterSantri} class="master-filter-select">
 						<option value="">Semua program</option><option>Biasa</option><option>Takhassus</option><option>MAK</option>
 					</select>
+					<select aria-label="Filter sumber data" bind:value={sumberFilter} onchange={ubahFilterSantri} class="master-filter-select">
+						<option value="">Semua sumber</option>
+						<option value="api">Data Induk ({santriRingkasan?.sumber_api ?? 0})</option>
+						<option value="manual">Manual ({santriRingkasan?.sumber_manual ?? 0})</option>
+					</select>
 				{:else if module === 'kelompok'}
 					<select aria-label="Filter status kelompok" bind:value={groupStatusFilter} onchange={() => santriPage = 1} class="master-filter-select">
 						<option value="all">Semua kelompok</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option>
@@ -1060,6 +1126,7 @@
 							<div class="master-card-title">
 								<strong>{row.nama}</strong>
 								<span>{row.nis} · {row.kelas || '—'} · {row.program || '—'}</span>
+								<span class="sumber-badge" class:api={row.sumber_data === 'api'}>{row.sumber_data === 'api' ? 'Data Induk' : 'Manual'}</span>
 							</div>
 							<StatusBadge value={row.status} />
 						</header>
@@ -1133,7 +1200,7 @@
 				{/if}
 			{/each}
 		</div>
-		<div class="master-table-scroll overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { if (module === 'santri') return; santriPageSize = n; if (santriPage > santriPageCount) santriPage = santriPageCount; }, data: module === 'santri' ? santriTotal : visibleRows.length }}><table class="w-full min-w-[1000px] text-center text-sm" class:master-table-santri={module === 'santri'}><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 text-center font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 text-center font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each tableRows as row}<tr class="hover:bg-cream/70">{#each columns() as column}<td class="max-w-64 px-4 py-3 text-center text-ink" class:text-amber-700={module === 'santri' && column[0] === 'nomor_kelompok' && !row.kelompok_id}>{#if column[0] === 'status' || column[0] === 'aktif'}<StatusBadge value={column[0] === 'aktif' ? (row.aktif ? 'Aktif' : 'Nonaktif') : row.status} />{:else if module === 'kelompok' && column[0] === 'tingkat_tampil'}<div class="w-full text-center"><div class="text-xs font-semibold" class:text-amber-700={String(row.tingkat_tampil || '').includes('&')}>{row.tingkat_tampil || '—'}</div>{#if String(row.tingkat_tampil || '').includes('&')}<div class="text-[10px] font-semibold text-amber-700">tidak seragam</div>{/if}</div>{:else if module === 'santri' && column[0] === 'kelas_program'}<div class="text-xs"><span class="font-semibold">{row.kelas || '—'}</span><span class="block text-[10px] text-muted">{row.program || '—'} · {row.kategori || '—'}</span></div>{:else if module === 'santri' && column[0] === 'posisi_kini_k'}{#if Number(row.posisi_kini_k)}<span class="font-medium">{formatPosisi(row.posisi_kini_k)}</span>{:else}<span class="text-muted">Belum ada setoran</span>{/if}{:else if module === 'santri' && column[0] === 'roling_posisi'}{#if Number(row.roling_posisi)}<span class="font-medium">{formatPosisi(row.roling_posisi)}</span>{:else}<span class="text-muted">-</span>{/if}{:else}{cell(row, column[0])}{/if}</td>{/each}<td class="px-4 py-3 text-center"><div class="flex flex-wrap justify-center gap-2">{#if module === 'santri'}<Button variant="secondary" size="sm" onclick={() => lihatRiwayat(row)}>Riwayat</Button>{/if}{#if module === 'kelompok'}<Button variant="secondary" size="sm" onclick={() => { errorMessage = ''; groupDialog = { type: 'anggota', id: row.id }; }}>Buka</Button>{/if}<Button variant="secondary" size="sm" onclick={() => { edit(row); if (module === 'santri') form._ada = true; }}>Edit</Button>{#if module === 'kelompok' && user.peran.includes('super_admin')}<Button variant="secondary" size="sm" style="color:#b4233b" onclick={() => { errorMessage = ''; groupDialog = { type: 'bubar', id: row.id, alasan: '', pindahan: {} }; }}>Bubarkan</Button>{/if}{#if module === 'asatidz' || module === 'staf'}<Button variant="secondary" size="sm" onclick={() => ubahStatus(row)}>{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</Button><Button variant="secondary" size="sm" onclick={() => resetSandi(row)}>Reset sandi</Button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="p-4">{#if loading}<SkeletonTabel baris={6} kolom={columns().length + 1} />{:else}<p class="px-4 py-8 text-center text-sm text-muted">Belum ada data untuk ditampilkan.</p>{/if}</td></tr>{/each}</tbody></table></div>
+		<div class="master-table-scroll overflow-x-auto" use:paginasiDinamis={{ onSize: (n) => { if (module === 'santri') return; santriPageSize = n; if (santriPage > santriPageCount) santriPage = santriPageCount; }, data: module === 'santri' ? santriTotal : visibleRows.length }}><table class="w-full min-w-[1000px] text-center text-sm" class:master-table-santri={module === 'santri'}><thead class="bg-cream text-xs uppercase tracking-wide text-muted"><tr>{#each columns() as column}<th class="px-4 py-3 text-center font-semibold">{column[1]}</th>{/each}<th class="px-4 py-3 text-center font-semibold">Aksi</th></tr></thead><tbody class="divide-y divide-line">{#each tableRows as row}<tr class="hover:bg-cream/70">{#each columns() as column}<td class="max-w-64 px-4 py-3 text-center text-ink" class:text-amber-700={module === 'santri' && column[0] === 'nomor_kelompok' && !row.kelompok_id}>{#if column[0] === 'status' || column[0] === 'aktif'}<StatusBadge value={column[0] === 'aktif' ? (row.aktif ? 'Aktif' : 'Nonaktif') : row.status} />{:else if module === 'santri' && column[0] === 'nis'}<div class="flex flex-col items-center gap-1"><span class="font-mono text-xs">{row.nis}</span><span class="sumber-badge" class:api={row.sumber_data === 'api'}>{row.sumber_data === 'api' ? 'Data Induk' : 'Manual'}</span></div>{:else if module === 'kelompok' && column[0] === 'tingkat_tampil'}<div class="w-full text-center"><div class="text-xs font-semibold" class:text-amber-700={String(row.tingkat_tampil || '').includes('&')}>{row.tingkat_tampil || '—'}</div>{#if String(row.tingkat_tampil || '').includes('&')}<div class="text-[10px] font-semibold text-amber-700">tidak seragam</div>{/if}</div>{:else if module === 'santri' && column[0] === 'kelas_program'}<div class="text-xs"><span class="font-semibold">{row.kelas || '—'}</span><span class="block text-[10px] text-muted">{row.program || '—'} · {row.kategori || '—'}</span></div>{:else if module === 'santri' && column[0] === 'posisi_kini_k'}{#if Number(row.posisi_kini_k)}<span class="font-medium">{formatPosisi(row.posisi_kini_k)}</span>{:else}<span class="text-muted">Belum ada setoran</span>{/if}{:else if module === 'santri' && column[0] === 'roling_posisi'}{#if Number(row.roling_posisi)}<span class="font-medium">{formatPosisi(row.roling_posisi)}</span>{:else}<span class="text-muted">-</span>{/if}{:else}{cell(row, column[0])}{/if}</td>{/each}<td class="px-4 py-3 text-center"><div class="flex flex-wrap justify-center gap-2">{#if module === 'santri'}<Button variant="secondary" size="sm" onclick={() => lihatRiwayat(row)}>Riwayat</Button>{/if}{#if module === 'kelompok'}<Button variant="secondary" size="sm" onclick={() => { errorMessage = ''; groupDialog = { type: 'anggota', id: row.id }; }}>Buka</Button>{/if}<Button variant="secondary" size="sm" onclick={() => { edit(row); if (module === 'santri') form._ada = true; }}>Edit</Button>{#if module === 'kelompok' && user.peran.includes('super_admin')}<Button variant="secondary" size="sm" style="color:#b4233b" onclick={() => { errorMessage = ''; groupDialog = { type: 'bubar', id: row.id, alasan: '', pindahan: {} }; }}>Bubarkan</Button>{/if}{#if module === 'asatidz' || module === 'staf'}<Button variant="secondary" size="sm" onclick={() => ubahStatus(row)}>{row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</Button><Button variant="secondary" size="sm" onclick={() => resetSandi(row)}>Reset sandi</Button>{/if}</div></td></tr>{:else}<tr><td colspan={columns().length + 1} class="p-4">{#if loading}<SkeletonTabel baris={6} kolom={columns().length + 1} />{:else}<p class="px-4 py-8 text-center text-sm text-muted">Belum ada data untuk ditampilkan.</p>{/if}</td></tr>{/each}</tbody></table></div>
 		<div data-paginasi class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"><span class="text-muted">Menampilkan {infoHalaman.dari} - {infoHalaman.sampai} dari {infoHalaman.total} data</span><div class="flex items-center gap-2"><button type="button" disabled={santriPage <= 1} onclick={() => module === 'santri' ? gantiHalamanSantri(santriPage - 1) : santriPage--} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Sebelumnya</button><span class="pagination-active" aria-current="page">Halaman {santriPage} / {santriPageCount}</span><button type="button" disabled={santriPage >= santriPageCount} onclick={() => module === 'santri' ? gantiHalamanSantri(santriPage + 1) : santriPage++} class="rounded-lg border border-line px-3 py-1.5 disabled:opacity-40">Berikutnya</button></div></div>
 	</section>
 	{/if}
@@ -1524,6 +1591,46 @@
 	.master-card-title { min-width: 0; }
 	.master-card-title strong { display: block; color: var(--color-ink); font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 	.master-card-title span { display: block; margin-top: 2px; color: var(--color-muted); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+	.sumber-badge {
+		display: inline-flex;
+		align-items: center;
+		width: fit-content;
+		margin-top: 4px;
+		padding: 2px 8px;
+		border: 1px solid var(--color-line);
+		border-radius: 999px;
+		background: var(--color-cream);
+		color: var(--color-muted);
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: .02em;
+		line-height: 1.45;
+		white-space: nowrap;
+	}
+	.master-card-title .sumber-badge { display: inline-flex; margin-top: 5px; }
+	.sumber-badge.api {
+		border-color: color-mix(in srgb, var(--color-leaf) 38%, var(--color-line));
+		background: color-mix(in srgb, var(--color-leaf) 10%, var(--color-paper));
+		color: var(--color-leaf);
+	}
+	.santri-sumber-info {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 16px;
+		padding: 12px 14px;
+		border: 1px solid var(--color-line);
+		border-radius: var(--ds-radius-card, 0);
+		background: var(--color-paper);
+		color: var(--color-muted);
+		font-size: 12px;
+	}
+	.santri-sumber-utama { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+	.santri-sumber-utama .sumber-badge { margin-top: 0; }
+	.santri-sumber-utama strong { color: var(--color-ink); font-weight: 600; }
+	.santri-sumber-pemisah { color: var(--color-line); }
+	.santri-sumber-waktu { margin: 0; }
+	.santri-sumber-catatan { flex-basis: 100%; margin: 0; color: var(--color-muted); font-size: 11.5px; line-height: 1.45; }
 	.master-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
 	.master-card-grid div { min-width: 0; }
 	.master-card-grid dt { color: var(--color-muted); font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }

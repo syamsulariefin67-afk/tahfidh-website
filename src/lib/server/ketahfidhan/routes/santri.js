@@ -1,6 +1,7 @@
 import { Router } from '../lib/router.js';
 import { all, get, run, now, transaksi, log } from '../db/index.js';
 import { parseKelas, PILIHAN_PROGRAM, PILIHAN_KATEGORI, PILIHAN_STATUS_SANTRI, programKelompokCocok, pesanProgramKelompok } from '../lib/data-induk.js';
+import { konfigurasiDataInduk, ambilSemuaSantriApi } from '../lib/data-induk-api.js';
 import { bacaTabel, kolomHilang, barisKeObjek, keCsv, normCell } from '../lib/csv.js';
 import { tahunAktif, tahunDipakai } from '../lib/tahun.js';
 import { subqueryRollingTerbaru } from '../lib/rolling.js';
@@ -105,6 +106,7 @@ function syaratSantri(query = {}) {
   if (query.status) { kondisi += ' AND s.status = ?'; p.push(query.status); }
   if (query.tahun) { kondisi += ' AND s.tahun_id = ?'; p.push(query.tahun); }
   if (query.program) { kondisi += ' AND s.program = ?'; p.push(query.program); }
+  if (query.sumber === 'api' || query.sumber === 'manual') { kondisi += ' AND s.sumber_data = ?'; p.push(query.sumber); }
   if (query.cari) {
     const cari = `%${query.cari}%`;
     kondisi += ` AND (s.nis LIKE ? OR s.nama LIKE ? OR s.kelas LIKE ? OR s.program LIKE ?
@@ -156,7 +158,10 @@ santriRouter.get('/', asyncHandler((req, res) => {
         COALESCE(SUM(s.status <> 'Aktif'), 0) AS arsip,
         COALESCE(SUM(s.program = 'Biasa'), 0) AS biasa,
         COALESCE(SUM(s.program = 'Takhassus'), 0) AS takhassus,
-        COALESCE(SUM(s.program = 'MAK'), 0) AS mak
+        COALESCE(SUM(s.program = 'MAK'), 0) AS mak,
+        COALESCE(SUM(s.sumber_data = 'api'), 0) AS sumber_api,
+        COALESCE(SUM(s.sumber_data = 'manual'), 0) AS sumber_manual,
+        MAX(s.sinkron_terakhir) AS sinkron_terakhir
       FROM santri s${GABUNG_SANTRI}${whereDasar}`, pDasar) || {};
     return sukses(res, {
       baris, total, halaman, limit, totalHalaman,
@@ -164,6 +169,8 @@ santriRouter.get('/', asyncHandler((req, res) => {
         total: Number(r.total) || 0, aktif: Number(r.aktif) || 0, belum: Number(r.belum) || 0,
         arsip: Number(r.arsip) || 0, biasa: Number(r.biasa) || 0,
         takhassus: Number(r.takhassus) || 0, mak: Number(r.mak) || 0,
+        sumber_api: Number(r.sumber_api) || 0, sumber_manual: Number(r.sumber_manual) || 0,
+        sinkron_terakhir: r.sinkron_terakhir || null,
       },
     });
   }
@@ -171,6 +178,76 @@ santriRouter.get('/', asyncHandler((req, res) => {
   const sql = `SELECT ${kolom} FROM santri s${GABUNG_SANTRI}${where}
     ORDER BY CAST(NULLIF(s.kelas, '') AS INTEGER), s.kelas, om.nama, s.nama, s.nis`;
   return sukses(res, all(sql, p));
+}));
+
+/**
+ * Sinkronisasi manual Data Master Santri dari Buku Induk.
+ * Field API (NIS, Nama, Kelas, Asal) diperbarui; data lokal dipertahankan.
+ * Santri API yang tidak muncul lagi diarsipkan (terhapus=1), tidak dihapus permanen.
+ */
+santriRouter.post('/sinkron/data-induk', peran('admin', 'super_admin'), asyncHandler(async (req, res) => {
+  const { url, kunci } = konfigurasiDataInduk();
+  if (!kunci) {
+    return gagal(res, 503, 'Integrasi Data Induk belum dikonfigurasi. Isi DATA_INDUK_API_KEY di .env server.');
+  }
+  let dataApi;
+  try {
+    dataApi = await ambilSemuaSantriApi(url, kunci);
+  } catch (error) {
+    return gagal(res, 502, error?.message || 'Sinkronisasi Data Induk gagal. Data lokal tidak diubah.');
+  }
+
+  const waktu = now();
+  const tahun = tahunDipakai();
+  const ringkasan = { total_api: dataApi.length, baru: 0, diperbarui: 0, diaktifkan_kembali: 0, diarsipkan: 0 };
+  transaksi(() => {
+    const semuaLama = all('SELECT nis, nama, kelas, tingkat, jurusan, rombel, asal, status, sumber_data, terhapus FROM santri');
+    const petaLama = new Map(semuaLama.map((s) => [s.nis, s]));
+    const nisApi = new Set();
+
+    for (const item of dataApi) {
+      nisApi.add(item.nis);
+      const kelas = parseKelas(item.kelas);
+      const tingkat = kelas.tingkat || null;
+      const jurusan = kelas.jurusan || null;
+      const rombel = kelas.rombel || null;
+      const asal = item.asal || null;
+      const lama = petaLama.get(item.nis);
+
+      if (lama) {
+        if (Number(lama.terhapus) === 1) ringkasan.diaktifkan_kembali += 1;
+        ringkasan.diperbarui += 1;
+        run(`UPDATE santri SET nama=?, kelas=?, tingkat=?, jurusan=?, rombel=?, asal=?,
+               sumber_data='api', sinkron_terakhir=?, terhapus=0, updated_at=? WHERE nis=?`,
+          [item.nama, item.kelas, tingkat, jurusan, rombel, asal, waktu, waktu, item.nis]);
+      } else {
+        ringkasan.baru += 1;
+        run(`INSERT INTO santri (nis,nama,kelas,tingkat,jurusan,rombel,asal,program,kategori,status,
+               kelompok_id,tahun_id,mursyid_id,posisi_awal_k,posisi_kini_k,terhapus,sumber_data,sinkron_terakhir,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,'Biasa','Reguler',?,NULL,?,NULL,0,0,0,'api',?,?,?)`,
+          [item.nis, item.nama, item.kelas, tingkat, jurusan, rombel, asal, item.status,
+           tahun?.id || null, waktu, waktu, waktu]);
+      }
+    }
+
+    // Hanya santri bersumber API yang hilang dari API yang diarsipkan.
+    const hilang = semuaLama
+      .filter((s) => s.sumber_data === 'api' && Number(s.terhapus) === 0 && !nisApi.has(s.nis))
+      .map((s) => s.nis);
+    for (let i = 0; i < hilang.length; i += 400) {
+      const bagian = hilang.slice(i, i + 400);
+      const tanda = bagian.map(() => '?').join(',');
+      ringkasan.diarsipkan += run(
+        `UPDATE santri SET terhapus=1, updated_at=? WHERE sumber_data='api' AND terhapus=0 AND nis IN (${tanda})`,
+        [waktu, ...bagian]
+      ).changes;
+    }
+
+    log({ tabel: 'santri', aksi: 'sinkron_data_induk', detail: ringkasan, oleh: req.user.username });
+  });
+
+  return sukses(res, { ...ringkasan, sinkron_terakhir: waktu },
+    `Sinkronisasi Data Induk selesai: ${ringkasan.baru} baru, ${ringkasan.diperbarui} diperbarui, ${ringkasan.diarsipkan} diarsipkan.`);
 }));
 
 santriRouter.get('/:nis/riwayat', asyncHandler((req, res) => {
@@ -208,7 +285,21 @@ santriRouter.post('/', peran('admin', 'sekretaris', 'operator', 'super_admin'), 
 santriRouter.put('/:nis', peran('admin', 'sekretaris', 'operator', 'super_admin', 'muhaffidh'), asyncHandler((req, res) => {
   const lama = get('SELECT * FROM santri WHERE nis = ?', [req.params.nis]);
   if (!lama) return gagal(res, 404, 'Santri tidak ditemukan.');
-  const b = { ...lama, ...body(req), nis: lama.nis };
+  const masuk = body(req);
+  const b = { ...lama, ...masuk, nis: lama.nis };
+  if (lama.sumber_data === 'api') {
+    // NIS, Nama, Kelas, dan Asal milik Data Induk tidak boleh diubah dari aplikasi.
+    const terkunci = [['nama', 'Nama'], ['kelas', 'Kelas'], ['asal', 'Asal']];
+    const diubah = terkunci
+      .filter(([kunci]) => kunci in masuk && normCell(masuk[kunci]) !== normCell(lama[kunci]))
+      .map(([, label]) => label);
+    if (diubah.length) {
+      return gagal(res, 400, `Data Induk: ${diubah.join(', ')} tidak dapat diubah dari aplikasi. Ubah di Buku Induk lalu jalankan Sinkron Data Induk.`);
+    }
+    b.nama = lama.nama;
+    b.kelas = lama.kelas;
+    b.asal = lama.asal;
+  }
   if (!b.tahun_id) {
     const tahun = tahunDipakai();
     if (tahun) b.tahun_id = tahun.id;
@@ -322,7 +413,8 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     seen[item.nis] = item.baris;
     const lama = petaSantri.get(item.nis) || null;
     if (otomatis) {
-      const kelasSumber = item.kelas || lama?.kelas || '';
+      const terkunciApi = lama?.sumber_data === 'api';
+      const kelasSumber = terkunciApi ? lama.kelas : (item.kelas || lama?.kelas || '');
       const k = parseKelas(kelasSumber);
       if (!k.ok) item.errors.push('Kelas wajib diisi (format bebas).');
       if (!item.nama && !lama) item.errors.push('Nama kosong untuk santri baru.');
@@ -335,10 +427,10 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
       if (!kt) item.errors.push(`Kategori "${item.kategori}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
       const st = normStatusSantri(item.status || lama?.status || 'Aktif');
       if (!st) item.errors.push(`Status "${item.status}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
-      item.nama = item.nama || lama?.nama || '';
+      item.nama = terkunciApi ? lama.nama : (item.nama || lama?.nama || '');
       item.kelas = kelasSumber;
       item.program = pr; item.kategori = kt; item.status = st;
-      item.asal = item.asal || lama?.asal || '';
+      item.asal = terkunciApi ? (lama.asal || '') : (item.asal || lama?.asal || '');
       if (item.kelompok) {
         const g = cariKelompokImport(item.kelompok, daftarKelompok);
         if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
@@ -376,7 +468,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
         const st = normStatusSantri(item.status);
         if (!st) item.errors.push(`Status "${item.status}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
         else item.status = st;
-        const kelasSumber = item.kelas || lama.kelas;
+        const kelasSumber = lama.sumber_data === 'api' ? lama.kelas : (item.kelas || lama.kelas);
         const k = parseKelas(kelasSumber);
         if (!k.ok && st === 'Aktif') item.errors.push('Kelas wajib diisi (format bebas).');
         if (!item.errors.length) {
