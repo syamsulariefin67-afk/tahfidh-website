@@ -119,18 +119,38 @@ function statusDariApi(nilai) {
   return 'Aktif';
 }
 
+function alamatKkDariApi(baris) {
+  // API belum selalu mengirim alamat KK; dukung beberapa bentuk field bila tersedia.
+  const kandidat = [
+    baris?.keluarga?.kabupaten_kota,
+    baris?.keluarga?.kab_kota,
+    baris?.alamat_kk?.kabupaten_kota,
+    baris?.alamat_kk?.kab_kota,
+    baris?.alamat_kabupaten_kota,
+    baris?.kabupaten_kota,
+    baris?.kab_kota,
+  ];
+  for (const nilai of kandidat) {
+    const teks = String(nilai ?? '').trim().slice(0, 255);
+    if (teks) return teks;
+  }
+  return '';
+}
+
 /**
  * Petakan field Buku Induk ke Data Master Santri:
- * NIS = nis, Nama = nama, Kelas = rombel.nama, Asal = kamar.rayon.
+ * NIS = nis, Nama = nama, Kelas = rombel.nama.
+ * Asal tidak lagi memakai rayon; diisi dari kabupaten/kota alamat KK
+ * (tabel data_induk_asal hasil ekspor Buku Induk, atau field API bila tersedia).
  * Cakupan sinkronisasi saat ini: santri putra (pondok PA) saja.
  */
 export function petakanSantriApi(baris) {
   const nis = String(baris?.nis ?? '').trim().slice(0, 32);
   const nama = String(baris?.nama ?? '').trim().slice(0, 255);
   const kelas = String(baris?.rombel?.nama ?? '').trim().slice(0, 64);
-  const asal = String(baris?.kamar?.rayon ?? baris?.pondok ?? '').trim().slice(0, 255);
+  const asalApi = alamatKkDariApi(baris);
   if (!nis || !nama || !kelas) {
     throw new Error(`Data santri dari Buku Induk tidak lengkap (NIS ${nis || 'kosong'}). Sinkronisasi dibatalkan.`);
   }
-  return { nis, nama, kelas, asal, status: statusDariApi(baris?.status) };
+  return { nis, nama, kelas, asal_api: asalApi || null, status: statusDariApi(baris?.status) };
 }

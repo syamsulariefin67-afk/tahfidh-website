@@ -124,6 +124,13 @@ CREATE TABLE IF NOT EXISTS santri (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
+-- Salinan kabupaten/kota alamat KK dari ekspor Buku Induk, dipakai sebagai sumber field Asal.
+CREATE TABLE IF NOT EXISTS data_induk_asal (
+  nis             VARCHAR(32) PRIMARY KEY,
+  kabupaten_kota  VARCHAR(255) NOT NULL DEFAULT '',
+  updated_at      VARCHAR(40) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS wilayah (
   nama        VARCHAR(128) PRIMARY KEY,
   created_at  VARCHAR(40) NOT NULL

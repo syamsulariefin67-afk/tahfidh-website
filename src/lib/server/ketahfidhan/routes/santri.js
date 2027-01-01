@@ -203,6 +203,7 @@ santriRouter.post('/sinkron/data-induk', peran('admin', 'super_admin'), asyncHan
   transaksi(() => {
     const semuaLama = all('SELECT nis, nama, kelas, tingkat, jurusan, rombel, asal, status, sumber_data, terhapus FROM santri');
     const petaLama = new Map(semuaLama.map((s) => [s.nis, s]));
+    const petaAsal = new Map(all('SELECT nis, kabupaten_kota FROM data_induk_asal').map((a) => [a.nis, a.kabupaten_kota || '']));
     const nisApi = new Set();
 
     for (const item of dataApi) {
@@ -211,8 +212,12 @@ santriRouter.post('/sinkron/data-induk', peran('admin', 'super_admin'), asyncHan
       const tingkat = kelas.tingkat || null;
       const jurusan = kelas.jurusan || null;
       const rombel = kelas.rombel || null;
-      const asal = item.asal || null;
       const lama = petaLama.get(item.nis);
+      // Asal = kabupaten/kota alamat KK dari Buku Induk; jangan pernah memakai rayon.
+      let asal;
+      if (petaAsal.has(item.nis)) asal = petaAsal.get(item.nis) || null;
+      else if (item.asal_api) asal = item.asal_api;
+      else asal = lama?.asal || null;
 
       if (lama) {
         if (Number(lama.terhapus) === 1) ringkasan.diaktifkan_kembali += 1;
