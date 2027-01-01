@@ -98,7 +98,7 @@
 		&& row.tanggal === date && row.status === 'diajukan') || null);
 	const permintaanDitolak = $derived(editRequests.find((row) => String(row.kelompok_id) === String(groupId)
 		&& row.tanggal === date && row.status === 'ditolak') || null);
-	const dateLocked = $derived(!pengelola && date !== today && !izinEdit);
+	const dateLocked = $derived(Boolean(date) && !pengelola && date !== today && !izinEdit);
 	const bisaAjukan = $derived(Boolean(groupId) && !pengelola
 		&& String(kelompokAktif?.mursyid_id || '') === String(user.orang_id || ''));
 	const ownEditNotices = $derived(editRequests.filter((row) => {

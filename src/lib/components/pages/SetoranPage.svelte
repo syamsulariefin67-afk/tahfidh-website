@@ -103,7 +103,7 @@
 		String(kelompokAktif?.program || '').toLowerCase() === 'khotimin' ||
 		String(kelompokAktif?.jenis || '').toLowerCase() === 'khotimin'
 	);
-	const needsEditPermission = $derived(!bebasTanggal && date !== today);
+	const needsEditPermission = $derived(Boolean(date) && !bebasTanggal && date !== today);
 	const izinEdit = $derived.by(() => {
 		const row = editRequests.find((item) => String(item.kelompok_id) === String(groupId)
 			&& item.tanggal === date && item.status === 'disetujui' && !item.selesai_at) || null;
