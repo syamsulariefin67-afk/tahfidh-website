@@ -461,9 +461,6 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
           if (!st) item.errors.push(`Status "${statusSumber}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
         }
         item.program = pr; item.kategori = kt; item.status = st;
-        if (!pr && !kt && !st && !item.kelompok) {
-          item.errors.push('Tidak ada data lokal yang diisi untuk NIS ini.');
-        }
         if (item.kelompok) {
           const g = cariKelompokImport(item.kelompok, daftarKelompok);
           if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
@@ -480,7 +477,13 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
           }
         }
         item.belum_kelompok = st === 'Aktif' && !item.kelompok_id;
-        if (!item.errors.length) item.action = 'upd';
+        if (!item.errors.length) {
+          const sama = (lama.program || '') === (pr || '')
+            && (lama.kategori || '') === (kt || '')
+            && (lama.status || '') === (st || '')
+            && (lama.kelompok_id || null) === (item.kelompok_id || null);
+          item.action = sama ? 'skip' : 'upd';
+        }
       }
     } else if (mode === 'baru') {
       if (lama) item.errors.push(`NIS ${item.nis} sudah ada (${lama.nama}). Gunakan Impor Kenaikan.`);
@@ -529,7 +532,9 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     }
     return item;
   });
-  const valid = hasil.filter((x) => !x.errors.length);
+  const valid = hasil.filter((x) => !x.errors.length && x.action !== 'skip');
+  const dilewati = hasil.filter((x) => !x.errors.length && x.action === 'skip').length;
+  const galat = hasil.filter((x) => x.errors.length).length;
   const belumKelompok = valid.filter((x) => x.belum_kelompok).length;
   if (simpanFlag) {
     transaksi(() => {
@@ -550,7 +555,8 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
             mode,
             jumlah: valid.length,
             baru: valid.filter((x) => x.action === 'new').length,
-            diperbarui: valid.filter((x) => x.action === 'upd').length
+            diperbarui: valid.filter((x) => x.action === 'upd').length,
+            dilewati
           },
           oleh: req.user.username
         });
@@ -558,7 +564,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     });
   }
   return sukses(res, {
-    total: hasil.length, valid: valid.length, galat: hasil.length - valid.length,
+    total: hasil.length, valid: valid.length, galat, dilewati,
     baru: valid.filter((x) => x.action === 'new').length,
     diperbarui: valid.filter((x) => x.action === 'upd').length,
     belumKelompok,
@@ -570,6 +576,23 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     ]),
     disimpan: simpanFlag,
   });
+}));
+
+/**
+ * CSV siap isi untuk Impor Data Lokal: memuat santri yang sudah ada dari
+ * Data Induk beserta data lokalnya saat ini (Program, Kategori, Status, Kelompok).
+ */
+santriRouter.get('/import/template-lokal', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
+  const daftar = all(`SELECT s.nis, s.nama, s.kelas, s.asal, s.program, s.kategori, s.status,
+      COALESCE(k.nama, k.kode, '') AS kelompok
+    FROM santri s LEFT JOIN kelompok k ON k.id = s.kelompok_id
+    WHERE s.terhapus = 0 AND s.sumber_data = 'api'
+    ORDER BY CAST(NULLIF(s.kelas, '') AS INTEGER), s.kelas, s.nama, s.nis`);
+  const csv = keCsv([
+    ['NIS', 'Nama', 'Kelas', 'Asal', 'Program', 'Kategori', 'Status', 'Kelompok'],
+    ...daftar.map((s) => [s.nis, s.nama, s.kelas, s.asal || '', s.program || '', s.kategori || '', s.status || '', s.kelompok || '']),
+  ]);
+  return sukses(res, { csv, jumlah: daftar.length, nama: 'data-lokal-santri.csv' });
 }));
 
 santriRouter.get('/ekspor/csv', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {

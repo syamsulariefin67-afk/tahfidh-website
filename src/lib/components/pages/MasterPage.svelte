@@ -717,7 +717,7 @@
 	{/if}
 </div>
 
-{#if importDialog}<ImportData jenis={importDialog} {years} onclose={() => importDialog = ''} onsaved={(result) => { notice = importDialog === 'santri' ? `${result.valid || 0} baris diproses: ${result.diperbarui || 0} data lokal diperbarui${result.belumKelompok ? `, ${result.belumKelompok} belum dapat kelompok` : ''}.` : `${result.valid || 0} baris disimpan.`; void muat(); }} />{/if}
+{#if importDialog}<ImportData jenis={importDialog} {years} onclose={() => importDialog = ''} onsaved={(result) => { notice = importDialog === 'santri' ? `${result.diperbarui || 0} data lokal diperbarui${result.dilewati ? `, ${result.dilewati} baris tidak berubah` : ''}${result.belumKelompok ? `, ${result.belumKelompok} belum dapat kelompok` : ''}.` : `${result.valid || 0} baris disimpan.`; void muat(); }} />{/if}
 {#if exportData}
 	<div class="dialog-latar fixed inset-0 z-[100] grid place-items-center bg-black/45 p-4" role="presentation">
 		<div role="dialog" aria-modal="true" aria-labelledby="export-title" class="dialog-panel w-full max-w-[880px] rounded-xl border border-line bg-white p-5 shadow-xl">
