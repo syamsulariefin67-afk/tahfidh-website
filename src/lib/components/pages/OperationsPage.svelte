@@ -808,7 +808,9 @@
 	.rekap-download[open] summary { border-color: color-mix(in srgb, var(--color-leaf) 40%, var(--color-line)); }
 	.rekap-caret { width: 10px; height: 7px; color: var(--color-muted); transition: transform .15s ease; }
 	.rekap-download[open] .rekap-caret { transform: rotate(180deg); }
-	.rekap-download-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; min-width: 228px; padding: 4px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-card); background: var(--color-paper); box-shadow: 0 12px 30px rgb(23 40 30 / .16); }
+	.rekap-download-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; min-width: 228px; max-width: calc(100vw - 24px); padding: 4px; border: 1px solid var(--color-line); border-radius: var(--ds-radius-card); background: var(--color-paper); box-shadow: 0 12px 30px rgb(23 40 30 / .16); }
+	.rekap-download:not([open]) .rekap-download-menu { display: none; }
+	.rekap-download-menu .rekap-download-item { white-space: normal; line-height: 1.3; }
 	.rekap-download-item { width: 100%; padding: 9px 12px; border: 0; border-radius: var(--ds-radius-control); background: transparent; color: var(--color-ink); font: inherit; font-size: var(--ds-font-body); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
 	.rekap-download-item:hover:not(:disabled) { background: var(--color-cream); }
 	.rekap-download-item:disabled { opacity: .45; cursor: not-allowed; }
@@ -839,7 +841,7 @@
 		.rekap-toolbar { padding: 8px 10px; }
 		.rekap-actions { width: 100%; justify-content: space-between; margin-left: 0; padding-bottom: 8px; }
 		.rekap-tab { padding: 9px 7px; font-size: var(--ds-font-body); }
-		.rekap-download-menu { right: auto; left: 0; }
+		.rekap-download-menu { right: 0; left: auto; }
 	}
 
 </style>
