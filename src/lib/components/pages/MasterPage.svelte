@@ -724,7 +724,7 @@
 			<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => exportData = null}>×</button>
 			<h3 id="export-title" class="mb-4 text-[17px] font-semibold">{exportData.judul}</h3>
 			<pre class="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-3 text-[11px]">{exportData.csv.split(/\r?\n/).slice(0, 8).join('\n')}{exportData.csv.split(/\r?\n/).length > 8 ? '\n…' : ''}</pre>
-			<div class="mt-4 flex flex-wrap justify-end gap-2"><button type="button" onclick={async () => { try { await navigator.clipboard.writeText(exportData.csv); notice = 'CSV disalin ke papan klip.'; } catch { errorMessage = 'Gagal menyalin CSV.'; } }} class="rounded-lg border border-line px-3 py-2 text-sm">Salin CSV</button><Button type="button" size="sm" onclick={() => unduhCsv(exportData.nama || 'ekspor-ketahfidhan.csv', exportData.csv)}>Unduh .csv</Button></div>
+			<div class="mt-4 flex flex-wrap justify-end gap-2"><button type="button" onclick={async () => { try { await navigator.clipboard.writeText(exportData.csv); notice = 'CSV disalin ke papan klip.'; } catch { errorMessage = 'Gagal menyalin CSV.'; } }} class="rounded-lg border border-line px-3 py-2 text-sm">Salin CSV</button><Button type="button" size="sm" onclick={() => unduhCsv(exportData.nama || 'ekspor-halaqah.csv', exportData.csv)}>Unduh .csv</Button></div>
 		</div>
 	</div>
 {/if}

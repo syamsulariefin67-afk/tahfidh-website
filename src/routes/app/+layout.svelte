@@ -4,6 +4,8 @@
 	let { children, data }: LayoutProps = $props();
 </script>
 
+<svelte:head><title>Halaqah</title></svelte:head>
+
 <AppShell user={data.user}>
 	{@render children()}
 </AppShell>

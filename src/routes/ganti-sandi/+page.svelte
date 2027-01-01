@@ -40,15 +40,15 @@
 	}
 </script>
 
-<svelte:head><title>Ganti sandi · BMTK Tahfidh Al-Amien</title></svelte:head>
+<svelte:head><title>Ganti sandi · Halaqah</title></svelte:head>
 <main class="login-page">
 	<div class="login-content">
 		<div class="login-card">
 			<div class="login-logo">
-				<img src={temaLogo === 'gelap' ? '/logo-kufi-putih.png' : '/logo-kufi.png'} alt="Logo Ketahfidhan" />
+				<img src={temaLogo === 'gelap' ? '/logo-halaqah-putih.png' : '/logo-halaqah.png'} alt="Logo Halaqah" />
 			</div>
 			<div class="login-heading">
-				<p class="login-kicker">SISTEM KETAHFIDHAN</p>
+				<p class="login-kicker">HALAQAH</p>
 				<h1>Ganti Sandi</h1>
 				<p>Halo, {data.nama || data.nia}</p>
 			</div>

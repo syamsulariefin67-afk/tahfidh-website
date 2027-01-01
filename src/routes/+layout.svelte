@@ -19,12 +19,12 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href="/favicon-32x32.png?v=5" sizes="32x32" type="image/png" />
-	<link rel="icon" href="/favicon-16x16.png?v=5" sizes="16x16" type="image/png" />
-	<link rel="icon" href="/favicon.png?v=5" sizes="192x192" type="image/png" />
-	<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=5" />
-	<title>BMTK Tahfidh Al-Amien</title>
-	<meta name="description" content="Sistem pengelolaan kegiatan Ketahfidhan Ma'had Tahfidh Al-Qur'an." />
+	<link rel="icon" href="/favicon-32x32.png?v=6" sizes="32x32" type="image/png" />
+	<link rel="icon" href="/favicon-16x16.png?v=6" sizes="16x16" type="image/png" />
+	<link rel="icon" href="/favicon.png?v=6" sizes="192x192" type="image/png" />
+	<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6" />
+	<title>Halaqah</title>
+	<meta name="description" content="Halaqah — sistem pengelolaan kegiatan Ketahfidhan Ma'had Tahfidh Al-Qur'an." />
 </svelte:head>
 
 {@render children()}

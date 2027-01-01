@@ -140,8 +140,8 @@
 				<span class="garis"></span><span class="garis"></span><span class="garis"></span>
 			</button>
 			<a href="/app/beranda" class="brand-link">
-				<span class="brand-logo"><img src={tema === 'gelap' ? '/logo-kufi-putih.png' : '/logo-kufi.png'} alt="" /></span>
-				<span class="brand-copy"><strong>Sistem Ketahfidhan</strong><small>Ma'had Tahfidh Al-Qur'an</small></span>
+				<span class="brand-logo"><img src={tema === 'gelap' ? '/logo-halaqah-putih.png' : '/logo-halaqah.png'} alt="" /></span>
+				<span class="brand-copy"><strong>Halaqah.</strong><small>Ma'had Tahfidh Al-Qur'an</small><small>Pondok Pesantren Al-Amien Prenduan</small></span>
 			</a>
 		</div>
 		<div class="account-area">
@@ -241,12 +241,14 @@
 	.topbar { position:relative; z-index:60; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; height:var(--ds-topbar-height, 64px); padding:0 22px; background:var(--color-paper); border-bottom:1px solid var(--color-line); box-shadow:0 2px 10px rgb(31 65 43 / .045); }
 	.brand-area,.brand-link { display:flex; align-items:center; }
 	.brand-area { gap:14px; min-width:0; }
-	.brand-link { gap:10px; text-decoration:none; color:#0b6b34; }
-	.brand-logo { display:grid; place-items:center; width:36px; height:36px; flex-shrink:0; overflow:hidden; background:transparent; }
-	.brand-logo img { width:34px; height:34px; object-fit:contain; }
+	.brand-link { gap:10px; min-width:0; text-decoration:none; color:#0b6b34; }
+	.brand-logo { display:grid; place-items:center; width:48px; height:48px; flex-shrink:0; overflow:hidden; background:transparent; }
+	.brand-logo img { display:block; width:46px; height:46px; object-fit:contain; }
+	.brand-copy { min-width:0; }
 	.brand-copy strong,.brand-copy small { display:block; white-space:nowrap; }
-	.brand-copy strong { font-size:12.5px; font-weight:750; line-height:1.2; color:#0a5c2e; }
-	.brand-copy small { margin-top:2px; color:#648072; font-size:9.5px; }
+	.brand-copy strong { font-size:18px; font-weight:750; letter-spacing:-.015em; line-height:1.08; color:#0a5c2e; }
+	.brand-copy small { margin-top:1px; color:#648072; font-size:8.8px; line-height:1.28; }
+	.brand-copy small + small { margin-top:0; }
 	.sidebar-toggle { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; width:34px; height:34px; padding:0; border:0; border-radius:0; background:transparent; cursor:pointer; }
  	.sidebar-toggle .garis { display:block; width:19px; height:2px; background:var(--color-leaf); transition:transform .24s ease, opacity .18s ease, background .15s ease; }
  	.sidebar-toggle:hover .garis { background:var(--color-ember); }
@@ -405,7 +407,11 @@
 	@media (max-width:767px) {
 		.topbar { height:var(--ds-topbar-height-mobile, 58px); padding:0 12px; }
 		.brand-area { gap:8px; }
-		.brand-copy small { display:none; }
+		.brand-link { gap:7px; }
+		.brand-logo { width:39px; height:39px; }
+		.brand-logo img { width:37px; height:37px; }
+		.brand-copy strong { font-size:15px; }
+		.brand-copy small { font-size:7.5px; line-height:1.22; }
 		.account-copy { display:none; }
 		.sidebar { top:var(--ds-topbar-height-mobile, 58px); }
 		.workspace-overlay { inset:var(--ds-topbar-height-mobile, 58px) 0 0; }

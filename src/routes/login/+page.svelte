@@ -107,18 +107,18 @@
 	}
 </script>
 
-<svelte:head><title>Masuk · BMTK Tahfidh Al-Amien</title></svelte:head>
+<svelte:head><title>Masuk · Halaqah</title></svelte:head>
 
 <main class="login-page">
 	<section class="login-content" aria-labelledby="login-title">
 		<div class="login-card">
 			<div class="login-logo">
-				<img src={temaLogo === 'gelap' ? '/logo-kufi-putih.png' : '/logo-kufi.png'} alt="Logo Ma'had Tahfidh Al-Qur'an Al-Amien" />
+				<img src={temaLogo === 'gelap' ? '/logo-halaqah-putih.png' : '/logo-halaqah.png'} alt="Logo Halaqah" />
 			</div>
 			<div class="login-heading">
 				<p class="login-kicker">MA'HAD TAHFIDH AL-QUR'AN</p>
 				<h1 id="login-title">Selamat datang</h1>
-				<p>Masuk ke akun Tahfidh App</p>
+				<p>Masuk ke akun Halaqah</p>
 			</div>
 
 			<form onsubmit={masuk} autocomplete="off">
@@ -221,7 +221,7 @@
 					type="button"
 					class="text-action"
 					onclick={() =>
-						(info = 'Gunakan NIA dan kata sandi yang diberikan oleh pengelola Tahfidh App.')}
+						(info = 'Gunakan NIA dan kata sandi yang diberikan oleh pengelola Halaqah.')}
 				>
 					Panduan akses
 				</button>
@@ -229,7 +229,7 @@
 		</div>
 
 		<footer class="login-footer">
-			<strong>Tahfidh App</strong><span>·</span><span>v0.0.1</span><span>·</span><span>
+			<strong>Halaqah</strong><span>·</span><span>v0.0.1</span><span>·</span><span>
 				Pondok Pesantren Al-Amien Prenduan
 			</span>
 		</footer>

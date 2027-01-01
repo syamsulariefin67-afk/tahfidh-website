@@ -331,9 +331,9 @@
 	box-shadow: 0 9px 24px rgb(9 59 44 / .25);
 }
 .login-logo img {
-	width: 52px;
-	height: 52px;
-	padding: 8px;
+	width: 60px;
+	height: 60px;
+	padding: 4px;
 	object-fit: contain;
 }
 .login-heading {
@@ -528,7 +528,7 @@
 	.login-page { padding: 28px 16px 18px; }
 	.login-card { padding: 16px 19px 20px; }
 	.login-logo { width: 70px; height: 70px; margin-top: -50px; }
-	.login-logo img { width: 50px; height: 50px; padding: 8px; }
+	.login-logo img { width: 52px; height: 52px; padding: 4px; }
 	.login-heading h1 { font-size: 23px; }
 	.login-footer { gap: 5px; font-size: 9px; }
 }
