@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
 	import StatusBadge from '../ui/StatusBadge.svelte';
@@ -25,6 +26,8 @@
 	let error = $state('');
 	let notice = $state('');
 	let loading = $state(true);
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	let saving = $state(false);
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 	const today = hariIniJakarta();
@@ -206,12 +209,6 @@
 	<p class="mt-1 text-sm text-white">Alihkan akses kelompok tasmi' sementara pada sesi yang dipilih.</p>
 </div>
 
-{#if error && !dialog}
-	<div role="alert" class="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>
-{/if}
-{#if notice}
-	<div role="status" class="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>
-{/if}
 {#if !admin}
 	<div class="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Anda hanya bisa melihat. Hanya admin, sekretaris, atau operator yang dapat mengalihkan.</div>
 {/if}
@@ -396,9 +393,6 @@
 			<p class="alihan-dialog-info">Pilih kelompok tujuan. Satu alihan berlaku untuk seluruh santri dalam kelompok ini, bukan per santri. Muhaffidh penerima dapat mengisi setoran hanya pada sesi yang dipilih sampai tanggal selesai.</p>
 			{#if dialog.alihan_sebelumnya}
 				<p class="alihan-dialog-info">Kelompok ini sudah memiliki alihan sampai {formatTanggalSingkat(dialog.alihan_sebelumnya.selesai)}. Tanggal mulai diisi setelah periode tersebut agar tidak tumpang tindih.</p>
-			{/if}
-			{#if error}
-				<p role="alert" class="alihan-dialog-error">{error}</p>
 			{/if}
 			<div class="alihan-dialog-grid">
 				<label>Kelompok tujuan

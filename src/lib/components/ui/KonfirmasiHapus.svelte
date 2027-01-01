@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Button from './Button.svelte';
+	import { toast } from '#lib/toast.js';
 
 	let {
 		judul = 'Hapus data',
@@ -29,6 +30,7 @@
 	let teks = $state('');
 	let busy = $state(false);
 	let galat = $state('');
+	$effect(() => { if (galat) { const pesan = galat; galat = ''; toast.error(pesan); } });
 	const siap = $derived(teks.trim().toUpperCase() === 'HAPUS');
 
 	async function kirim() {
@@ -111,7 +113,6 @@
 			/>
 		</label>
 
-		{#if galat}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{galat}</p>{/if}
 
 		<div class="mt-5 flex justify-end gap-2">
 			<Button variant="secondary" onclick={onclose} disabled={busy}>Batal</Button>

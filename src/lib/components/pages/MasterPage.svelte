@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, unduhCsv } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import ImportData from './ImportData.svelte';
 	import Button from '../ui/Button.svelte';
@@ -70,6 +71,9 @@
 	let fotoBusy = $state(false);
 	let fotoError = $state('');
 	let fotoInput = $state<HTMLInputElement | null>(null);
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
+	$effect(() => { if (fotoError) { const pesan = fotoError; fotoError = ''; toast.error(pesan); } });
 	const fotoAkunUrl = $derived(profile.foto_versi ? `/api/orang/akun-saya/foto?v=${encodeURIComponent(profile.foto_versi)}` : '');
 	const inisialAkun = $derived((profile.nama || user.nama || user.orang_id || '?').trim().split(/\s+/).slice(0, 2).map((bagian: string) => bagian[0]).join('').toUpperCase());
 	const pengaturanLanjutanEnabled = false;
@@ -720,8 +724,6 @@
 	</div>
 {/if}
 
-{#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}<button class="float-right font-semibold" onclick={() => errorMessage = ''}>Tutup</button></div>{/if}
-{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 {#if credentials.length}
 	<section class="mb-4 rounded-xl border border-line bg-white p-4" aria-label="Kredensial akun baru">
 		<div class="flex items-center justify-between"><h3 class="font-semibold">Kredensial akun baru</h3><button type="button" onclick={() => credentials = []}>Tutup</button></div>
@@ -789,7 +791,6 @@
 		<div role="dialog" aria-modal="true" aria-label={groupDialog.type === 'anggota' ? 'Detail kelompok' : 'Bubarkan kelompok'} tabindex="-1" class="dialog-latar fixed inset-0 z-50 grid place-items-center bg-forest/40 p-4"><section class="dialog-panel max-h-[90dvh] w-full max-w-4xl overflow-auto rounded-xl border border-line bg-white p-5">
 			<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => groupDialog = null}>×</button>
 			<div class="flex items-center justify-between"><h3 class="font-semibold">{groupDialog.type === 'anggota' ? 'Detail kelompok' : 'Bubarkan kelompok'}</h3></div>
-			{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{errorMessage}</p>{/if}
 			{#if kelompokDialog}
 				<div class="mt-4 rounded-xl border border-line bg-cream/60 p-4">
 					<div class="flex flex-wrap items-start justify-between gap-3">
@@ -1020,7 +1021,6 @@
 					{/if}
 				</div>
 				<small class="foto-petunjuk">JPG, PNG, atau WebP · otomatis diperkecil</small>
-				{#if fotoError}<small class="foto-galat" role="alert">{fotoError}</small>{/if}
 				<div class="akun-nama">{profile.nama || user.nama}</div>
 				{#if peranAkun && peranAkun !== (profile.nama || user.nama)}<p class="akun-peran">{peranAkun}</p>{/if}
 				<dl class="akun-data akun-data-tengah">
@@ -1067,7 +1067,6 @@
 		{:else}
 <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><label class="text-sm font-medium">Nomor<input disabled value={form.nomor} class="mt-1.5 w-full rounded-xl border border-line bg-sand px-3 py-2.5" /></label><label class="text-sm font-medium">Jenis<select bind:value={form.jenis} onchange={() => { form.program = form.jenis === 'Khotimin' ? 'Khotimin' : 'Biasa'; if (form.jenis === 'Khotimin') form.tingkat = ''; }} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="Tasmi'">Tasmi'</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Kelas / tingkat<input bind:value={form.tingkat} disabled={form.jenis === 'Khotimin'} class="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5" /></label><label class="text-sm font-medium">Program<select bind:value={form.program} disabled={form.jenis === 'Khotimin'} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option>Biasa</option><option>Takhassus</option><option>MAK</option><option>Khotimin</option></select></label><label class="text-sm font-medium">Muhaffidh<select bind:value={form.muhaffidh_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih muhaffidh</option>{#each people.filter((person) => person.status === 'Aktif' && person.peran?.includes('muhaffidh')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm font-medium">Mursyid<select bind:value={form.mursyid_id} required class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih mursyid</option>{#each people.filter((person) => person.status === 'Aktif' && person.peran?.includes('mursyid')) as person}<option value={person.id}>{person.nama}</option>{/each}</select></label><label class="text-sm font-medium">Wilayah<select bind:value={form.wilayah} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value="">Pilih wilayah</option>{#each regions as region}<option value={region.nama}>{region.nama}</option>{/each}</select></label><label class="text-sm font-medium">Status<select bind:value={form.aktif} class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5"><option value={1}>Aktif</option><option value={0}>Nonaktif</option></select></label></div>
 		{/if}
-		{#if errorMessage}<p role="alert" class="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{errorMessage}</p>{/if}
 		<div class="mt-4 flex justify-end gap-2"><Button type="submit">Simpan</Button></div>
 	</form></div>
 {/if}

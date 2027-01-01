@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { hitungAngka } from '#lib/actions/number-counter.js';
 	import Skeleton from '../ui/Skeleton.svelte';
 	import { formatTanggal, formatTanggalSingkat } from '#lib/tanggal.js';
@@ -10,6 +11,7 @@
 	let pendingApprovals = $state<any[]>([]);
 	let errorMessage = $state('');
 	let loading = $state(true);
+	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 	const canApprove = $derived(user.peran.some((role: string) => ['admin', 'super_admin'].includes(role)));
 	const menuAkses = $derived(new Set(user.menu_akses ?? idMenuBawaan(user.peran)));
 	// Hanya menu aktif (bukan "segera hadir") yang boleh tampil sebagai pintasan.
@@ -171,7 +173,6 @@
 	</section>
 {/if}
 
-{#if errorMessage}<p role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{errorMessage}</p>{/if}
 {#if loading && jumlahKartu}
 	<section class="stats" aria-label="Memuat ringkasan" aria-busy="true">
 		{#each Array.from({ length: jumlahKartu }) as _, i}

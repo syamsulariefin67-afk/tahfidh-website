@@ -3,6 +3,7 @@
 	import './layout.css';
 	import './design-system.css';
 	import './dark-theme.css';
+	import ToastHost from '#lib/components/ui/ToastHost.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -27,3 +28,4 @@
 </svelte:head>
 
 {@render children()}
+<ToastHost />

@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { bacaAkunDiingat, hapusAkunDiingat, simpanAkunDiingat } from '#lib/ingat-akun.js';
 	import './login.css';
 	let nia = $state('');
@@ -11,6 +12,8 @@
 	let info = $state('');
 	let err = $state('');
 	let loading = $state(false);
+	$effect(() => { if (info) { const pesan = info; info = ''; toast.info(pesan); } });
+	$effect(() => { if (err) { const pesan = err; err = ''; toast.error(pesan); } });
 	let temaLogo = $state<'terang' | 'gelap'>('terang');
 	let saranAkun = $state<{ nia: string; password: string } | null>(null);
 	let popoverAkun = $state(false);
@@ -117,9 +120,6 @@
 				<h1 id="login-title">Selamat datang</h1>
 				<p>Masuk ke akun Tahfidh App</p>
 			</div>
-
-			{#if err}<div class="login-message error" role="alert">{err}</div>{/if}
-			{#if info}<div class="login-message info" role="status">{info}</div>{/if}
 
 			<form onsubmit={masuk} autocomplete="off">
 				<!-- Login memakai NIA, bukan username atau email. -->

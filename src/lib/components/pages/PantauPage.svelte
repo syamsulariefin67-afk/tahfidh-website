@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import DateField from '../ui/DateField.svelte';
@@ -16,6 +17,7 @@
 	let loadingInput = $state(true);
 	let error = $state('');
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
+	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	const sesiTersedia = $derived<string[]>(Array.isArray(data.kalender?.sesi) ? data.kalender.sesi : []);
 
 	/** Urutkan kelompok secara alami: "Kelompok 2" sebelum "Kelompok 10". */
@@ -63,7 +65,6 @@
 	<p class="mt-1 text-sm text-white">Pantau kelengkapan setoran harian pada tanggal terpilih.</p>
 </div>
 
-{#if error}<p role="alert" class="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
 
 <div class="pantau-cards">
 	<section class="pantau-card" aria-labelledby="pantau-input-title">

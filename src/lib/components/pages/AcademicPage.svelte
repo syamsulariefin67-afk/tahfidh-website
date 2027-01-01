@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import Button from '../ui/Button.svelte';
 	import DateField from '../ui/DateField.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
@@ -29,6 +30,8 @@
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 	let yearForm = $state<any>({ nama: '', mulai: '' });
 	let yearFormOpen = $state(false);
 	let hapusTahunTarget = $state<any>(null);
@@ -36,6 +39,7 @@
 	let hapusTahunBusy = $state(false);
 	let hapusTahunError = $state('');
 	let berjalan = $state<any>(null);
+	$effect(() => { if (hapusTahunError) { const pesan = hapusTahunError; hapusTahunError = ''; toast.error(pesan); } });
 	let selectedYearId = $state('');
 	let yearMidRows = $state<any[]>([]);
 	let yearMidLoading = $state(false);
@@ -515,7 +519,6 @@
 <svelte:window onclick={(event) => { if (!(event.target instanceof Element) || !event.target.closest('.calendar-day')) tanggalDitandai = ''; }} />
 
 <div class="mb-5"><h2 class="text-xl font-semibold text-white">{title[module]}</h2><p class="mt-1 text-sm text-white">Atur tahun ajaran, periode, kalender efektif, dan pelaksanaan UHQ.</p></div>
-{#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
 {#if module === 'tahun'}
 	<div class="academic-layout">
@@ -645,7 +648,6 @@
 					Ketik nama tahun <strong class="text-ink">{hapusTahunTarget.nama}</strong> untuk mengonfirmasi
 					<input bind:value={hapusTahunKonfirmasi} required autocomplete="off" spellcheck="false" disabled={hapusTahunBusy} placeholder={hapusTahunTarget.nama} class="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
 				</label>
-				{#if hapusTahunError}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{hapusTahunError}</p>{/if}
 				<div class="mt-4 flex justify-end gap-2">
 					<Button type="button" variant="secondary" size="sm" onclick={tutupHapusTahun} disabled={hapusTahunBusy}>Batal</Button>
 					<Button type="submit" variant="danger" size="sm" disabled={hapusTahunBusy || hapusTahunKonfirmasi.trim() !== hapusTahunTarget.nama}>{hapusTahunBusy ? 'Menghapus...' : 'Hapus permanen'}</Button>
@@ -667,7 +669,6 @@
 					</div>
 					{#if selectedMidAktif}<span class="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">Mid aktif: {selectedMidAktif.nama}</span>{:else}<span class="rounded-full bg-cream px-2.5 py-1 text-[11px] text-muted">Belum ada Mid aktif</span>{/if}
 				</div>
-				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
 				{#if !selectedYearIsActive && selectedYear}
 					<p class="mt-3 rounded-lg bg-cream p-3 text-xs text-muted">Tahun ini berstatus {selectedYear.status}. Pengaturan tanggal dan status Mid hanya dapat dilakukan pada tahun ajaran aktif.</p>
 				{/if}
@@ -762,7 +763,6 @@
 					<div><p class="text-[10px] font-semibold uppercase tracking-wide text-muted">Tanggal dipilih</p><h3 class="mt-1 text-lg font-semibold text-ink">{formatTanggal(date)}</h3></div>
 					<span class={"calendar-status " + (calendarSelected?.sumber === 'manual' ? 'manual-status' : calendarSelected?.efektif ? 'active-status' : 'neutral-status')}>{calendarSelected?.sumber === 'manual' ? 'Manual' : calendarSelected?.efektif ? 'Efektif' : calendarSelected ? 'Libur' : 'Otomatis'}</span>
 				</div>
-				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
 				<label class="mt-3 block text-xs font-medium text-muted">Tanggal<DateField bind:value={date} min={rentangAktif?.min} max={rentangAktif?.max} onchange={muatTanggal} /></label>
 				<fieldset class="mt-4">
 					<legend class="text-xs font-semibold text-ink">Sesi pada tanggal ini</legend>
@@ -789,7 +789,6 @@
 				<button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => (calendarManageOpen = false)}>×</button>
 				<h3 class="text-lg font-semibold text-ink">Kelola kalender</h3>
 				<p class="mt-1 text-xs text-muted">Tandai rentang tanggal sebagai libur, atau kembalikan rentang itu ke jadwal otomatis.</p>
-				{#if errorMessage}<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>{/if}
 				<div class="mt-4 grid gap-3 sm:grid-cols-2">
 					<label class="text-xs font-medium text-muted">Dari tanggal<DateField bind:value={rangeForm.dari} min={rentangAktif?.min} max={rentangAktif?.max} required /></label>
 					<label class="text-xs font-medium text-muted">Sampai tanggal<DateField bind:value={rangeForm.sampai} min={rentangAktif?.min} max={rentangAktif?.max} required /></label>

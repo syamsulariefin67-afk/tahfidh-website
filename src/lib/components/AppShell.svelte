@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { MENU_GROUPS, PERAN_LABEL, idMenuBawaan } from '#lib/menu-akses.js';
 
 	let { user, children }: { user: { id: number; nama: string; orang_id?: string; foto_versi?: string | null; peran: string[]; semua_peran?: string[]; menu_akses?: string[] }; children: () => unknown } = $props();
@@ -14,6 +15,7 @@
 	let switching = $state('');
 	let errorMessage = $state('');
 	let tema = $state<'terang' | 'gelap'>('terang');
+	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 	let drawerLayout = $state(false);
 	let openGroups = $state<string[]>(['Utama']);
 	let previousPath = $state('');
@@ -199,7 +201,6 @@
 
 		<div class="utama">
 			{#if sedangNavigasi}<div class="nav-progress" role="progressbar" aria-label="Memuat halaman"><span></span></div>{/if}
-			{#if errorMessage}<p role="alert" class="mx-4 mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 lg:mx-5">{errorMessage}</p>{/if}
 			<main class="konten">
 				{#key page.url.pathname}
 					<div

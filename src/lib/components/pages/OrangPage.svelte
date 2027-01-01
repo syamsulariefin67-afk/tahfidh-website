@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import ImportData from './ImportData.svelte';
 	import Button from '../ui/Button.svelte';
 	import SearchField from '../ui/SearchField.svelte';
@@ -26,6 +27,8 @@
 	let error = $state('');
 	let notice = $state('');
 	let loading = $state(true);
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	const admin = $derived(user.peran.includes('admin') || user.peran.includes('super_admin'));
 	const sandiLabel = (row: any) => row.sandiAwal
 		? (admin ? (row.akun?.sandi_terlihat || 'password123') : 'Sandi awal (wajib diganti)')
@@ -98,7 +101,6 @@
 
 <div class="people-page">
 	<div class="heading"><div><h2>{judul || (group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf BMTK')}</h2><p>Satu orang, satu NIA, satu akun. NIA berasal dari data induk dan tidak dibuat otomatis oleh sistem. Login memakai NIA.</p></div><div class="actions"><Button variant="secondary" onclick={() => importOpen = true}>Impor</Button><Button variant="secondary" onclick={exportAccounts}>Ekspor</Button>{#if admin}{#if group === 'pengguna'}<Button variant="danger" onclick={() => { hapusOpen = true; error = ''; notice = ''; }}>Hapus data</Button>{/if}<Button onclick={() => form = { id: '', _baru: true, _edit: false, nama: '', peran: [group === 'asatidz' ? 'muhaffidh' : 'operator'], status: 'Aktif', email: '', telepon: '' }}>+ {group === 'asatidz' ? 'Asatidz' : group === 'pengguna' ? 'Pengguna' : 'Staf'}</Button>{/if}</div></div>
-	{#if error}<div class="message error" role="alert">{error} <button class="close-message" onclick={() => error = ''}>×</button></div>{/if}{#if notice}<div class="message info" role="status">{notice}<button class="close-message" onclick={() => notice = ''}>×</button></div>{/if}
 	<div class="stats">{#each stats as [value, label]}<div class="stat"><div class="stat-label">{label}</div><div class="stat-value" use:hitungAngka={value}>{value}</div></div>{/each}</div>
 	{#if group !== 'pengguna'}<div class="tabs"><button class:active={group === 'asatidz'} onclick={() => changeGroup('asatidz')}>Asatidz</button><button class:active={group === 'staf'} onclick={() => changeGroup('staf')}>Staf BMTK</button></div>{/if}
 	<div class="table-card">
@@ -168,7 +170,7 @@
 		<div class="form-grid"><label>NIA<input bind:value={form.id} disabled={form._edit} required placeholder="NIA dari data induk" /><small>NIA wajib diisi; tidak dibuat otomatis oleh sistem.</small></label><label>Status<select bind:value={form.status}><option>Aktif</option><option>Nonaktif</option></select></label><label>Nama lengkap<input bind:value={form.nama} required placeholder="Ust. Fulan bin fulan" /><small>Boleh kembar — NIA yang membedakan. Tulis dengan gelar.</small></label><label>Email · opsional<input type="email" bind:value={form.email} placeholder="nama@email.com" /></label><label>No. HP · opsional<input bind:value={form.telepon} placeholder="08xx xxxx xxxx" /></label></div>
 		<div class="role-fields"><div class="field-label">Peran</div>{#each ['Asatidz', 'Staf BMTK', 'Sistem'] as roleGroup}<div class="role-group"><strong class="muted">{roleGroup}</strong><div class="actions">{#each roles.filter((role) => role[2] === roleGroup) as [code, label]}<label class="chip" class:selected={form.peran.includes(code)}><input type="checkbox" checked={form.peran.includes(code)} onchange={(event) => toggleRole(code, event.currentTarget.checked)} /> {label}</label>{/each}</div></div>{/each}<p class="muted">Muhaffidh tidak boleh merangkap Mursyid/Mudir. Super Admin tidak digabung. Admin dan tiap Mudir hanya satu orang.</p></div>
 		{#if form.peran.some((role: string) => role.startsWith('mudir'))}<label class="field-label">Tanda tangan<input type="file" accept="image/*" onchange={signature} /><small>Hanya muncul untuk pemegang peran mudir.</small></label>{#if form.tanda_tangan}<img src={form.tanda_tangan} alt="Tanda tangan" class="signature" />{/if}{/if}
-		{#if error}<p class="message error" role="alert">{error}</p>{/if}<div class="modal-actions">{#if form._edit}<Button type="button" variant="danger" class="status-form" onclick={ubahStatusForm}>{form.status === 'Aktif' ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}</Button>{/if}<Button type="submit">Simpan</Button></div>
+		<div class="modal-actions">{#if form._edit}<Button type="button" variant="danger" class="status-form" onclick={ubahStatusForm}>{form.status === 'Aktif' ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}</Button>{/if}<Button type="submit">Simpan</Button></div>
 	</form></div></div>
 {/if}
 {#if credentials.length}<div class="backdrop top dialog-latar" role="presentation"><div class="modal dialog-panel" role="dialog" aria-modal="true" aria-labelledby="credentials-title"><button type="button" class="dialog-x" aria-label="Tutup dialog" title="Tutup" onclick={() => credentials = []}>×</button><h3 id="credentials-title">Akun dibuat / sandi direset</h3>{#each credentials as account}<div class="credential"><strong class="muted">{account.nama}</strong>{#each [['NIA', account.nia || account.id], ['Sandi awal', account.sandi]] as [label, value]}<div class="credential-row"><span class="muted">{label}: <strong>{value}</strong></span><Button variant="secondary" size="sm" onclick={() => copy(value)}>Salin</Button></div>{/each}</div>{/each}<p class="muted">Sandi awal berlaku untuk semua dan wajib diganti saat pertama masuk.</p></div></div>{/if}

@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { MENU_GROUPS, MENU_KONFIGURASI, MENU_BAWAAN, PERAN_MATRIKS, PERAN_LABEL } from '#lib/menu-akses.js';
 	import Button from '../ui/Button.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
@@ -17,6 +18,8 @@
 	let menyimpan = $state(false);
 	let errorMessage = $state('');
 	let notice = $state('');
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 
 	/** Samakan bentuk data: urutan menu dan peran mengikuti katalog. */
 	function rapikan(nilai: any): Record<string, string[]> {
@@ -102,8 +105,6 @@
 		</div>
 	</div>
 
-	{#if errorMessage}<p class="hak-pesan hak-pesan-galat" role="alert">{errorMessage}</p>{/if}
-	{#if notice}<p class="hak-pesan" role="status">{notice}</p>{/if}
 
 	<section class="hak-card" aria-busy={memuat}>
 		<header class="hak-head">

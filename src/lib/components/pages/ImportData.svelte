@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, unduhCsv } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { paginasiDinamis } from '#lib/actions/paginasi.js';
 	import Button from '../ui/Button.svelte';
 	let { jenis, years, onclose, onsaved }: { jenis: string; years: any[]; onclose: () => void; onsaved: (result: any) => void } = $props();
@@ -12,6 +13,7 @@
 	let namaBerkas = $state('');
 	let busy = $state(false);
 	let error = $state('');
+	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	const orang = jenis === 'orang';
 	const santri = jenis === 'baru' || jenis === 'naik' || jenis === 'santri';
 	const otomatis = jenis === 'santri';
@@ -73,7 +75,6 @@
 			<p>{otomatis ? 'Satu berkas untuk santri baru dan sinkronisasi data lama.' : santri ? 'Unggah Excel/CSV, periksa pratinjau, lalu simpan.' : 'Unggah CSV, periksa pratinjau, lalu simpan.'}</p>
 		</div>
 		<div class="steps">{#each ['Template & unggah', 'Pratinjau', 'Selesai'] as label, index}<span class:active={langkah === index + 1}>{index + 1}. {label}</span>{/each}</div>
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if langkah === 1}
 			<p class="info">{info}</p>
 			{#if santri}<p class="muted">Tahun ajaran otomatis mengikuti tahun aktif di menu Pengaturan › Periode & Kalender.</p>{/if}

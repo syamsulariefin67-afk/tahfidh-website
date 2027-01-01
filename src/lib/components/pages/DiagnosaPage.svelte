@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	let data = $state<any>(null);
 	let error = $state('');
 	let loading = $state(true);
+	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	onMount(() => { void load(); });
 	async function load() {
 		loading = true; error = '';
@@ -15,7 +17,6 @@
 </script>
 
 <div class="mb-5 flex flex-wrap items-end justify-between gap-3"><div><h2 class="text-xl font-semibold text-white">Diagnosa</h2><p class="mt-1 text-sm text-white">Status basis data, kolom wajib, versi alur utama, serta kecocokan posisi hafalan dengan riwayat setoran.</p></div><button onclick={load} disabled={loading} class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50">{loading ? 'Memeriksa…' : 'Muat ulang'}</button></div>
-{#if error}<p role="alert" class="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
 {#if data}
 	<section class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><div class="rounded-2xl border border-line bg-white p-4"><span class="text-xs text-muted">Versi aplikasi</span><strong class="mt-1 block text-lg">{data.versi}</strong></div><div class="rounded-2xl border border-line bg-white p-4"><span class="text-xs text-muted">Database</span><strong class="mt-1 block text-lg">{data.database}</strong></div><div class="rounded-2xl border border-line bg-white p-4"><span class="text-xs text-muted">Posisi santri aktif valid</span><strong class="mt-1 block text-lg">{data.posisi?.valid || 0} / {data.posisi?.total || 0}</strong></div><div class="rounded-2xl border border-line bg-white p-4"><span class="text-xs text-muted">Posisi kosong/di luar rentang</span><strong class="mt-1 block text-lg">{data.posisi?.anomali || 0}</strong></div><div class="rounded-2xl border border-line bg-white p-4"><span class="text-xs text-muted">Posisi cocok dengan riwayat</span><strong class="mt-1 block text-lg">{data.riwayat?.sesuai || 0} / {data.riwayat?.total || 0}</strong></div><div class="rounded-2xl border border-line bg-white p-4"><span class="text-xs text-muted">Selisih riwayat</span><strong class={`mt-1 block text-lg ${data.riwayat?.selisih ? 'text-bahaya' : 'text-baik'}`}>{data.riwayat?.selisih || 0}</strong></div></section>
 	<section class="mb-4 overflow-hidden rounded-2xl border border-line bg-white"><div class="border-b border-line p-4"><h3 class="font-semibold">Versi berkas alur utama</h3><p class="mt-1 text-xs text-muted">Sidik SHA-256 singkat untuk membandingkan berkas yang sedang berjalan.</p></div><div class="overflow-x-auto"><table class="w-full min-w-[480px] text-left text-sm"><thead class="bg-cream text-xs uppercase text-muted"><tr><th class="px-4 py-3">Berkas</th><th class="px-4 py-3">Versi</th></tr></thead><tbody class="divide-y divide-line">{#each data.berkas || [] as item}<tr><td class="px-4 py-3">{item.nama}</td><td class="px-4 py-3 font-mono text-xs">{item.versi}</td></tr>{/each}</tbody></table></div></section>

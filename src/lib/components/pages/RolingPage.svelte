@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import Skeleton from '../ui/Skeleton.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
@@ -44,6 +45,8 @@
 	let error = $state('');
 	let notice = $state('');
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	let detail = $state<any>(null);
 	let history = $state<any>(null);
 	let muatSeq = 0;
@@ -529,8 +532,6 @@
 	<p class="mt-1 text-sm text-white">Pilih tanggal dan sesi terlebih dahulu, lalu pilih kelompok atau cari santri. Target rolling harus berada di halaman 5, 10, 15, atau 20, melewati rolling terakhir yang lulus, dan tidak melebihi hafalan santri saat ini.</p>
 </div>
 
-{#if error}<div role="alert" class="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>{/if}
-{#if notice}<div role="status" class="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>{/if}
 
 {#if !pengelola && ownEditNotices.length}
 	<div class="mb-4 grid gap-2">
@@ -863,7 +864,6 @@
 				{/if}
 			{/if}
 
-			{#if error}<p role="alert" class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>{/if}
 
 			<div class="mt-4 flex justify-end gap-2">
 				<Button type="button" variant="secondary" onclick={() => { detail = null; error = ''; }} disabled={saving}>Batal</Button>

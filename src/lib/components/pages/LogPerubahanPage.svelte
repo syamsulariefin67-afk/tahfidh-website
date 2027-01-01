@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { tanggalKey } from '#lib/tanggal.js';
 	import Button from '../ui/Button.svelte';
 	import DateField from '../ui/DateField.svelte';
@@ -29,6 +30,8 @@
 	let memuat = $state(true);
 	let galat = $state('');
 	let pesan = $state('');
+	$effect(() => { if (pesan) { const teks = pesan; pesan = ''; toast.success(teks); } });
+	$effect(() => { if (galat) { const teks = galat; galat = ''; toast.error(teks); } });
 	let detailId = $state<number | null>(null);
 
 	let cari = $state('');
@@ -319,8 +322,6 @@
 		</section>
 	{/if}
 
-	{#if pesan}<p class="log-pesan" role="status">{pesan}</p>{/if}
-	{#if galat}<p class="log-pesan log-pesan-galat" role="alert">{galat}</p>{/if}
 
 	<section class="log-card" aria-busy={memuat}>
 		<header class="log-card-head">

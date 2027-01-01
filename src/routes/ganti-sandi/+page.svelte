@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { perbaruiSandiDiingat } from '#lib/ingat-akun.js';
 	import type { PageProps } from './$types';
 	// Pakai gaya kartu yang sama dengan halaman login.
@@ -12,6 +13,7 @@
 	let repeat = $state('');
 	let errorMessage = $state('');
 	let loading = $state(false);
+	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 	let temaLogo = $state<'terang' | 'gelap'>('terang');
 
 	onMount(() => {
@@ -51,7 +53,6 @@
 				<p>Halo, {data.nama || data.nia}</p>
 			</div>
 			<div class="login-message info">Sandi awal wajib diganti sebelum membuka menu.</div>
-			{#if errorMessage}<div role="alert" class="login-message error">{errorMessage}</div>{/if}
 			<form class="ganti-form" onsubmit={simpan}>
 				<div class="ganti-field"><label for="sandi-lama">Sandi lama</label><input id="sandi-lama" type="password" bind:value={current} autocomplete="current-password" required /></div>
 				<div class="ganti-field"><label for="sandi-baru">Sandi baru</label><input id="sandi-baru" type="password" bind:value={next} minlength="8" autocomplete="new-password" required /><p class="ganti-hint">Minimal 8 karakter, bukan password123, bukan NIA.</p></div>

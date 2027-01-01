@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import Button from '../ui/Button.svelte';
 	import StatusBadge from '../ui/StatusBadge.svelte';
 	import SearchField from '../ui/SearchField.svelte';
@@ -16,6 +17,8 @@
 	let error = $state('');
 	let notice = $state('');
 	let busy = $state('');
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	let hapusBusy = $state(false);
 
 	let cariMenunggu = $state('');
@@ -160,8 +163,6 @@
 	<p class="mt-1 text-sm text-white">Setujui atau tolak permintaan edit setoran dan rolling yang diajukan muhaffidh atau mursyid.</p>
 </div>
 
-{#if error}<div role="alert" class="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>{/if}
-{#if notice}<div role="status" class="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>{/if}
 {#if !bolehPutus}
 	<div class="koreksi-readonly">Anda hanya dapat melihat. Persetujuan dan penolakan hanya dapat dilakukan admin atau super admin.</div>
 {/if}

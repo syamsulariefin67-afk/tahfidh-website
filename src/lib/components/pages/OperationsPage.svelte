@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, unduhCsv } from '#lib/api.js';
+	import { toast } from '#lib/toast.js';
 	import { batasTahunAktif } from '#lib/tahun-ajaran.js';
 	import Button from '../ui/Button.svelte';
 	import StatusBadge from '../ui/StatusBadge.svelte';
@@ -47,6 +48,8 @@
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let notice = $state('');
+	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
+	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 	let form = $state<any>({ tanggal: today, hasil: 'Lulus', posisi_dari: '', posisi_sampai: '', kelancaran: 'Baik', fashohah: 'Baik', tajwid: 'Baik', catatan: '' });
 	let targetSearch = $state('');
 	const canEditTarget = $derived(user.peran.some((role: string) => ['admin', 'sekretaris', 'super_admin'].includes(role)));
@@ -454,8 +457,6 @@
 </script>
 
 <div class={module === 'rekap' ? 'mb-2' : 'mb-5'}><h2 class="text-xl font-semibold text-white">{titles[module]}</h2><p class="mt-1 text-sm text-white">Catat kegiatan dan pantau tindak lanjut berdasarkan data aplikasi.</p></div>
-{#if errorMessage}<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div>{/if}
-{#if notice}<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>{/if}
 
 {#if module === 'setoran'}
 	<section class="mb-4 grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-[200px_minmax(240px,1fr)_auto] sm:items-end">
