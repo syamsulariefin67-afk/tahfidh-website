@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
+	import { page as halamanApp } from '$app/state';
 	import { api } from '#lib/api.js';
 	import { uraikanRentangMurojaah, gabungRentangMurojaah, pesanRentangMurojaah } from '#lib/murojaah.js';
 	import { BARIS_PER_HALAMAN, paginasiDinamis } from '#lib/actions/paginasi.js';
@@ -244,9 +245,25 @@
 	async function init() {
 		loading = true; errorMessage = '';
 		try {
+			const kueri = halamanApp.url.searchParams;
+			const qTanggal = String(kueri.get('tanggal') || '').trim();
+			if (/^\d{4}-\d{2}-\d{2}$/.test(qTanggal) && (bebasTanggal || qTanggal <= today)) {
+				date = qTanggal;
+				tanggalValid = qTanggal;
+			}
+			const qKelompok = String(kueri.get('kelompok') || '').trim();
+			const qSesi = String(kueri.get('sesi') || '').trim();
 			void batasTahunAktif().then((batas) => { batasTanggal = batas; });
 			[groups, transfers] = await Promise.all([api('/master/kelompok'), api('/master/alihan').catch(() => [])]);
+			if (qKelompok && groups.some((group) => String(group.id) === qKelompok)) {
+				groupId = qKelompok;
+				kelompokTerakhir = qKelompok;
+			}
 			await Promise.all([muatPermintaanEdit(), muatSesi(date)]);
+			if (qSesi && availableIds.includes(qSesi)) {
+				selectedSession = qSesi;
+				if (groupId) await muatSetoran();
+			}
 		} catch (error) { errorMessage = error instanceof Error ? error.message : 'Kelompok belum dapat dimuat.'; }
 		finally { loading = false; }
 	}

@@ -30,6 +30,7 @@
 	"dependencies": {
 		"deasync": "^0.1.32",
 		"mysql2": "^3.26.0",
+		"web-push": "^4.0.0",
 		"xlsx": "^0.18.5"
 	},
 	"devDependencies": {

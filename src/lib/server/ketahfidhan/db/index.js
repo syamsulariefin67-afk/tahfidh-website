@@ -226,6 +226,8 @@ export function migrasi() {
 		pastikanKolom('permintaan_edit_setoran', 'selesai_at', 'VARCHAR(40) NULL');
 		pastikanCollationTabel('permintaan_edit_setoran');
 		pastikanCollationTabel('permintaan_edit_roling');
+		pastikanCollationTabel('push_langganan', 'orang.id');
+		pastikanCollationTabel('notifikasi', 'orang.id');
 		pastikanKolom('setoran_harian', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'periode_id', 'VARCHAR(32) NULL');
 		pastikanKolom('roling', 'sesi', 'VARCHAR(16) NULL');

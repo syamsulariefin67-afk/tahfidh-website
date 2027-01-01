@@ -14,6 +14,9 @@
 	let accountOpen = $state(false);
 	let switching = $state('');
 	let errorMessage = $state('');
+	let notifOpen = $state(false);
+	let notifs = $state<any[]>([]);
+	let notifBelum = $state(0);
 	let tema = $state<'terang' | 'gelap'>('terang');
 	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 	let drawerLayout = $state(false);
@@ -50,6 +53,10 @@
 			// Continue with the default theme if browser storage is unavailable.
 		}
 		applyTheme(tema);
+		void muatNotif();
+		const notifTimer = setInterval(() => { if (document.visibilityState === 'visible') void muatNotif(); }, 30000);
+		const notifFokus = () => { if (document.visibilityState === 'visible') void muatNotif(); };
+		window.addEventListener('focus', notifFokus);
 
 		// Sidebar menjadi drawer sampai ukuran tablet agar konten tetap lebar.
 		const media = window.matchMedia('(max-width: 1023px)');
@@ -64,10 +71,53 @@
 		updateGerak();
 		mediaGerak.addEventListener('change', updateGerak);
 		return () => {
+			clearInterval(notifTimer);
+			window.removeEventListener('focus', notifFokus);
 			media.removeEventListener('change', updateLayout);
 			mediaGerak.removeEventListener('change', updateGerak);
 		};
 	});
+
+	async function muatNotif() {
+		try {
+			const data: any = await api('/notifikasi');
+			notifs = Array.isArray(data?.items) ? data.items : [];
+			notifBelum = Number(data?.belum_dibaca) || 0;
+		} catch {
+			// Gagal memuat notifikasi latar tidak mengganggu halaman.
+		}
+	}
+
+	async function bukaNotif() {
+		notifOpen = !notifOpen;
+		accountOpen = false;
+		if (notifOpen) await muatNotif();
+	}
+
+	async function bacaNotif(item: any) {
+		if (item.dibaca_at) return;
+		item.dibaca_at = new Date().toISOString();
+		notifs = notifs.map((n) => n.id === item.id ? { ...n, dibaca_at: item.dibaca_at } : n);
+		notifBelum = Math.max(0, notifBelum - 1);
+		try { await api(`/notifikasi/${item.id}/baca`, { method: 'POST', body: {} }); } catch { /* tetap lokal */ }
+	}
+
+	async function bacaSemuaNotif() {
+		try {
+			await api('/notifikasi/baca-semua', { method: 'POST', body: {} });
+			const waktu = new Date().toISOString();
+			notifs = notifs.map((n) => ({ ...n, dibaca_at: n.dibaca_at || waktu }));
+			notifBelum = 0;
+		} catch {
+			// Biarkan daftar lama tetap tampil bila gagal.
+		}
+	}
+
+	function waktuNotif(iso: string) {
+		const waktu = new Date(String(iso || ''));
+		if (!Number.isFinite(waktu.getTime())) return '';
+		return new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(waktu);
+	}
 
 	function applyTheme(value: 'terang' | 'gelap') {
 		document.documentElement.setAttribute('data-tema', value);
@@ -125,11 +175,13 @@
 	onkeydown={(event) => {
 		if (event.key === 'Escape') {
 			accountOpen = false;
+			notifOpen = false;
 			sidebarOpen = false;
 		}
 	}}
 	onclick={(event) => {
 		if (!(event.target instanceof Element) || !event.target.closest('.account-area')) accountOpen = false;
+		if (!(event.target instanceof Element) || !event.target.closest('.notif-area')) notifOpen = false;
 	}}
 />
 
@@ -144,8 +196,38 @@
 				<span class="brand-copy"><strong>Halaqah.</strong><small>Ma'had Tahfidh Al-Qur'an</small><small>Pondok Pesantren Al-Amien Prenduan</small></span>
 			</a>
 		</div>
+		<div class="topbar-actions">
+		<div class="notif-area">
+			<button type="button" class="notif-trigger" aria-label={`Notifikasi${notifBelum ? `, ${notifBelum} belum dibaca` : ''}`} aria-expanded={notifOpen} title="Notifikasi" onclick={bukaNotif}>
+				<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
+				{#if notifBelum > 0}<span class="notif-badge">{notifBelum > 99 ? '99+' : notifBelum}</span>{/if}
+			</button>
+			{#if notifOpen}
+				<div class="notif-menu" role="dialog" aria-label="Notifikasi">
+					<div class="notif-head">
+						<strong>Notifikasi</strong>
+						{#if notifBelum > 0}<button type="button" onclick={bacaSemuaNotif}>Tandai semua dibaca</button>{/if}
+					</div>
+					<div class="notif-list">
+						{#each notifs as item (item.id)}
+							<a class="notif-item" class:belum={!item.dibaca_at} href={item.tautan || '/app/beranda'} onclick={() => bacaNotif(item)}>
+								<span class="notif-dot" aria-hidden="true"></span>
+								<span class="notif-copy">
+									<strong>{item.judul}</strong>
+									<p>{item.pesan}</p>
+									<small>{waktuNotif(item.created_at)}</small>
+								</span>
+							</a>
+						{:else}
+							<p class="notif-kosong">Belum ada notifikasi.</p>
+						{/each}
+					</div>
+					<a class="notif-foot" href="/app/akun" onclick={() => (notifOpen = false)}>Atur notifikasi HP</a>
+				</div>
+			{/if}
+		</div>
 		<div class="account-area">
-			<button type="button" class="account-trigger" aria-label="Menu akun" aria-expanded={accountOpen} onclick={() => (accountOpen = !accountOpen)}>
+			<button type="button" class="account-trigger" aria-label="Menu akun" aria-expanded={accountOpen} onclick={() => { accountOpen = !accountOpen; notifOpen = false; }}>
 				<span class="avatar" class:foto={Boolean(fotoUrl)}>{#if fotoUrl}<img src={fotoUrl} alt="" />{:else}{initials}{/if}</span>
 				<span class="account-copy"><strong>{user.nama || user.orang_id}</strong><small>{user.orang_id}</small></span>
 				<span class="account-chevron" aria-hidden="true">{accountOpen ? '▴' : '▾'}</span>
@@ -172,6 +254,7 @@
 					<button type="button" role="menuitem" class="logout-item" onclick={keluar}>↪ <span>Keluar</span></button>
 				</div>
 			{/if}
+		</div>
 		</div>
 	</header>
 
@@ -255,6 +338,29 @@
 	.sidebar-toggle.aktif .garis:nth-child(1) { transform:translateY(6px) rotate(45deg); }
 	.sidebar-toggle.aktif .garis:nth-child(2) { opacity:0; transform:scaleX(.4); }
 	.sidebar-toggle.aktif .garis:nth-child(3) { transform:translateY(-6px) rotate(-45deg); }
+	.topbar-actions { position:relative; display:flex; align-items:center; gap:8px; flex-shrink:0; }
+	.notif-area { position:relative; }
+	.notif-trigger { position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border:1px solid transparent; background:transparent; color:#28483a; cursor:pointer; transition:background .15s,border-color .15s; }
+	.notif-trigger:hover,.notif-trigger[aria-expanded='true'] { border-color:#bfe3cb; background:#effaf2; }
+	.notif-trigger svg { display:block; width:20px; height:20px; }
+	.notif-badge { position:absolute; top:0; right:-1px; display:grid; place-items:center; min-width:16px; height:16px; padding:0 4px; border-radius:999px; background:#c24459; color:#fff; font-size:9px; font-weight:750; line-height:1; box-shadow:0 0 0 2px var(--color-paper); }
+	.notif-menu { position:absolute; top:calc(100% + 9px); right:0; z-index:85; width:min(360px, calc(100vw - 24px)); overflow:hidden; border:1px solid var(--color-line); border-radius:12px; background:var(--color-paper); box-shadow:0 12px 32px rgb(23 40 30 / .16); }
+	.notif-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-bottom:1px solid var(--color-line); background:var(--color-cream); }
+	.notif-head strong { color:var(--color-ink); font-size:12px; font-weight:700; }
+	.notif-head button { border:0; background:transparent; color:var(--color-leaf); font-size:10px; font-weight:650; cursor:pointer; }
+	.notif-list { max-height:min(360px, 60vh); overflow:auto; }
+	.notif-item { display:flex; align-items:flex-start; gap:8px; padding:10px 12px; border-bottom:1px solid var(--color-line); color:inherit; text-decoration:none; cursor:pointer; }
+	.notif-item:hover { background:var(--color-cream); }
+	.notif-item:last-child { border-bottom:0; }
+	.notif-dot { width:7px; height:7px; flex:0 0 auto; margin-top:5px; border-radius:50%; background:var(--color-line); }
+	.notif-item.belum .notif-dot { background:#c24459; }
+	.notif-copy { display:block; min-width:0; }
+	.notif-copy strong { display:block; color:var(--color-ink); font-size:11.5px; font-weight:650; line-height:1.3; }
+	.notif-copy p { margin:2px 0 0; color:var(--color-muted); font-size:10.5px; line-height:1.45; overflow-wrap:anywhere; }
+	.notif-copy small { display:block; margin-top:3px; color:var(--color-muted); font-size:9.5px; opacity:.8; }
+	.notif-kosong { margin:0; padding:24px 12px; color:var(--color-muted); text-align:center; font-size:11.5px; }
+	.notif-foot { display:block; padding:9px 12px; border-top:1px solid var(--color-line); background:var(--color-cream); color:var(--color-leaf); text-align:center; font-size:11px; font-weight:650; text-decoration:none; }
+	.notif-foot:hover { text-decoration:underline; }
 	.account-area { position:relative; }
 	.account-trigger { display:flex; align-items:center; gap:9px; padding:4px 7px 4px 4px; border:1px solid transparent; border-radius:0; background:transparent; text-align:left; cursor:pointer; transition:background .15s,border-color .15s; }
 	.account-trigger:hover,.account-trigger[aria-expanded='true'] { border-color:#bfe3cb; background:#effaf2; }
@@ -394,6 +500,11 @@
 	:global(html[data-tema='gelap']) .sidebar { background:#0d2117; border-right-color:#203a2b; }
 	:global(html[data-tema='gelap']) .nav-item.aktif { background:#1b6d3e; color:#f2fbf4; box-shadow:inset 3px 0 0 #72bf87; }
 	:global(html[data-tema='gelap']) .nav-item.aktif .nav-icon { color:#009933; }
+	:global(html[data-tema='gelap']) .notif-trigger { color:#cfe5d6; }
+	:global(html[data-tema='gelap']) .notif-trigger:hover,
+	:global(html[data-tema='gelap']) .notif-trigger[aria-expanded='true'] { border-color:#2b5540; background:#16302430; }
+	:global(html[data-tema='gelap']) .notif-menu { border-color:var(--color-line); background:var(--color-paper); }
+	:global(html[data-tema='gelap']) .notif-badge { box-shadow:0 0 0 2px #0e1d16; }
 	:global(html[data-tema='gelap']) .account-menu { border-color:var(--color-line); background:var(--color-paper); }
 	:global(html[data-tema='gelap']) .account-menu > button:hover,
 	:global(html[data-tema='gelap']) .account-menu > a:hover { background:var(--color-cream); }
@@ -413,10 +524,24 @@
 		.brand-copy strong { font-size:15px; }
 		.brand-copy small { font-size:7.5px; line-height:1.22; }
 		.account-copy { display:none; }
+		.topbar-actions { gap:2px; }
+		.notif-trigger { width:33px; height:33px; }
+		.notif-menu { width:min(340px, calc(100vw - 24px)); }
 		.sidebar { top:var(--ds-topbar-height-mobile, 58px); }
 		.workspace-overlay { inset:var(--ds-topbar-height-mobile, 58px) 0 0; }
 		.account-menu { width:min(230px, calc(100vw - 24px)); }
 		.konten { padding:14px 0 16px var(--ds-page-gutter-mobile, 16px); }
 		.halaman { padding-right:var(--ds-page-gutter-mobile, 16px); }
+	}
+	@media (max-width:380px) {
+		.topbar { gap:6px; }
+		.brand-area { gap:5px; }
+		.brand-link { gap:5px; }
+		.brand-logo { width:34px; height:34px; }
+		.brand-logo img { width:32px; height:32px; }
+		.brand-copy strong { font-size:14px; }
+		.brand-copy small { font-size:6.8px; }
+		.notif-trigger { width:31px; height:31px; }
+		.account-trigger { padding:2px; }
 	}
 </style>

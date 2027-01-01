@@ -7,6 +7,7 @@
 	import DateField from '../ui/DateField.svelte';
 	import SearchField from '../ui/SearchField.svelte';
 	import SkeletonTabel from '../ui/SkeletonTabel.svelte';
+	import Button from '../ui/Button.svelte';
 	import { hariIni } from '#lib/tanggal.js';
 	let { user }: { user: { peran: string[] } } = $props();
 	const NAMA_SESI: Record<string, string> = { pagi: 'Pagi', sore: 'Sore', malam: 'Malam' };
@@ -16,6 +17,7 @@
 	let cariInput = $state('');
 	let loadingInput = $state(true);
 	let error = $state('');
+	let ingatkanBusy = $state('');
 	let batasTanggal = $state<{ min: string; max: string } | null>(null);
 	$effect(() => { if (error) { const pesan = error; error = ''; toast.error(pesan); } });
 	const sesiTersedia = $derived<string[]>(Array.isArray(data.kalender?.sesi) ? data.kalender.sesi : []);
@@ -58,6 +60,50 @@
 		void muatInput();
 	}
 
+	function pesanPengingat(hasil: any) {
+		const target = Number(hasil?.total_target) || 0;
+		if (!target) return 'Tidak ada penerima pengingat.';
+		const perangkat = Number(hasil?.total_perangkat) || 0;
+		const terkirim = Number(hasil?.total_terkirim) || 0;
+		if (!perangkat) return `Pengingat tersimpan di inbox ${target} penerima. Belum ada perangkat dengan notifikasi HP aktif.`;
+		if (!terkirim) return `Pengingat tersimpan di inbox ${target} penerima. Push ke ${perangkat} perangkat belum berhasil.`;
+		return `Pengingat terkirim ke ${target} penerima (${terkirim} push ke ${perangkat} perangkat).`;
+	}
+
+	async function ingatkan(row: any) {
+		if (ingatkanBusy) return;
+		ingatkanBusy = `row:${row.id}`;
+		try {
+			const hasil: any = await api('/operasional/pantau/ingatkan', {
+				method: 'POST',
+				body: { tanggal: date, kelompok_id: row.id, sesi: sesiFilter || undefined },
+			});
+			toast.success(pesanPengingat(hasil));
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Pengingat belum dapat dikirim.';
+		} finally {
+			ingatkanBusy = '';
+		}
+	}
+
+	async function ingatkanSemua() {
+		if (ingatkanBusy) return;
+		if (!data.kelompok?.length) { error = 'Semua kelompok sudah lengkap; tidak ada yang perlu diingatkan.'; return; }
+		if (!window.confirm(`Kirim pengingat ke semua kelompok yang belum lengkap${sesiFilter ? ` pada sesi ${NAMA_SESI[sesiFilter] || sesiFilter}` : ''}?`)) return;
+		ingatkanBusy = 'semua';
+		try {
+			const hasil: any = await api('/operasional/pantau/ingatkan-semua', {
+				method: 'POST',
+				body: { tanggal: date, sesi: sesiFilter || undefined },
+			});
+			toast.success(`Pengingat ${hasil?.kelompok || 0} kelompok: ${pesanPengingat(hasil)}`);
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Pengingat semua kelompok belum dapat dikirim.';
+		} finally {
+			ingatkanBusy = '';
+		}
+	}
+
 </script>
 
 <div class="pantau-head">
@@ -76,6 +122,9 @@
 			<div class="pantau-counts">
 				<span class="is-warn"><strong>{data.kelompok?.length || 0}</strong> belum</span>
 				<span class="is-ok"><strong>{data.lengkap?.length || 0}</strong> lengkap</span>
+				<Button type="button" size="sm" variant="secondary" onclick={ingatkanSemua} disabled={ingatkanBusy === 'semua' || !data.kelompok?.length}>
+					{ingatkanBusy === 'semua' ? 'Mengirim…' : 'Ingatkan semua'}
+				</Button>
 			</div>
 		</div>
 		<div class="pantau-controls">
@@ -101,9 +150,9 @@
 		{/if}
 		<div class="pantau-table">
 			<table class="pantau-tabel pantau-input-table">
-				<colgroup><col /><col class="pantau-col-angka" /><col class="pantau-col-angka" /><col class="pantau-col-angka" /><col class="pantau-col-status" /></colgroup>
+				<colgroup><col /><col class="pantau-col-angka" /><col class="pantau-col-angka" /><col class="pantau-col-angka" /><col class="pantau-col-status" /><col class="pantau-col-aksi" /></colgroup>
 				<thead>
-					<tr><th>Kelompok</th><th>Santri</th><th>Sudah</th><th>Belum</th><th>Status</th></tr>
+					<tr><th>Kelompok</th><th>Santri</th><th>Sudah</th><th>Belum</th><th>Status</th><th>Aksi</th></tr>
 				</thead>
 				<tbody>
 					{#each inputTampil as row}
@@ -116,9 +165,18 @@
 							<td class="is-num is-done" data-label="Sudah">{row.terisi}</td>
 							<td class="is-num is-pending" data-label="Belum">{row.belum}</td>
 							<td data-label="Status"><StatusBadge value={row.status_input} /></td>
+							<td data-label="Aksi">
+								{#if row.status_input === 'Belum lengkap'}
+									<Button type="button" size="sm" variant="secondary" onclick={() => ingatkan(row)} disabled={Boolean(ingatkanBusy)}>
+										{ingatkanBusy === `row:${row.id}` ? 'Mengirim…' : 'Ingatkan'}
+									</Button>
+								{:else}
+									<span class="text-muted">—</span>
+								{/if}
+							</td>
 						</tr>
 					{:else}
-						<tr><td colspan="5" class="p-4">{#if loadingInput}<SkeletonTabel baris={4} kolom={5} />{:else}<p class="pantau-empty">Tidak ada kelompok untuk tanggal ini.</p>{/if}</td></tr>
+						<tr><td colspan="6" class="p-4">{#if loadingInput}<SkeletonTabel baris={4} kolom={6} />{:else}<p class="pantau-empty">Tidak ada kelompok untuk tanggal ini.</p>{/if}</td></tr>
 					{/each}
 				</tbody>
 			</table>
@@ -274,6 +332,9 @@
 	.pantau-col-status {
 		width: 132px;
 	}
+	.pantau-col-aksi {
+		width: 108px;
+	}
 	.pantau-col-kelas {
 		width: 80px;
 	}
@@ -410,13 +471,15 @@
 			grid-template-areas:
 				'kelompok kelompok'
 				'santri status'
-				'sudah belum';
+				'sudah belum'
+				'aksi aksi';
 		}
 		.pantau-input-table tbody td:nth-child(1) { grid-area: kelompok; }
 		.pantau-input-table tbody td:nth-child(2) { grid-area: santri; }
 		.pantau-input-table tbody td:nth-child(3) { grid-area: sudah; }
 		.pantau-input-table tbody td:nth-child(4) { grid-area: belum; }
 		.pantau-input-table tbody td:nth-child(5) { grid-area: status; align-items: flex-end; text-align: right !important; }
+		.pantau-input-table tbody td:nth-child(6) { grid-area: aksi; align-items: flex-start; }
 		.pantau-rolling-table tbody tr {
 			grid-template-areas:
 				'santri santri'

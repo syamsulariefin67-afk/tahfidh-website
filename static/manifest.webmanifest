@@ -1,0 +1,32 @@
+{
+  "name": "Halaqah",
+  "short_name": "Halaqah",
+  "description": "Halaqah — sistem pengelolaan kegiatan Ketahfidhan Ma'had Tahfidh Al-Qur'an.",
+  "lang": "id",
+  "start_url": "/app/beranda",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#0a5c2e",
+  "icons": [
+    {
+      "src": "/logo-halaqah-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-halaqah-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

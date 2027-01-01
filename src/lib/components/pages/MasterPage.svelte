@@ -71,6 +71,11 @@
 	let fotoBusy = $state(false);
 	let fotoError = $state('');
 	let fotoInput = $state<HTMLInputElement | null>(null);
+	let pushDidukung = $state(true);
+	let pushAktif = $state(false);
+	let pushBusy = $state(false);
+	let pushPerangkat = $state(0);
+	let pushKunci = $state('');
 	$effect(() => { if (notice) { const pesan = notice; notice = ''; toast.success(pesan); } });
 	$effect(() => { if (errorMessage) { const pesan = errorMessage; errorMessage = ''; toast.error(pesan); } });
 	$effect(() => { if (fotoError) { const pesan = fotoError; fotoError = ''; toast.error(pesan); } });
@@ -328,6 +333,7 @@
 				settingText = key ? JSON.stringify(settings[key], null, 2) : '';
 			} else if (module === 'akun') {
 				profile = await api('/orang/akun-saya/profil');
+				await cekPush();
 			}
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Data belum dapat dimuat.';
@@ -630,6 +636,107 @@
 			fotoError = error instanceof Error ? error.message : 'Foto profil belum dapat dihapus.';
 		} finally {
 			fotoBusy = false;
+		}
+	}
+
+	function urlBase64KeUint8(base64: string) {
+		const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+		const aman = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+		const mentah = atob(aman);
+		return Uint8Array.from([...mentah].map((c) => c.charCodeAt(0)));
+	}
+
+	async function cekPush() {
+		if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+			pushDidukung = false;
+			pushAktif = false;
+			return;
+		}
+		pushDidukung = true;
+		try {
+			const info: any = await api('/notifikasi');
+			pushPerangkat = Number(info?.push?.perangkat) || 0;
+			pushKunci = String(info?.push?.kunci || '');
+			const reg = await navigator.serviceWorker.ready;
+			const sub = await reg.pushManager.getSubscription();
+			pushAktif = Boolean(sub) && Notification.permission === 'granted';
+		} catch {
+			pushAktif = false;
+		}
+	}
+
+	async function aktifkanPush() {
+		if (pushBusy) return;
+		pushBusy = true;
+		errorMessage = '';
+		try {
+			if (!pushDidukung || typeof Notification === 'undefined') throw new Error('Browser ini belum mendukung notifikasi HP.');
+			const izin = await Notification.requestPermission();
+			if (izin !== 'granted') throw new Error('Izin notifikasi ditolak. Izinkan notifikasi Halaqah di pengaturan browser/HP.');
+			if (!pushKunci) {
+				const info: any = await api('/notifikasi');
+				pushKunci = String(info?.push?.kunci || '');
+			}
+			if (!pushKunci) throw new Error('Kunci notifikasi server belum dikonfigurasi.');
+			const reg = await navigator.serviceWorker.ready;
+			const lama = await reg.pushManager.getSubscription();
+			if (lama) {
+				try { await lama.unsubscribe(); } catch { /* coba langganan baru */ }
+			}
+			const sub = await reg.pushManager.subscribe({
+				userVisibleOnly: true,
+				applicationServerKey: urlBase64KeUint8(pushKunci),
+			});
+			const hasil: any = await api('/notifikasi/push/langganan', {
+				method: 'POST',
+				body: { subscription: sub.toJSON() },
+			});
+			pushAktif = true;
+			pushPerangkat = Number(hasil?.perangkat) || pushPerangkat;
+			notice = 'Notifikasi HP aktif di perangkat ini.';
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Notifikasi HP belum dapat diaktifkan.';
+		} finally {
+			pushBusy = false;
+		}
+	}
+
+	async function nonaktifkanPush() {
+		if (pushBusy) return;
+		pushBusy = true;
+		errorMessage = '';
+		try {
+			const reg = await navigator.serviceWorker.ready;
+			const sub = await reg.pushManager.getSubscription();
+			const hasil: any = await api('/notifikasi/push/langganan', {
+				method: 'DELETE',
+				body: { endpoint: sub?.endpoint || '' },
+			});
+			if (sub) await sub.unsubscribe();
+			pushAktif = false;
+			pushPerangkat = Number(hasil?.perangkat) || 0;
+			notice = 'Notifikasi HP dinonaktifkan untuk perangkat ini.';
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Notifikasi HP belum dapat dinonaktifkan.';
+		} finally {
+			pushBusy = false;
+		}
+	}
+
+	async function kirimTesPush() {
+		if (pushBusy) return;
+		pushBusy = true;
+		errorMessage = '';
+		try {
+			const hasil: any = await api('/notifikasi/push/tes', { method: 'POST', body: {} });
+			if (Number(hasil?.terkirim) > 0) notice = `Notifikasi uji dikirim ke ${hasil.terkirim} perangkat.`;
+			else if (Number(hasil?.perangkat) > 0) errorMessage = 'Notifikasi tersimpan di inbox, tetapi gagal dikirim ke perangkat. Periksa izin notifikasi HP.';
+			else errorMessage = 'Belum ada perangkat dengan notifikasi HP aktif. Aktifkan notifikasi terlebih dahulu.';
+			await cekPush();
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Notifikasi uji belum dapat dikirim.';
+		} finally {
+			pushBusy = false;
 		}
 	}
 
@@ -1056,6 +1163,29 @@
 			<label class="akun-field">Ulangi sandi baru<input type="password" minlength="8" bind:value={passwordForm.repeat} required class="akun-input" /></label>
 			<div class="akun-aksi"><Button type="submit" class="akun-tombol-penuh">Perbarui sandi</Button></div>
 		</form>
+
+		<section class="akun-card akun-notif xl:col-span-5">
+			<div class="akun-notif-head">
+				<div class="akun-head">
+					<div>
+						<h3>Notifikasi HP</h3>
+						<p>Terima pengingat setoran dan informasi penting langsung di HP, termasuk saat Halaqah tidak sedang dibuka.</p>
+					</div>
+				</div>
+				<div class="akun-notif-aksi">
+					{#if !pushDidukung}
+						<span class="akun-notif-status">Browser ini belum mendukung notifikasi HP.</span>
+					{:else if pushAktif}
+						<span class="akun-notif-status aktif">Aktif di perangkat ini</span>
+						<Button type="button" variant="secondary" onclick={kirimTesPush} disabled={pushBusy}>Kirim tes</Button>
+						<Button type="button" variant="secondary" onclick={nonaktifkanPush} disabled={pushBusy}>Nonaktifkan</Button>
+					{:else}
+						<Button type="button" onclick={aktifkanPush} disabled={pushBusy}>{pushBusy ? 'Mengaktifkan…' : 'Aktifkan notifikasi HP'}</Button>
+					{/if}
+				</div>
+			</div>
+			<p class="akun-notif-catatan">Di iPhone/iPad: tambahkan Halaqah ke Layar Utama terlebih dahulu, lalu buka dari ikon tersebut dan aktifkan notifikasi. Perangkat terdaftar untuk akun ini: {pushPerangkat}.</p>
+		</section>
 	</div>
 {/if}
 
@@ -1282,6 +1412,15 @@
 	.akun-aksi { display: flex; justify-content: flex-end; margin-top: 14px; }
 	.akun-aksi :global(button) { min-height: var(--ds-button-height-md, 40px); }
 	.akun-tombol-penuh { width: 100%; justify-content: center; }
+	.akun-notif-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+	.akun-notif-aksi { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+	.akun-notif-status { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--color-line); border-radius: 999px; background: var(--color-cream); color: var(--color-muted); font-size: 11px; font-weight: 600; }
+	.akun-notif-status.aktif { border-color: #176a3c; background: #e8f7ed; color: #176a3c; }
+	.akun-notif-catatan { margin: 10px 0 0; color: var(--color-muted); font-size: 11.5px; line-height: 1.5; }
+	@media (max-width: 640px) {
+		.akun-notif-aksi { width: 100%; justify-content: flex-start; }
+		.akun-notif-aksi :global(button) { flex: 1 1 auto; }
+	}
 
 	/* Halaman Pengaturan. */
 	.pengaturan-layout { display: flex; flex-direction: column; gap: var(--ds-section-gap, 16px); min-height: 0; }

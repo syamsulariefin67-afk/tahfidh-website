@@ -10,6 +10,8 @@ import { getSesiConfig, sesiUntukTanggal, NAMA_HARI } from '../lib/sesi.js';
 import { subqueryRollingTerbaru, rollingTerakhirSebelum, rollingTerbaruPada, rollingAcuan } from '../lib/rolling.js';
 import { pesanRentangMurojaah } from '#lib/murojaah.js';
 import { halamanDariPosisiRolling, halamanTargetRollingSah } from '#lib/rolling.js';
+import { butuhMenu } from '../lib/akses-menu.js';
+import { kirimNotifikasiKeOrang } from '../lib/notifikasi.js';
 
 export const operasionalRouter = Router();
 const HADIR = ['H','A','I','S'];
@@ -1508,28 +1510,176 @@ operasionalRouter.get('/rekap-bmtk/alpa-detail', asyncHandler((req, res) => {
 
 
 // ---------- Pantau ----------
-operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
-  const tanggal = req.query.tanggal || hariIniJakarta();
+function labelSesiNotif(sesi) {
+  return { pagi: 'Pagi', sore: 'Sore', malam: 'Malam' }[sesi] || sesi;
+}
+
+function labelTanggalNotif(tanggal) {
+  const [tahun, bulan, hari] = String(tanggal || '').split('-').map(Number);
+  const namaBulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  if (!tahun || !bulan || !hari) return String(tanggal || '');
+  return `${hari} ${namaBulan[bulan - 1] || bulan} ${tahun}`;
+}
+
+/** Data Pantau Input: kelengkapan per kelompok dan daftar sesi yang belum diisi. */
+function dataPantauInput(tanggalMentah, sesiMentah) {
+  const tanggal = String(tanggalMentah || hariIniJakarta()).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return { error: 'Format tanggal tidak valid.' };
   const jadwal = jadwalRolling(tanggal);
-  const sesiDiminta = String(req.query.sesi || '').trim();
+  const sesiDiminta = String(sesiMentah || '').trim();
   if (sesiDiminta && !['pagi', 'sore', 'malam'].includes(sesiDiminta))
-    return gagal(res, 400, 'Sesi tidak valid (pagi/sore/malam).');
+    return { error: 'Sesi tidak valid (pagi/sore/malam).' };
   if (sesiDiminta && !jadwal.sesi.includes(sesiDiminta))
-    return gagal(res, 400, `Sesi ${sesiDiminta} tidak aktif pada tanggal ${tanggal}.`);
-  // Terisi dihitung per sesi yang dipilih; tanpa sesi = semua sesi.
-  const syaratSesi = sesiDiminta ? `sh.absen_${sesiDiminta} = 1` : '1=1';
-  const belum = (all(
+    return { error: `Sesi ${sesiDiminta} tidak aktif pada tanggal ${tanggal}.` };
+  const sesiAktif = jadwal.sesi;
+  const petaTerisi = new Map();
+  if (sesiAktif.length) {
+    const kolom = sesiAktif.map((s) => `COALESCE(SUM(sh.absen_${s} = 1), 0) AS ${s}`).join(', ');
+    const baris = all(`SELECT sh.kelompok_id, ${kolom} FROM setoran_harian sh WHERE sh.tanggal = ? GROUP BY sh.kelompok_id`, [tanggal]);
+    for (const row of baris) petaTerisi.set(row.kelompok_id, row);
+  }
+  const daftar = all(
     `SELECT k.id, k.kode, k.nama, k.muhaffidh_id, o.nama AS nama_muhaffidh,
-            (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id = k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah,
-            (SELECT COUNT(*) FROM setoran_harian sh WHERE sh.kelompok_id = k.id AND sh.tanggal = ? AND ${syaratSesi}) AS terisi
-       FROM kelompok k LEFT JOIN orang o ON o.id = k.muhaffidh_id WHERE k.aktif = 1 AND k.terhapus = 0 ORDER BY k.kode`, [tanggal]
-  )).map((k) => ({ ...k, belum: Math.max(0, k.jumlah - k.terisi) }));
-  return sukses(res, {
+            (SELECT COUNT(*) FROM santri s WHERE s.kelompok_id = k.id AND s.status='Aktif' AND s.terhapus=0) AS jumlah
+       FROM kelompok k LEFT JOIN orang o ON o.id = k.muhaffidh_id WHERE k.aktif = 1 AND k.terhapus = 0 ORDER BY k.kode`
+  );
+  const syaratSesi = sesiDiminta ? [sesiDiminta] : sesiAktif;
+  const hasil = daftar.map((k) => {
+    const jumlah = Number(k.jumlah) || 0;
+    const terisiMentah = petaTerisi.get(k.id) || {};
+    const hitung = Object.fromEntries(sesiAktif.map((s) => [s, Number(terisiMentah[s]) || 0]));
+    const sesiBelum = jumlah ? syaratSesi.filter((s) => (hitung[s] || 0) < jumlah) : [];
+    const minTerisi = sesiDiminta
+      ? (hitung[sesiDiminta] || 0)
+      : (syaratSesi.length ? Math.min(...syaratSesi.map((s) => hitung[s] || 0)) : jumlah);
+    const belum = Math.max(0, jumlah - minTerisi);
+    return { ...k, jumlah, terisi: Math.max(0, jumlah - belum), belum, sesi_belum: sesiBelum };
+  });
+  return {
     tanggal,
     sesi: sesiDiminta || null,
     kalender: { efektif: jadwal.efektif, sesi: jadwal.sesi, keterangan: jadwal.keterangan },
-    kelompok: belum.filter((k) => k.belum > 0),
-    lengkap: belum.filter((k) => k.belum === 0),
+    kelompok: hasil.filter((k) => k.belum > 0),
+    lengkap: hasil.filter((k) => k.belum === 0),
+  };
+}
+
+function pesanHasilPengingat(hasil) {
+  if (!hasil.total_target) return 'Tidak ada penerima pengingat.';
+  if (!hasil.total_perangkat) {
+    return `Pengingat tersimpan di kotak notifikasi ${hasil.total_target} penerima. Belum ada perangkat dengan notifikasi HP aktif.`;
+  }
+  if (!hasil.total_terkirim) {
+    return `Pengingat tersimpan di kotak notifikasi ${hasil.total_target} penerima. Push ke ${hasil.total_perangkat} perangkat belum berhasil.`;
+  }
+  return `Pengingat dikirim ke ${hasil.total_target} penerima (${hasil.total_terkirim} push ke ${hasil.total_perangkat} perangkat).`;
+}
+
+/** Kirim pengingat setoran untuk satu kelompok (dipecah per penerima alihan aktif). */
+async function kirimPengingatKelompok(tanggalMentah, sesiMentah, kelompokId, req) {
+  const data = dataPantauInput(tanggalMentah, sesiMentah);
+  if (data.error) return { error: data.error, status: 400 };
+  const row = data.kelompok.find((k) => String(k.id) === String(kelompokId));
+  if (!row) {
+    const ada = data.lengkap.find((k) => String(k.id) === String(kelompokId));
+    return {
+      error: ada ? 'Kelompok ini sudah lengkap; tidak perlu diingatkan.' : 'Kelompok tidak ditemukan atau tidak aktif.',
+      status: ada ? 400 : 404,
+    };
+  }
+  if (!row.sesi_belum.length) return { error: 'Tidak ada sesi yang belum diisi untuk kelompok ini.', status: 400 };
+
+  // Penerima: muhaffidh kelompok, atau penerima alihan aktif untuk sesi tersebut.
+  const petaTarget = new Map();
+  for (const sesi of row.sesi_belum) {
+    const alihan = alihanAktif(row.id, data.tanggal, sesi);
+    const penerimaId = alihan?.penerima_id || row.muhaffidh_id;
+    if (!penerimaId) continue;
+    if (!petaTarget.has(penerimaId)) {
+      petaTarget.set(penerimaId, {
+        orang_id: penerimaId,
+        nama: alihan?.nama_penerima || row.nama_muhaffidh || penerimaId,
+        sesi: [],
+        via_alihan: Boolean(alihan),
+      });
+    }
+    petaTarget.get(penerimaId).sesi.push(sesi);
+  }
+  if (!petaTarget.size) {
+    return { error: 'Kelompok ini belum memiliki muhaffidh penerima pengingat.', status: 400 };
+  }
+
+  const namaKelompok = row.nama || row.kode || row.id;
+  const tanggalTeks = labelTanggalNotif(data.tanggal);
+  const hasilTarget = [];
+  for (const target of petaTarget.values()) {
+    const labelSesi = target.sesi.map(labelSesiNotif).join(' dan ');
+    const judul = 'Pengingat Setoran — Halaqah';
+    const pesan = `Sesi ${labelSesi} tanggal ${tanggalTeks} untuk ${namaKelompok} belum diisi. Santri belum: ${row.belum} orang. Mohon segera mengisi setoran di Halaqah.`;
+    const tautan = `/app/setoran?tanggal=${encodeURIComponent(data.tanggal)}&kelompok=${encodeURIComponent(row.id)}&sesi=${encodeURIComponent(target.sesi[0])}`;
+    const kirim = await kirimNotifikasiKeOrang({ orang_id: target.orang_id, jenis: 'pengingat_setoran', judul, pesan, tautan });
+    hasilTarget.push({
+      orang_id: target.orang_id, nama: target.nama, sesi: target.sesi,
+      via_alihan: target.via_alihan, perangkat: kirim.perangkat,
+      terkirim: kirim.terkirim, gagal: kirim.gagal,
+    });
+  }
+  const hasil = {
+    kelompok_id: row.id,
+    kelompok_nama: namaKelompok,
+    tanggal: data.tanggal,
+    sesi: row.sesi_belum,
+    target: hasilTarget,
+    total_target: hasilTarget.length,
+    total_perangkat: hasilTarget.reduce((n, t) => n + t.perangkat, 0),
+    total_terkirim: hasilTarget.reduce((n, t) => n + t.terkirim, 0),
+    total_gagal: hasilTarget.reduce((n, t) => n + t.gagal, 0),
+  };
+  log({
+    tabel: 'pengingat_setoran', ref_id: row.id, aksi: 'ingatkan',
+    detail: { tanggal: data.tanggal, sesi: row.sesi_belum, target: hasilTarget.map((t) => ({ orang_id: t.orang_id, sesi: t.sesi, terkirim: t.terkirim })) },
+    oleh: req.user.username,
   });
+  return hasil;
+}
+
+operasionalRouter.get('/pantau/input', asyncHandler((req, res) => {
+  const data = dataPantauInput(req.query.tanggal, req.query.sesi);
+  if (data.error) return gagal(res, 400, data.error);
+  return sukses(res, data);
+}));
+
+operasionalRouter.post('/pantau/ingatkan', butuhMenu('pantau'), asyncHandler(async (req, res) => {
+  const b = body(req);
+  const tanggal = String(b.tanggal || '').trim();
+  const kelompokId = String(b.kelompok_id || '').trim();
+  if (!tanggal || !kelompokId) return gagal(res, 400, 'Tanggal dan kelompok wajib diisi.');
+  const hasil = await kirimPengingatKelompok(tanggal, b.sesi || '', kelompokId, req);
+  if (hasil.error) return gagal(res, hasil.status || 400, hasil.error);
+  return sukses(res, hasil, pesanHasilPengingat(hasil));
+}));
+
+operasionalRouter.post('/pantau/ingatkan-semua', butuhMenu('pantau'), asyncHandler(async (req, res) => {
+  const b = body(req);
+  const data = dataPantauInput(b.tanggal, b.sesi || '');
+  if (data.error) return gagal(res, 400, data.error);
+  if (!data.kelompok.length) return gagal(res, 400, 'Semua kelompok sudah lengkap; tidak ada yang perlu diingatkan.');
+  const target = [];
+  for (const row of data.kelompok) {
+    const hasil = await kirimPengingatKelompok(data.tanggal, data.sesi || '', row.id, req);
+    if (!hasil.error) target.push({ kelompok_id: row.id, kelompok_nama: hasil.kelompok_nama, total_target: hasil.total_target, total_perangkat: hasil.total_perangkat, total_terkirim: hasil.total_terkirim, total_gagal: hasil.total_gagal });
+  }
+  const hasil = {
+    tanggal: data.tanggal,
+    sesi: data.sesi,
+    kelompok: data.kelompok.length,
+    target,
+    total_target: target.reduce((n, t) => n + t.total_target, 0),
+    total_perangkat: target.reduce((n, t) => n + t.total_perangkat, 0),
+    total_terkirim: target.reduce((n, t) => n + t.total_terkirim, 0),
+    total_gagal: target.reduce((n, t) => n + t.total_gagal, 0),
+  };
+  log({ tabel: 'pengingat_setoran', aksi: 'ingatkan_semua', detail: { tanggal: data.tanggal, sesi: data.sesi, kelompok: data.kelompok.length, target: hasil.total_target }, oleh: req.user.username });
+  return sukses(res, hasil, `Pengingat semua kelompok: ${pesanHasilPengingat(hasil)}`);
 }));
 

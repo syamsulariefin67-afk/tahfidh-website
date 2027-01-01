@@ -5,6 +5,7 @@ import { authRouter } from '#lib/server/ketahfidhan/routes/auth.js';
 import { hasilRouter } from '#lib/server/ketahfidhan/routes/hasil.js';
 import { logRouter } from '#lib/server/ketahfidhan/routes/log.js';
 import { masterRouter } from '#lib/server/ketahfidhan/routes/master.js';
+import { notifikasiRouter } from '#lib/server/ketahfidhan/routes/notifikasi.js';
 import { operasionalRouter } from '#lib/server/ketahfidhan/routes/operasional.js';
 import { orangRouter } from '#lib/server/ketahfidhan/routes/orang.js';
 import { periodeRouter } from '#lib/server/ketahfidhan/routes/periode.js';
@@ -18,6 +19,7 @@ const grup = [
 	['/orang', orangRouter],
 	['/santri', santriRouter],
 	['/master', masterRouter],
+	['/notifikasi', notifikasiRouter],
 	['/log', logRouter],
 	['/periode', periodeRouter],
 	['/operasional', operasionalRouter],

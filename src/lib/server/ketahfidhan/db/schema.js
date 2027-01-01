@@ -492,6 +492,32 @@ CREATE TABLE IF NOT EXISTS uhq_hasil (
   FOREIGN KEY (peserta_id) REFERENCES uhq_peserta(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Langganan Web Push per akun/perangkat dan kotak notifikasi dalam aplikasi.
+CREATE TABLE IF NOT EXISTS push_langganan (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  orang_id    VARCHAR(16) NOT NULL,
+  endpoint    VARCHAR(768) NOT NULL,
+  p256dh      VARCHAR(255) NOT NULL,
+  auth        VARCHAR(255) NOT NULL,
+  user_agent  VARCHAR(255),
+  created_at  VARCHAR(40) NOT NULL,
+  updated_at  VARCHAR(40) NOT NULL,
+  UNIQUE KEY uq_push_endpoint (endpoint),
+  KEY idx_push_orang (orang_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS notifikasi (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  orang_id    VARCHAR(16) NOT NULL,
+  jenis       VARCHAR(32) NOT NULL DEFAULT 'umum',
+  judul       VARCHAR(255) NOT NULL,
+  pesan       TEXT NOT NULL,
+  tautan      VARCHAR(255),
+  dibaca_at   VARCHAR(40),
+  created_at  VARCHAR(40) NOT NULL,
+  KEY idx_notifikasi_orang (orang_id, dibaca_at, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS log_perubahan (
   id          INT AUTO_INCREMENT PRIMARY KEY,
   tabel       VARCHAR(64) NOT NULL,
