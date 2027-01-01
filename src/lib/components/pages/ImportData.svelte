@@ -20,15 +20,15 @@
 	const otomatis = jenis === 'santri';
 	const modeImpor = otomatis ? 'auto' : jenis;
 	const title = orang ? 'Impor orang (CSV)' : otomatis ? 'Impor Data Lokal Santri' : jenis === 'baru' ? 'Impor Santri Baru' : jenis === 'naik' ? 'Impor Kenaikan' : jenis === 'kelompok' ? 'Impor Kelompok' : 'Impor Penempatan';
-	const templateBawaan = orang ? 'NIA;Nama;Peran;Status;Email;Telepon\n3202400001;Ust. Fulan bin fulan;Muhaffidh;Aktif;fulan@contoh.com;081234567890\n3202400002;Ust. Fulanah binti fulan;Mursyid,Mudir Ketahfidhan;Aktif;;' : otomatis ? 'NIS;Nama;Kelas;Asal;Program;Kategori;Status;Kelompok\n' : jenis === 'baru' ? 'NIS;Nama;Kelas;Program;Kategori;Asal\n32024005500;Fulan bin Fulan;1A;Biasa;Reguler;Sumenep' : jenis === 'naik' ? 'NIS;Kelas;Status;Program;Kategori\n32024005481;4A;Aktif;;\n32024005482;Kelas Bebas;Aktif;Takhassus;' : jenis === 'kelompok' ? "Jenis;Kelas;Program;Muhaffidh;Mursyid;Wilayah\nTasmi';3;Takhassus;Ust. Fulan bin fulan;Ust. Fulan bin fulan;Majlis\nKhotimin;Lintas;Khotimin;Ust. Fulan bin fulan;Ust. Fulan bin fulan;Aula Mini" : 'NIS;Muhaffidh;Mursyid\n32024005481;Ust. Fulan bin Fulan;Ust. Fulan bin Fulan\n32024005482;Ust. Fulan bin Fulan;';
+	const templateBawaan = orang ? 'NIA;Nama;Peran;Status;Email;Telepon\n3202400001;Ust. Fulan bin fulan;Muhaffidh;Aktif;fulan@contoh.com;081234567890\n3202400002;Ust. Fulanah binti fulan;Mursyid,Mudir Ketahfidhan;Aktif;;' : otomatis ? 'NIS;Nama;Kelas;Asal;Program;Kategori;Status\n' : jenis === 'baru' ? 'NIS;Nama;Kelas;Program;Kategori;Asal\n32024005500;Fulan bin Fulan;1A;Biasa;Reguler;Sumenep' : jenis === 'naik' ? 'NIS;Kelas;Status;Program;Kategori\n32024005481;4A;Aktif;;\n32024005482;Kelas Bebas;Aktif;Takhassus;' : jenis === 'kelompok' ? "Jenis;Kelas;Program;Muhaffidh;Mursyid;Wilayah\nTasmi';3;Takhassus;Ust. Fulan bin fulan;Ust. Fulan bin fulan;Majlis\nKhotimin;Lintas;Khotimin;Ust. Fulan bin fulan;Ust. Fulan bin fulan;Aula Mini" : 'NIS;Muhaffidh;Mursyid\n32024005481;Ust. Fulan bin Fulan;Ust. Fulan bin Fulan\n32024005482;Ust. Fulan bin Fulan;';
 	const endpoint = orang ? '/orang/import' : santri ? '/santri/import' : `/master/${jenis}/import`;
-	const info = orang ? 'Wajib ada NIA. NIA berasal dari data induk dan tidak dibuat sistem. NIA yang sudah ada akan memperbarui data; NIA baru akan membuat akun dengan sandi awal password123.' : otomatis ? 'Hanya mengisi data lokal untuk santri yang sudah ada hasil sinkronisasi Data Induk: Program, Kategori, Status, dan Kelompok. NIS baru tidak dibuat di sini dan data Data Induk (Nama, Kelas, Asal) tidak diubah. Kolom yang dikosongkan berarti data lama dipertahankan.' : jenis === 'baru' ? 'Untuk NIS yang belum pernah ada. NIS yang sudah terdaftar ditolak; status otomatis Aktif. Kelas dan program wajib diisi.' : jenis === 'naik' ? 'Untuk NIS yang sudah ada. Kelas/Program/Kategori boleh kosong untuk memakai data lama; NIS asing ditolak.' : jenis === 'kelompok' ? 'Kolom: Jenis;Kelas;Program;Muhaffidh;Mursyid;Wilayah. Muhaffidh/Mursyid dicocokkan berdasarkan nama.' : 'Kolom: NIS;Muhaffidh;Mursyid. Muhaffidh dicocokkan ke kelompok yang diasuhnya.';
+	const info = orang ? 'Wajib ada NIA. NIA berasal dari data induk dan tidak dibuat sistem. NIA yang sudah ada akan memperbarui data; NIA baru akan membuat akun dengan sandi awal password123.' : otomatis ? 'Hanya mengisi data lokal untuk santri yang sudah ada hasil sinkronisasi Data Induk: Program, Kategori, dan Status. NIS baru tidak dibuat di sini dan data Data Induk (Nama, Kelas, Asal) tidak diubah. Kolom yang dikosongkan berarti data lama dipertahankan. Penempatan kelompok diatur terpisah di menu Kelompok.' : jenis === 'baru' ? 'Untuk NIS yang belum pernah ada. NIS yang sudah terdaftar ditolak; status otomatis Aktif. Kelas dan program wajib diisi.' : jenis === 'naik' ? 'Untuk NIS yang sudah ada. Kelas/Program/Kategori boleh kosong untuk memakai data lama; NIS asing ditolak.' : jenis === 'kelompok' ? 'Kolom: Jenis;Kelas;Program;Muhaffidh;Mursyid;Wilayah. Muhaffidh/Mursyid dicocokkan berdasarkan nama.' : 'Kolom: NIS;Muhaffidh;Mursyid. Muhaffidh dicocokkan ke kelompok yang diasuhnya.';
 	let template = $state(templateBawaan);
 	let templateJumlah = $state(0);
 	let templateBusy = $state(false);
 	const namaContoh = orang ? 'contoh-impor-orang.csv' : jenis === 'kelompok' ? 'contoh-impor-kelompok.csv' : jenis === 'penempatan' ? 'contoh-impor-penempatan.csv' : jenis === 'naik' ? 'contoh-impor-kenaikan.csv' : otomatis ? 'data-lokal-santri.csv' : 'contoh-impor-data-lokal-santri.csv';
 	const namaGalat = `galat-impor-${orang ? 'orang' : otomatis ? 'santri' : jenis}.csv`;
-	const columns = orang ? [['baris', 'Baris'], ['id', 'NIA'], ['nama', 'Nama'], ['peran', 'Peran'], ['status', 'Status']] : otomatis ? [['baris', 'Baris'], ['nis', 'NIS'], ['program', 'Program'], ['kategori', 'Kategori'], ['status', 'Status'], ['kelompok_nama', 'Kelompok']] : santri ? [['baris', 'Baris'], ['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas']] : jenis === 'kelompok' ? [['baris', 'Baris'], ['jenis', 'Jenis'], ['kelas', 'Kelas'], ['program', 'Program'], ['muhaffidh', 'Muhaffidh'], ['mursyid', 'Mursyid'], ['wilayah', 'Wilayah']] : [['baris', 'Baris'], ['nis', 'NIS'], ['muhaffidh', 'Muhaffidh'], ['mursyid', 'Mursyid']];
+	const columns = orang ? [['baris', 'Baris'], ['id', 'NIA'], ['nama', 'Nama'], ['peran', 'Peran'], ['status', 'Status']] : otomatis ? [['baris', 'Baris'], ['nis', 'NIS'], ['program', 'Program'], ['kategori', 'Kategori'], ['status', 'Status']] : santri ? [['baris', 'Baris'], ['nis', 'NIS'], ['nama', 'Nama'], ['kelas', 'Kelas']] : jenis === 'kelompok' ? [['baris', 'Baris'], ['jenis', 'Jenis'], ['kelas', 'Kelas'], ['program', 'Program'], ['muhaffidh', 'Muhaffidh'], ['mursyid', 'Mursyid'], ['wilayah', 'Wilayah']] : [['baris', 'Baris'], ['nis', 'NIS'], ['muhaffidh', 'Muhaffidh'], ['mursyid', 'Mursyid']];
 	const PREVIEW_PER_HALAMAN = 6;
 	const previewRows = $derived((preview?.baris || []).slice((previewPage - 1) * PREVIEW_PER_HALAMAN, previewPage * PREVIEW_PER_HALAMAN));
 	const previewPageCount = $derived(Math.max(1, Math.ceil((preview?.baris?.length || 0) / PREVIEW_PER_HALAMAN)));
@@ -110,7 +110,7 @@
 					<div>
 						{#if otomatis}
 							<strong>CSV data santri Data Induk</strong>
-							<span>{templateBusy ? 'Menyiapkan data santri…' : templateJumlah ? `Berisi ${templateJumlah} santri. Isi kolom Program, Kategori, Status, dan Kelompok langsung di Excel, lalu unggah kembali.` : 'Isi kolom Program, Kategori, Status, dan Kelompok langsung di Excel, lalu unggah kembali.'}</span>
+							<span>{templateBusy ? 'Menyiapkan data santri…' : templateJumlah ? `Berisi ${templateJumlah} santri. Isi kolom Program, Kategori, dan Status langsung di Excel, lalu unggah kembali. Kelompok diatur di menu Kelompok.` : 'Isi kolom Program, Kategori, dan Status langsung di Excel, lalu unggah kembali. Kelompok diatur di menu Kelompok.'}</span>
 						{:else}
 							<strong>Contoh format impor</strong><span>Unduh contoh, isi sesuai kolom, lalu unggah kembali.</span>
 						{/if}
@@ -119,7 +119,7 @@
 						<Button type="button" variant="secondary" size="sm" onclick={unduhTemplate} disabled={otomatis && templateBusy}>{otomatis ? (templateBusy ? 'Menyiapkan…' : '⇩ Unduh CSV Data Santri') : '⇩ Unduh contoh CSV'}</Button>
 					</div>
 				</div>
-				{#if otomatis}<p class="hint"><strong>Kolom:</strong> NIS, Nama, Kelas, Asal, Program, Kategori, Status, Kelompok. NIS/Nama/Kelas/Asal hanya untuk identitas dan tidak diubah saat impor. <strong>Isi kolom lokal yang perlu ditambahkan/diubah;</strong> kolom kosong mempertahankan data lama.</p>{/if}
+				{#if otomatis}<p class="hint"><strong>Kolom:</strong> NIS, Nama, Kelas, Asal, Program, Kategori, Status. NIS/Nama/Kelas/Asal hanya untuk identitas dan tidak diubah saat impor. <strong>Isi kolom lokal yang perlu ditambahkan/diubah;</strong> kolom kosong mempertahankan data lama. Kolom Kelompok pada berkas lama akan diabaikan.</p>{/if}
 			</div>
 			<label class="upload" class:terpilih={Boolean(namaBerkas)} title={namaBerkas || undefined}>
 				<span class="upload-icon">{namaBerkas ? '✓' : '⇪'}</span>
@@ -136,7 +136,7 @@
 			</label>
 		{/if}
 		{#if langkah === 2 && preview}
-			<div class="stats">{#each (otomatis ? [['Baris diperbarui', preview.valid], ['Dilewati (tidak berubah)', preview.dilewati || 0], ['Belum dapat kelompok', preview.belumKelompok || 0], ['Bergalat', preview.galat]] : [[orang || santri ? 'Baris sah' : 'Valid', preview.valid], [orang ? 'Orang baru' : 'Baru', preview.baru || 0], ['Diperbarui', preview.diperbarui || 0], [orang || santri ? 'Bergalat' : 'Galat', preview.galat]]) as [label, value]}<div><span>{label}</span><strong>{value}</strong></div>{/each}</div>
+			<div class="stats">{#each (otomatis ? [['Total baris', preview.total || 0], ['Diperbarui', preview.valid], ['Dilewati', preview.dilewati || 0], ['Bergalat', preview.galat]] : [[orang || santri ? 'Baris sah' : 'Valid', preview.valid], [orang ? 'Orang baru' : 'Baru', preview.baru || 0], ['Diperbarui', preview.diperbarui || 0], [orang || santri ? 'Bergalat' : 'Galat', preview.galat]]) as [label, value]}<div><span>{label}</span><strong>{value}</strong></div>{/each}</div>
 			{#if preview.galat > 0 && preview.errorCsv}<p class="error-note">⚠ {preview.galat} baris bermasalah. Gunakan tombol <strong>Unduh galat CSV</strong> untuk melihat data dan penyebabnya.</p>{/if}
 			<div class="table-wrap" use:paginasiDinamis={{ data: preview?.baris?.length || 0 }}><table><thead><tr>{#each columns as [, label]}<th>{label}</th>{/each}<th>Hasil</th></tr></thead><tbody>{#each previewRows as row}<tr>{#each columns as [key]}<td class:warning={key === 'kelompok_nama' && row.belum_kelompok}>{Array.isArray(row[key]) ? row[key].join(', ') : row[key] || (key === 'kelompok_nama' ? 'Belum dapat kelompok' : '—')}</td>{/each}<td class:invalid={row.errors?.length}>{row.errors?.length ? row.errors.join(' ') : row.action === 'skip' ? 'Tidak berubah' : row.action === 'new' ? 'Baru' : row.action === 'upd' ? 'Diperbarui' : row.action || 'Baru'}</td></tr>{/each}</tbody></table></div>
 			{#if (preview.baris?.length || 0) > PREVIEW_PER_HALAMAN}
@@ -156,7 +156,7 @@
 				{#if orang}
 					{#if preview?.kredensial?.length}<p>{preview.kredensial.length} akun baru dibuat dengan sandi awal password123.</p>{:else}<p>Data orang berhasil diperbarui.</p>{/if}
 				{:else if otomatis}
-					<p>{preview?.diperbarui || 0} data lokal santri diperbarui{preview?.dilewati ? `, ${preview.dilewati} baris tidak berubah` : ''}{preview?.belumKelompok ? `, ${preview.belumKelompok} belum dapat kelompok` : ''}.</p>
+					<p>{preview?.diperbarui || 0} data lokal santri diperbarui{preview?.dilewati ? `, ${preview.dilewati} baris tidak berubah` : ''}.</p>
 				{:else}
 					<p>Data berhasil disimpan.</p>
 				{/if}

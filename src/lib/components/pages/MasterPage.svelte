@@ -764,7 +764,7 @@
 					Belum pernah disinkronkan dari Buku Induk.
 				{/if}
 			</p>
-			<p class="santri-sumber-catatan">Sinkronisasi saat ini hanya mengambil santri putra dari Buku Induk. Asal diambil dari kabupaten/kota alamat kartu keluarga pada data Buku Induk. Program, Kategori, Status, dan Kelompok dibiarkan kosong dan diisi lewat Impor Data Lokal.</p>
+			<p class="santri-sumber-catatan">Sinkronisasi saat ini hanya mengambil santri putra dari Buku Induk. Asal diambil dari kabupaten/kota alamat kartu keluarga pada data Buku Induk. Program, Kategori, dan Status dibiarkan kosong dan diisi lewat Impor Data Lokal. Kelompok diatur di menu Kelompok.</p>
 			{#if (santriRingkasan.sumber_api ?? 0) > 0}
 				<p class="santri-sumber-catatan">NIS, Nama, Kelas, dan Asal santri Data Induk dikunci. Perubahan data tersebut dilakukan di Buku Induk lalu klik Sinkron Data Induk.</p>
 			{/if}

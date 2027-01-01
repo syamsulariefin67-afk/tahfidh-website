@@ -394,15 +394,7 @@ santriRouter.post('/hapus', peran('admin', 'super_admin'), asyncHandler((req, re
     `${dihapus} santri tahun ajaran ${tahun.nama} beserta setoran/roling terkait berhasil dihapus.`);
 }));
 
-function cariKelompokImport(teks, daftar) {
-  const cari = normCell(teks).toLowerCase();
-  if (!cari) return null;
-  return daftar.find((g) => [g.kode, g.nama, String(g.nomor)].some((v) => normCell(v).toLowerCase() === cari))
-    || daftar.find((g) => normCell(g.nama).toLowerCase().includes(cari) || cari.includes(normCell(g.nama).toLowerCase()))
-    || null;
-}
-
-/** Impor santri: `baru` (NIS belum ada), `naik` (NIS sudah ada), atau `auto` (deteksi per baris). */
+/** Impor santri: `baru` (NIS belum ada), `naik` (NIS sudah ada), atau `auto` (data lokal santri Data Induk). */
 santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
   const { csv, simpan: simpanFlag = false, mode = 'baru', tahun_id } = body(req);
   const tahun = tahun_id ? tahunDipakai(tahun_id) : tahunAktif();
@@ -418,7 +410,6 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
   const petaSantri = new Map(all('SELECT * FROM santri').map((s) => [s.nis, s]));
   const semuaKelompok = all('SELECT id, kode, nama, nomor, jenis, program, tahun_id FROM kelompok WHERE terhapus=0 ORDER BY nomor');
   const petaKelompok = new Map(semuaKelompok.map((g) => [g.id, g]));
-  const daftarKelompok = semuaKelompok.filter((g) => String(g.tahun_id) === String(tahun.id));
   const hasil = barisKeObjek(t).map((r) => {
     const item = {
       baris: r.no, nis: r.nis, nama: r.nama, kelas: r.kelas,
@@ -461,27 +452,14 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
           if (!st) item.errors.push(`Status "${statusSumber}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
         }
         item.program = pr; item.kategori = kt; item.status = st;
-        if (item.kelompok) {
-          const g = cariKelompokImport(item.kelompok, daftarKelompok);
-          if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
-          else {
-            item.kelompok_id = g.id; item.kelompok_nama = g.nama || g.kode;
-            if (!pr) item.errors.push('Program wajib diisi sebelum memilih kelompok.');
-            else if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
-          }
-        } else if (lama.kelompok_id) {
-          const g = petaKelompok.get(lama.kelompok_id);
-          if (g && String(g.tahun_id) === String(tahun.id)) {
-            item.kelompok_id = g.id; item.kelompok_nama = g.nama;
-            if (pr && !programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
-          }
-        }
-        item.belum_kelompok = st === 'Aktif' && !item.kelompok_id;
+        // Kelompok tidak diatur lewat impor; pengelompokan dilakukan di menu Kelompok.
+        item.kelompok_id = lama.kelompok_id || null;
+        item.kelompok_nama = '';
+        item.belum_kelompok = false;
         if (!item.errors.length) {
           const sama = (lama.program || '') === (pr || '')
             && (lama.kategori || '') === (kt || '')
-            && (lama.status || '') === (st || '')
-            && (lama.kelompok_id || null) === (item.kelompok_id || null);
+            && (lama.status || '') === (st || '');
           item.action = sama ? 'skip' : 'upd';
         }
       }
@@ -583,14 +561,13 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
  * Data Induk beserta data lokalnya saat ini (Program, Kategori, Status, Kelompok).
  */
 santriRouter.get('/import/template-lokal', peran('admin', 'sekretaris', 'operator', 'super_admin'), asyncHandler((req, res) => {
-  const daftar = all(`SELECT s.nis, s.nama, s.kelas, s.asal, s.program, s.kategori, s.status,
-      COALESCE(k.nama, k.kode, '') AS kelompok
-    FROM santri s LEFT JOIN kelompok k ON k.id = s.kelompok_id
+  const daftar = all(`SELECT s.nis, s.nama, s.kelas, s.asal, s.program, s.kategori, s.status
+    FROM santri s
     WHERE s.terhapus = 0 AND s.sumber_data = 'api'
     ORDER BY CAST(NULLIF(s.kelas, '') AS INTEGER), s.kelas, s.nama, s.nis`);
   const csv = keCsv([
-    ['NIS', 'Nama', 'Kelas', 'Asal', 'Program', 'Kategori', 'Status', 'Kelompok'],
-    ...daftar.map((s) => [s.nis, s.nama, s.kelas, s.asal || '', s.program || '', s.kategori || '', s.status || '', s.kelompok || '']),
+    ['NIS', 'Nama', 'Kelas', 'Asal', 'Program', 'Kategori', 'Status'],
+    ...daftar.map((s) => [s.nis, s.nama, s.kelas, s.asal || '', s.program || '', s.kategori || '', s.status || '']),
   ]);
   return sukses(res, { csv, jumlah: daftar.length, nama: 'data-lokal-santri.csv' });
 }));
