@@ -40,9 +40,17 @@ function validasi(b, { baru = true } = {}) {
   if (!b.nama) errors.push('Nama wajib diisi.');
   const kelas = parseKelas(b.kelas);
   if (!kelas.ok) errors.push(kelas.error);
-  if (!PILIHAN_PROGRAM.includes(b.program)) errors.push(`Program "${b.program}" tidak dikenal. Pilih: ${PILIHAN_PROGRAM.join(', ')}.`);
-  if (!PILIHAN_KATEGORI.includes(b.kategori)) errors.push(`Kategori "${b.kategori}" tidak dikenal. Pilih: ${PILIHAN_KATEGORI.join(', ')}.`);
-  if (!PILIHAN_STATUS_SANTRI.includes(b.status)) errors.push(`Status "${b.status}" tidak dikenal. Pilih: ${PILIHAN_STATUS_SANTRI.join(', ')}.`);
+  // Data lokal santri Data Induk boleh masih kosong dan diisi lewat impor data lokal.
+  const bolehKosong = !baru && b.sumber_data === 'api';
+  if (b.program || !bolehKosong) {
+    if (!PILIHAN_PROGRAM.includes(b.program)) errors.push(`Program "${b.program || ''}" tidak dikenal. Pilih: ${PILIHAN_PROGRAM.join(', ')}.`);
+  }
+  if (b.kategori || !bolehKosong) {
+    if (!PILIHAN_KATEGORI.includes(b.kategori)) errors.push(`Kategori "${b.kategori || ''}" tidak dikenal. Pilih: ${PILIHAN_KATEGORI.join(', ')}.`);
+  }
+  if (b.status || !bolehKosong) {
+    if (!PILIHAN_STATUS_SANTRI.includes(b.status)) errors.push(`Status "${b.status || ''}" tidak dikenal. Pilih: ${PILIHAN_STATUS_SANTRI.join(', ')}.`);
+  }
   return { errors, kelas };
 }
 
@@ -54,6 +62,7 @@ function validasiRelasi(b, { cekProgram = true } = {}) {
   if (kel) {
     const group = get('SELECT id, kode, nama, jenis, program FROM kelompok WHERE id=? AND terhapus=0', [kel]);
     if (!group) err.push(`Kelompok "${kel}" tidak ditemukan. Pilih ulang kelompok.`);
+    else if (cekProgram && !b.program) err.push('Program santri wajib diisi sebelum memilih kelompok.');
     else if (cekProgram && b.program && !programKelompokCocok(b.program, group)) err.push(pesanProgramKelompok(b.program, group));
   }
   if (thn && !get('SELECT id FROM tahun_ajaran WHERE id=?', [thn])) err.push(`Tahun ajaran "${thn}" tidak ditemukan. Pilih ulang tahun ajaran.`);
@@ -76,7 +85,7 @@ function simpan(b, kelas) {
          posisi_awal_k=excluded.posisi_awal_k, posisi_kini_k=excluded.posisi_kini_k,
          terhapus=0, updated_at=excluded.updated_at`,
     [b.nis, b.nama, b.kelas, kelas.tingkat, kelas.jurusan || null, kelas.rombel || null, b.asal || null,
-     b.program, b.kategori, b.status, b.kelompok_id || null, b.tahun_id || null, b.mursyid_id || null,
+     b.program || null, b.kategori || null, b.status || null, b.kelompok_id || null, b.tahun_id || null, b.mursyid_id || null,
      Number(b.posisi_awal_k || 0), Number(b.posisi_kini_k || 0), now(), now()]);
 }
 
@@ -101,6 +110,7 @@ function syaratSantri(query = {}) {
   const p = [];
   if (query.tab === 'aktif') kondisi += " AND s.status = 'Aktif'";
   else if (query.tab === 'belum') kondisi += ' AND s.kelompok_id IS NULL';
+  else if (query.tab === 'kosong') kondisi += ' AND (s.program IS NULL OR s.kategori IS NULL OR s.status IS NULL)';
   else if (query.tab === 'arsip') kondisi += " AND s.status <> 'Aktif'";
   if (query.kelompok) { kondisi += ' AND s.kelompok_id = ?'; p.push(query.kelompok); }
   if (query.status) { kondisi += ' AND s.status = ?'; p.push(query.status); }
@@ -156,6 +166,7 @@ santriRouter.get('/', asyncHandler((req, res) => {
         COALESCE(SUM(s.status = 'Aktif'), 0) AS aktif,
         COALESCE(SUM(s.kelompok_id IS NULL), 0) AS belum,
         COALESCE(SUM(s.status <> 'Aktif'), 0) AS arsip,
+        COALESCE(SUM(s.program IS NULL OR s.kategori IS NULL OR s.status IS NULL), 0) AS belum_lengkap,
         COALESCE(SUM(s.program = 'Biasa'), 0) AS biasa,
         COALESCE(SUM(s.program = 'Takhassus'), 0) AS takhassus,
         COALESCE(SUM(s.program = 'MAK'), 0) AS mak,
@@ -167,7 +178,7 @@ santriRouter.get('/', asyncHandler((req, res) => {
       baris, total, halaman, limit, totalHalaman,
       ringkasan: {
         total: Number(r.total) || 0, aktif: Number(r.aktif) || 0, belum: Number(r.belum) || 0,
-        arsip: Number(r.arsip) || 0, biasa: Number(r.biasa) || 0,
+        arsip: Number(r.arsip) || 0, belum_lengkap: Number(r.belum_lengkap) || 0, biasa: Number(r.biasa) || 0,
         takhassus: Number(r.takhassus) || 0, mak: Number(r.mak) || 0,
         sumber_api: Number(r.sumber_api) || 0, sumber_manual: Number(r.sumber_manual) || 0,
         sinkron_terakhir: r.sinkron_terakhir || null,
@@ -227,10 +238,12 @@ santriRouter.post('/sinkron/data-induk', peran('admin', 'super_admin'), asyncHan
           [item.nama, item.kelas, tingkat, jurusan, rombel, asal, waktu, waktu, item.nis]);
       } else {
         ringkasan.baru += 1;
+        // Program, Kategori, Status, Kelompok, dan Mursyid sengaja kosong:
+        // data lokal diisi super admin lewat impor data lokal pada Master Santri.
         run(`INSERT INTO santri (nis,nama,kelas,tingkat,jurusan,rombel,asal,program,kategori,status,
                kelompok_id,tahun_id,mursyid_id,posisi_awal_k,posisi_kini_k,terhapus,sumber_data,sinkron_terakhir,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,'Biasa','Reguler',?,NULL,?,NULL,0,0,0,'api',?,?,?)`,
-          [item.nis, item.nama, item.kelas, tingkat, jurusan, rombel, asal, item.status,
+             VALUES (?,?,?,?,?,?,?,NULL,NULL,NULL,NULL,?,NULL,0,0,0,'api',?,?,?)`,
+          [item.nis, item.nama, item.kelas, tingkat, jurusan, rombel, asal,
            tahun?.id || null, waktu, waktu, waktu]);
       }
     }
@@ -418,40 +431,57 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
     seen[item.nis] = item.baris;
     const lama = petaSantri.get(item.nis) || null;
     if (otomatis) {
-      const terkunciApi = lama?.sumber_data === 'api';
-      const kelasSumber = terkunciApi ? lama.kelas : (item.kelas || lama?.kelas || '');
-      const k = parseKelas(kelasSumber);
-      if (!k.ok) item.errors.push('Kelas wajib diisi (format bebas).');
-      if (!item.nama && !lama) item.errors.push('Nama kosong untuk santri baru.');
-      const programSumber = item.program || lama?.program || '';
-      const pr = normProgram(programSumber);
-      if (!pr) item.errors.push(programSumber
-        ? `Program "${programSumber}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`
-        : 'Program wajib diisi. Pilih: Biasa, Takhassus, MAK.');
-      const kt = normKategori(item.kategori || lama?.kategori || 'Reguler');
-      if (!kt) item.errors.push(`Kategori "${item.kategori}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
-      const st = normStatusSantri(item.status || lama?.status || 'Aktif');
-      if (!st) item.errors.push(`Status "${item.status}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
-      item.nama = terkunciApi ? lama.nama : (item.nama || lama?.nama || '');
-      item.kelas = kelasSumber;
-      item.program = pr; item.kategori = kt; item.status = st;
-      item.asal = terkunciApi ? (lama.asal || '') : (item.asal || lama?.asal || '');
-      if (item.kelompok) {
-        const g = cariKelompokImport(item.kelompok, daftarKelompok);
-        if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
-        else {
-          item.kelompok_id = g.id; item.kelompok_nama = g.nama || g.kode;
-          if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
+      // Impor data lokal: hanya mengisi Program, Kategori, Status, dan Kelompok
+      // untuk NIS yang sudah ada (hasil sinkronisasi Data Induk). Nama/Kelas/Asal
+      // tidak diubah dan NIS baru tidak dibuat di sini.
+      if (!lama) {
+        item.errors.push('NIS tidak ditemukan. Santri baru hanya ditambahkan lewat Sinkron Data Induk.');
+      } else {
+        item.nama = lama.nama;
+        item.kelas = lama.kelas || '';
+        item.asal = lama.asal || '';
+        const k = parseKelas(item.kelas);
+        if (!k.ok) item.errors.push('Kelas wajib diisi (format bebas).');
+        const programSumber = item.program || lama.program || '';
+        let pr = '';
+        if (programSumber) {
+          pr = normProgram(programSumber);
+          if (!pr) item.errors.push(`Program "${programSumber}" tidak dikenal. Pilih: Biasa, Takhassus, MAK.`);
         }
-      } else if (lama?.kelompok_id) {
-        const g = petaKelompok.get(lama.kelompok_id);
-        if (g && String(g.tahun_id) === String(tahun.id)) {
-          item.kelompok_id = g.id; item.kelompok_nama = g.nama;
-          if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
+        const kategoriSumber = item.kategori || lama.kategori || '';
+        let kt = '';
+        if (kategoriSumber) {
+          kt = normKategori(kategoriSumber);
+          if (!kt) item.errors.push(`Kategori "${kategoriSumber}" tidak dikenal. Pilih: Reguler, Akselerasi, Intensif.`);
         }
+        const statusSumber = item.status || lama.status || '';
+        let st = '';
+        if (statusSumber) {
+          st = normStatusSantri(statusSumber);
+          if (!st) item.errors.push(`Status "${statusSumber}" tidak dikenal. Pilih: Aktif, Nonaktif, Lulus, Keluar.`);
+        }
+        item.program = pr; item.kategori = kt; item.status = st;
+        if (!pr && !kt && !st && !item.kelompok) {
+          item.errors.push('Tidak ada data lokal yang diisi untuk NIS ini.');
+        }
+        if (item.kelompok) {
+          const g = cariKelompokImport(item.kelompok, daftarKelompok);
+          if (!g) item.errors.push(`Kelompok "${item.kelompok}" tidak ditemukan di tahun ${tahun.nama}.`);
+          else {
+            item.kelompok_id = g.id; item.kelompok_nama = g.nama || g.kode;
+            if (!pr) item.errors.push('Program wajib diisi sebelum memilih kelompok.');
+            else if (!programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
+          }
+        } else if (lama.kelompok_id) {
+          const g = petaKelompok.get(lama.kelompok_id);
+          if (g && String(g.tahun_id) === String(tahun.id)) {
+            item.kelompok_id = g.id; item.kelompok_nama = g.nama;
+            if (pr && !programKelompokCocok(pr, g)) item.errors.push(pesanProgramKelompok(pr, g));
+          }
+        }
+        item.belum_kelompok = st === 'Aktif' && !item.kelompok_id;
+        if (!item.errors.length) item.action = 'upd';
       }
-      item.belum_kelompok = st === 'Aktif' && !item.kelompok_id;
-      if (!item.errors.length) item.action = lama ? 'upd' : 'new';
     } else if (mode === 'baru') {
       if (lama) item.errors.push(`NIS ${item.nis} sudah ada (${lama.nama}). Gunakan Impor Kenaikan.`);
       if (!item.nama) item.errors.push('Nama kosong.');
@@ -509,7 +539,7 @@ santriRouter.post('/import', peran('admin', 'sekretaris', 'operator', 'super_adm
         const grupBerubah = !lama || (lama.kelompok_id || null) !== (item.kelompok_id || null);
         if (item.action === 'new' || grupBerubah) {
           catatPenempatan(item.nis, tahun.id, item.kelompok_id, null,
-            item.action === 'new' ? 'Santri baru' : 'Sinkronisasi impor', req.user.nama);
+            item.action === 'new' ? 'Santri baru' : 'Impor data lokal', req.user.nama);
         }
       }
       if (valid.length) {

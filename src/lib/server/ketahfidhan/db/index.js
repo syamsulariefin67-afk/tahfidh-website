@@ -199,6 +199,14 @@ export function migrasi() {
 		pastikanKolom('santri', 'terhapus', 'TINYINT NOT NULL DEFAULT 0');
 		pastikanKolom('santri', 'sumber_data', "VARCHAR(16) NOT NULL DEFAULT 'manual'");
 		pastikanKolom('santri', 'sinkron_terakhir', 'VARCHAR(40) NULL');
+		// Data lokal santri dari Data Induk boleh kosong sampai diisi lewat impor data lokal.
+		const nullableSantri = get(
+			`SELECT SUM(IS_NULLABLE = 'YES') AS jumlah FROM information_schema.columns
+			  WHERE table_schema = DATABASE() AND table_name = 'santri' AND column_name IN ('program','kategori','status')`
+		)?.jumlah;
+		if (Number(nullableSantri || 0) < 3) {
+			run('ALTER TABLE santri MODIFY program VARCHAR(16) NULL, MODIFY kategori VARCHAR(16) NULL, MODIFY status VARCHAR(16) NULL');
+		}
 		pastikanKolom('kelompok', 'terhapus', 'TINYINT NOT NULL DEFAULT 0');
 		run("UPDATE akun SET sandi_terlihat='password123' WHERE must_change_password=1 AND sandi_terlihat IS NULL");
 		pastikanKolom('setoran_harian', 'hadir_malam', "VARCHAR(4) NOT NULL DEFAULT 'H'");
