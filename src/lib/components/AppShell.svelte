@@ -526,7 +526,8 @@
 		.account-copy { display:none; }
 		.topbar-actions { gap:2px; }
 		.notif-trigger { width:33px; height:33px; }
-		.notif-menu { width:min(340px, calc(100vw - 24px)); }
+		.notif-menu { position:fixed; top:calc(var(--ds-topbar-height-mobile, 58px) + 8px); right:12px; left:12px; width:auto; max-width:none; }
+		.notif-list { max-height:min(52vh, 380px); }
 		.sidebar { top:var(--ds-topbar-height-mobile, 58px); }
 		.workspace-overlay { inset:var(--ds-topbar-height-mobile, 58px) 0 0; }
 		.account-menu { width:min(230px, calc(100vw - 24px)); }
